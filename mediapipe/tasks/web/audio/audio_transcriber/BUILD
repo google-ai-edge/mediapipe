@@ -29,6 +29,7 @@ ts_declaration(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//mediapipe/tasks/web/audio/core:transcription_segment",
         "//mediapipe/tasks/web/core",
     ],
 )

@@ -14,19 +14,9 @@
  * limitations under the License.
  */
 
-/**
- * A single transcribed segment emitted by AudioTranscriber.
- */
-export declare interface TranscriptionSegment {
-  /** The transcribed text for this segment. */
-  transcript: string;
-  /** Whether this segment is finalized (as opposed to an interim hypothesis). */
-  isFinal: boolean;
-  /** Start timestamp of the segment in milliseconds. */
-  fromTimestampMs: number;
-  /** End timestamp of the segment in milliseconds. */
-  toTimestampMs: number;
-}
+import {TranscriptionSegment} from '../../../../tasks/web/audio/core/transcription_segment';
+
+export type {TranscriptionSegment};
 
 /**
  * Result of an AudioTranscriber invocation.
