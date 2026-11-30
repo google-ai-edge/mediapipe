@@ -48,6 +48,7 @@
 #include "mediapipe/tasks/cc/vision/holistic_landmarker/proto/holistic_landmarker_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/pose_detector/proto/pose_detector_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/pose_landmarker/proto/pose_landmarks_detector_graph_options.pb.h"
+#include "mediapipe/tasks/cc/vision/utils/image_utils.h"
 
 namespace mediapipe {
 namespace tasks {
@@ -154,8 +155,8 @@ HolisticLandmarkerResult ConvertToHolisticLandmarkerResult(
   if (output_pose_segmentation_masks &&
       packets.count(kPoseSegmentationMaskStreamName) &&
       !packets.at(kPoseSegmentationMaskStreamName).IsEmpty()) {
-    result.pose_segmentation_masks =
-        packets.at(kPoseSegmentationMaskStreamName).Get<Image>();
+    result.pose_segmentation_masks = NormalizeSrgbaMaskToVec32F1(
+        packets.at(kPoseSegmentationMaskStreamName).Get<Image>());
   }
 
   if (output_face_blendshapes && packets.count(kFaceBlendshapesStreamName) &&

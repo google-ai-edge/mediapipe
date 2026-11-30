@@ -25,8 +25,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.google.common.truth.Correspondence;
 import com.google.mediapipe.formats.proto.LandmarkProto.LandmarkList;
 import com.google.mediapipe.formats.proto.ClassificationProto.ClassificationList;
+import com.google.mediapipe.framework.Graph;
 import com.google.mediapipe.framework.MediaPipeException;
+import com.google.mediapipe.framework.Packet;
+import com.google.mediapipe.framework.PacketCreator;
 import com.google.mediapipe.framework.image.BitmapImageBuilder;
+import com.google.mediapipe.framework.image.ByteBufferExtractor;
 import com.google.mediapipe.framework.image.ByteBufferImageBuilder;
 import com.google.mediapipe.framework.image.MPImage;
 import com.google.mediapipe.tasks.components.containers.Category;
@@ -38,7 +42,9 @@ import com.google.mediapipe.tasks.vision.holisticlandmarker.HolisticLandmarker.H
 import com.google.mediapipe.tasks.vision.holisticlandmarker.HolisticResultProto.HolisticResult;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.Optional;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
@@ -86,6 +92,10 @@ public class HolisticLandmarkerTest {
 
   @RunWith(AndroidJUnit4.class)
   public static final class General extends HolisticLandmarkerTest {
+    @BeforeClass
+    public static void loadNativeLibrary() throws ClassNotFoundException {
+      Class.forName(HolisticLandmarker.class.getName());
+    }
 
     @Test
     public void detect_successWithValidModels() throws Exception {
@@ -226,6 +236,56 @@ public class HolisticLandmarkerTest {
           .hasMessageThat()
           .contains("HolisticLandmarker doesn't support region-of-interest");
     }
+
+    @Test
+    public void getSegmentationMask_convertsRgbaGpuMaskToNormalizedFloatMask() {
+      Graph graph = new Graph();
+      PacketCreator creator = new PacketCreator(graph);
+      ByteBuffer rgbaBuffer = ByteBuffer.allocateDirect(3 * 4);
+      rgbaBuffer.put(
+          new byte[] {
+            (byte) 0, (byte) 12, (byte) 34, (byte) 0,
+            (byte) 127, (byte) 56, (byte) 78, (byte) 127,
+            (byte) 255, (byte) 90, (byte) 100, (byte) 255,
+          });
+      rgbaBuffer.rewind();
+      Packet maskPacket =
+          creator.createImage(rgbaBuffer, /* width= */ 3, /* height= */ 1, /* numChannels= */ 4);
+      try {
+        MPImage mask = HolisticLandmarker.getSegmentationMask(maskPacket);
+        assertThat(mask.getWidth()).isEqualTo(3);
+        assertThat(mask.getHeight()).isEqualTo(1);
+        assertThat(mask.getContainedImageProperties().get(0).getImageFormat())
+            .isEqualTo(MPImage.IMAGE_FORMAT_VEC32F1);
+        FloatBuffer floats = ByteBufferExtractor.extract(mask).asFloatBuffer();
+        assertThat(floats.get(0)).isEqualTo(0.0f);
+        assertThat(floats.get(1)).isWithin(1e-6f).of(127.0f / 255.0f);
+        assertThat(floats.get(2)).isEqualTo(1.0f);
+      } finally {
+        maskPacket.release();
+        graph.tearDown();
+      }
+    }
+
+    @Test
+    public void getSegmentationMask_rejectsUnsupportedChannelCount() {
+      Graph graph = new Graph();
+      PacketCreator creator = new PacketCreator(graph);
+      ByteBuffer rgbBuffer = ByteBuffer.allocateDirect(4 * 2 * 3);
+      Packet rgbPacket =
+          creator.createImage(rgbBuffer, /* width= */ 4, /* height= */ 2, /* numChannels= */ 3);
+      try {
+        MediaPipeException exception =
+            assertThrows(
+                MediaPipeException.class, () -> HolisticLandmarker.getSegmentationMask(rgbPacket));
+        assertThat(exception)
+            .hasMessageThat()
+            .contains("Unsupported segmentation mask channel count: 3");
+      } finally {
+        rgbPacket.release();
+        graph.tearDown();
+      }
+    }
   }
 
   @RunWith(AndroidJUnit4.class)
@@ -242,7 +302,7 @@ public class HolisticLandmarkerTest {
                               .setModelAssetPath(HOLISTIC_LANDMARKER_BUNDLE_ASSET_FILE)
                               .build())
                       .setRunningMode(runningMode)
-                      .setResultListener((HolisticLandmarkerResult, inputImage) -> {})
+                      .setResultListener((actualResult, inputImage) -> {})
                       .build());
       assertThat(exception)
           .hasMessageThat()
@@ -344,7 +404,7 @@ public class HolisticLandmarkerTest {
                       .setModelAssetPath(HOLISTIC_LANDMARKER_BUNDLE_ASSET_FILE)
                       .build())
               .setRunningMode(RunningMode.LIVE_STREAM)
-              .setResultListener((HolisticLandmarkerResult, inputImage) -> {})
+              .setResultListener((actualResult, inputImage) -> {})
               .build();
 
       HolisticLandmarker holisticLandmarker =
@@ -547,7 +607,27 @@ public class HolisticLandmarkerTest {
         .containsExactlyElementsIn(expectedResult.poseLandmarks());
 
     if (actualResult.segmentationMask().isPresent()) {
-      assertImageSizeIsExpected(actualResult.segmentationMask().get());
+      MPImage mask = actualResult.segmentationMask().get();
+      assertImageSizeIsExpected(mask);
+      assertThat(mask.getContainedImageProperties().get(0).getImageFormat())
+          .isEqualTo(MPImage.IMAGE_FORMAT_VEC32F1);
+      FloatBuffer maskBuffer = ByteBufferExtractor.extract(mask).asFloatBuffer();
+      assertThat(maskBuffer.remaining()).isEqualTo(IMAGE_WIDTH * IMAGE_HEIGHT);
+      boolean hasForeground = false;
+      boolean hasBackground = false;
+      while (maskBuffer.hasRemaining()) {
+        float value = maskBuffer.get();
+        assertThat(Float.isFinite(value)).isTrue();
+        assertThat(value).isAtLeast(0.0f);
+        assertThat(value).isAtMost(1.0f);
+        if (value > 0.5f) {
+          hasForeground = true;
+        } else {
+          hasBackground = true;
+        }
+      }
+      assertThat(hasForeground).isTrue();
+      assertThat(hasBackground).isTrue();
     }
 
     // Actual left hand landmarks match expected left hand landmarks.

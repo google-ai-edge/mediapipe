@@ -121,6 +121,11 @@ JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageWidthFromImageList)(
 JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageHeightFromImageList)(
     JNIEnv* env, jobject thiz, jlong packet);
 
+// Return the number of channels of first image from std::vector<Image>.
+JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(
+    nativeGetImageNumChannelsFromImageList)(JNIEnv* env, jobject thiz,
+                                            jlong packet);
+
 // Return the vector size of std::vector<Image>.
 JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageListSize)(
     JNIEnv* env, jobject thiz, jlong packet);

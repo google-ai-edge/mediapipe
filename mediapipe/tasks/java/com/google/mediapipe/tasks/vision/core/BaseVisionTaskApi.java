@@ -22,12 +22,15 @@ import com.google.mediapipe.framework.ProtoUtil;
 import com.google.mediapipe.framework.image.MPImage;
 import com.google.mediapipe.tasks.core.TaskResult;
 import com.google.mediapipe.tasks.core.TaskRunner;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.HashMap;
 import java.util.Map;
 
 /** The base class of MediaPipe vision tasks. */
 public class BaseVisionTaskApi implements AutoCloseable {
   protected static final long MICROSECONDS_PER_MILLISECOND = 1000;
+  private static final float[] uint8ToFloat = createUint8ToFloatTable();
   protected final TaskRunner runner;
   protected final RunningMode runningMode;
   protected final String imageStreamName;
@@ -233,5 +236,39 @@ public class BaseVisionTaskApi implements AutoCloseable {
       return -1;
     }
     return packet.getTimestamp() / MICROSECONDS_PER_MILLISECOND;
+  }
+
+  /**
+   * Converts a 4-channel uint8 RGBA segmentation mask buffer to a single-channel float32 (VEC32F1)
+   * mask buffer in place by extracting channel 0 (R) normalized to [0.0, 1.0].
+   *
+   * <p>GPU segmentation pipelines output RGBA8 textures where the R channel encodes confidence in
+   * [0, 255], whereas {@link MPImage#IMAGE_FORMAT_VEC32F1} expects native-order float32 values in
+   * [0.0, 1.0].
+   */
+  protected static void convertRgbaMaskToFloatInPlace(ByteBuffer buffer, int numPixels) {
+    if (buffer == null || numPixels < 0 || buffer.limit() / 4 < numPixels) {
+      throw new IllegalArgumentException(
+          "Buffer limit "
+              + (buffer == null ? "null" : buffer.limit())
+              + " is too small for "
+              + numPixels
+              + " RGBA/float32 pixels.");
+    }
+    buffer.order(ByteOrder.nativeOrder());
+    for (int i = 0; i < numPixels; i++) {
+      int byteOffset = i * 4;
+      float confidence = uint8ToFloat[buffer.get(byteOffset) & 0xFF];
+      buffer.putFloat(byteOffset, confidence);
+    }
+    buffer.rewind();
+  }
+
+  private static float[] createUint8ToFloatTable() {
+    float[] table = new float[256];
+    for (int i = 0; i < table.length; i++) {
+      table[i] = i / 255.0f;
+    }
+    return table;
   }
 }

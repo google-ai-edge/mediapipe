@@ -16,6 +16,7 @@ package com.google.mediapipe.tasks.vision.poselandmarker;
 
 import android.content.Context;
 import android.os.ParcelFileDescriptor;
+import androidx.annotation.VisibleForTesting;
 import com.google.auto.value.AutoValue;
 import com.google.mediapipe.formats.proto.LandmarkProto.LandmarkList;
 import com.google.mediapipe.formats.proto.LandmarkProto.NormalizedLandmarkList;
@@ -45,6 +46,7 @@ import com.google.mediapipe.tasks.vision.poselandmarker.proto.PoseLandmarksDetec
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -82,7 +84,6 @@ public final class PoseLandmarker extends BaseVisionTaskApi {
   private static final int LANDMARKS_OUT_STREAM_INDEX = 0;
   private static final int WORLD_LANDMARKS_OUT_STREAM_INDEX = 1;
   private static final int IMAGE_OUT_STREAM_INDEX = 2;
-  private static int segmentationMasksOutStreamIndex = -1;
   private static final String TASK_GRAPH_NAME =
       "mediapipe.tasks.vision.pose_landmarker.PoseLandmarkerGraph";
 
@@ -151,9 +152,12 @@ public final class PoseLandmarker extends BaseVisionTaskApi {
     outputStreams.add("NORM_LANDMARKS:pose_landmarks");
     outputStreams.add("WORLD_LANDMARKS:world_landmarks");
     outputStreams.add("IMAGE:image_out");
+    final int segmentationMasksOutStreamIndex;
     if (landmarkerOptions.outputSegmentationMasks()) {
       outputStreams.add("SEGMENTATION_MASK:segmentation_masks");
       segmentationMasksOutStreamIndex = outputStreams.size() - 1;
+    } else {
+      segmentationMasksOutStreamIndex = -1;
     }
 
     // TODO: Consolidate OutputHandler and TaskRunner.
@@ -173,8 +177,9 @@ public final class PoseLandmarker extends BaseVisionTaskApi {
             }
             /** Get segmentation masks */
             Optional<List<MPImage>> segmentedMasks = Optional.empty();
-            if (landmarkerOptions.outputSegmentationMasks()) {
-              segmentedMasks = getSegmentationMasks(packets);
+            if (landmarkerOptions.outputSegmentationMasks()
+                && !packets.get(segmentationMasksOutStreamIndex).isEmpty()) {
+              segmentedMasks = getSegmentationMasks(packets.get(segmentationMasksOutStreamIndex));
             }
 
             return PoseLandmarkerResult.create(
@@ -526,34 +531,43 @@ public final class PoseLandmarker extends BaseVisionTaskApi {
     }
   }
 
-  private static Optional<List<MPImage>> getSegmentationMasks(List<Packet> packets) {
-    Optional<List<MPImage>> segmentedMasks = Optional.of(new ArrayList<>());
-    int width =
-        PacketGetter.getImageWidthFromImageList(packets.get(segmentationMasksOutStreamIndex));
-    int height =
-        PacketGetter.getImageHeightFromImageList(packets.get(segmentationMasksOutStreamIndex));
-    int imageListSize = PacketGetter.getImageListSize(packets.get(segmentationMasksOutStreamIndex));
+  @VisibleForTesting
+  static Optional<List<MPImage>> getSegmentationMasks(Packet segmentationMasksPacket) {
+    List<MPImage> segmentedMasks = new ArrayList<>();
+    int imageListSize = PacketGetter.getImageListSize(segmentationMasksPacket);
+    if (imageListSize == 0) {
+      return Optional.of(segmentedMasks);
+    }
+    int width = PacketGetter.getImageWidthFromImageList(segmentationMasksPacket);
+    int height = PacketGetter.getImageHeightFromImageList(segmentationMasksPacket);
+    int numChannels = PacketGetter.getImageNumChannelsFromImageList(segmentationMasksPacket);
+    if (numChannels != 1 && numChannels != 4) {
+      throw new MediaPipeException(
+          MediaPipeException.StatusCode.INTERNAL,
+          "Unsupported segmentation mask channel count: " + numChannels);
+    }
     ByteBuffer[] buffersArray = new ByteBuffer[imageListSize];
 
-    // Segmentation mask is a float type image.
+    // Segmentation mask is a float32 image on CPU or 4-channel uint8 RGBA on GPU (4 bytes/pixel).
     int numBytes = 4;
+    int numPixels = Math.multiplyExact(width, height);
+    int bufferSize = Math.multiplyExact(numPixels, numBytes);
     for (int i = 0; i < imageListSize; i++) {
-      buffersArray[i] = ByteBuffer.allocateDirect(width * height * numBytes);
+      buffersArray[i] = ByteBuffer.allocateDirect(bufferSize).order(ByteOrder.nativeOrder());
     }
 
-    if (!PacketGetter.getImageList(
-        packets.get(segmentationMasksOutStreamIndex),
-        buffersArray,
-        /** deepCopy= */
-        true)) {
+    if (!PacketGetter.getImageList(segmentationMasksPacket, buffersArray, /* deepCopy= */ true)) {
       throw new MediaPipeException(
           MediaPipeException.StatusCode.INTERNAL, "There is an error getting segmented masks.");
     }
     for (ByteBuffer buffer : buffersArray) {
+      if (numChannels == 4) {
+        convertRgbaMaskToFloatInPlace(buffer, numPixels);
+      }
       ByteBufferImageBuilder builder =
           new ByteBufferImageBuilder(buffer, width, height, MPImage.IMAGE_FORMAT_VEC32F1);
-      segmentedMasks.get().add(builder.build());
+      segmentedMasks.add(builder.build());
     }
-    return segmentedMasks;
+    return Optional.of(segmentedMasks);
   }
 }

@@ -17,6 +17,7 @@
 #include "mediapipe/tasks/cc/vision/holistic_landmarker/holistic_landmarker.h"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -33,6 +34,8 @@
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/formats/classification.pb.h"
 #include "mediapipe/framework/formats/image.h"
+#include "mediapipe/framework/formats/image_format.pb.h"
+#include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/formats/landmark.pb.h"
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
@@ -128,8 +131,34 @@ void AssertHolisticLandmarkerResultCorrect(
 
   if (has_segmentation_masks) {
     ASSERT_TRUE(actual_result.pose_segmentation_masks.has_value());
+    EXPECT_EQ(actual_result.pose_segmentation_masks->image_format(),
+              ImageFormat::VEC32F1);
     EXPECT_EQ(actual_result.pose_segmentation_masks->width(), kMaskWidth);
     EXPECT_EQ(actual_result.pose_segmentation_masks->height(), kMaskHeight);
+    const ImageFrameSharedPtr frame =
+        actual_result.pose_segmentation_masks->GetImageFrameSharedPtr();
+    ASSERT_NE(frame, nullptr);
+    int invalid_pixels = 0;
+    bool has_foreground = false;
+    bool has_background = false;
+    for (int y = 0; y < frame->Height(); ++y) {
+      const float* row = reinterpret_cast<const float*>(
+          frame->PixelData() +
+          static_cast<size_t>(y) * static_cast<size_t>(frame->WidthStep()));
+      for (int x = 0; x < frame->Width(); ++x) {
+        const float value = row[x];
+        if (!std::isfinite(value) || value < 0.0f || value > 1.0f) {
+          ++invalid_pixels;
+        } else if (value > 0.5f) {
+          has_foreground = true;
+        } else {
+          has_background = true;
+        }
+      }
+    }
+    EXPECT_EQ(invalid_pixels, 0);
+    EXPECT_TRUE(has_foreground);
+    EXPECT_TRUE(has_background);
   } else {
     ASSERT_FALSE(actual_result.pose_segmentation_masks.has_value());
   }

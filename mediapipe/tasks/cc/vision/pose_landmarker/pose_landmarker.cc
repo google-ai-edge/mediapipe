@@ -41,6 +41,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/vision/pose_landmarker/pose_landmarker_result.h"
 #include "mediapipe/tasks/cc/vision/pose_landmarker/proto/pose_landmarker_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/pose_landmarker/proto/pose_landmarks_detector_graph_options.pb.h"
+#include "mediapipe/tasks/cc/vision/utils/image_utils.h"
 
 namespace mediapipe {
 namespace tasks {
@@ -130,6 +131,13 @@ ConvertPoseLandmarkerGraphOptionsProto(PoseLandmarkerOptions* options) {
   return options_proto;
 }
 
+std::vector<Image> NormalizeSegmentationMasks(std::vector<Image> masks) {
+  for (Image& mask : masks) {
+    mask = NormalizeSrgbaMaskToVec32F1(mask);
+  }
+  return masks;
+}
+
 }  // namespace
 
 absl::StatusOr<std::unique_ptr<PoseLandmarker>> PoseLandmarker::Create(
@@ -167,7 +175,8 @@ absl::StatusOr<std::unique_ptr<PoseLandmarker>> PoseLandmarker::Create(
           status_or_packets.value()[kPoseWorldLandmarksStreamName];
       std::optional<std::vector<Image>> segmentation_mask = std::nullopt;
       if (output_segmentation_masks) {
-        segmentation_mask = segmentation_mask_packet.Get<std::vector<Image>>();
+        segmentation_mask = NormalizeSegmentationMasks(
+            segmentation_mask_packet.Get<std::vector<Image>>());
       }
       result_callback(
           ConvertToPoseLandmarkerResult(
@@ -231,8 +240,8 @@ absl::StatusOr<PoseLandmarkerResult> PoseLandmarker::Detect(
   }
   std::optional<std::vector<Image>> segmentation_mask = std::nullopt;
   if (output_segmentation_masks_) {
-    segmentation_mask =
-        output_packets[kSegmentationMaskStreamName].Get<std::vector<Image>>();
+    segmentation_mask = NormalizeSegmentationMasks(
+        output_packets[kSegmentationMaskStreamName].Get<std::vector<Image>>());
   }
   return ConvertToPoseLandmarkerResult(
       /* segmentation_mask= */
@@ -271,8 +280,8 @@ absl::StatusOr<PoseLandmarkerResult> PoseLandmarker::DetectForVideo(
   }
   std::optional<std::vector<Image>> segmentation_mask = std::nullopt;
   if (output_segmentation_masks_) {
-    segmentation_mask =
-        output_packets[kSegmentationMaskStreamName].Get<std::vector<Image>>();
+    segmentation_mask = NormalizeSegmentationMasks(
+        output_packets[kSegmentationMaskStreamName].Get<std::vector<Image>>());
   }
   return ConvertToPoseLandmarkerResult(
       /* segmentation_mask= */

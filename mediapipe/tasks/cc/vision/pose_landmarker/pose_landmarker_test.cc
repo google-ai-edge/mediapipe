@@ -16,6 +16,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/vision/pose_landmarker/pose_landmarker.h"
 
 #include <cmath>
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <utility>
@@ -27,6 +28,8 @@ limitations under the License.
 #include "absl/strings/string_view.h"  // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/formats/image.h"
+#include "mediapipe/framework/formats/image_format.pb.h"
+#include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/formats/landmark.pb.h"
 #include "mediapipe/framework/port/file_helpers.h"
 #include "mediapipe/framework/port/gmock.h"
@@ -141,6 +144,37 @@ void ExpectPoseLandmarkerResultsCorrect(
   EXPECT_THAT(actual_landmarks, LandmarksMatches(expected_landmarks, margin));
 }
 
+void ExpectNormalizedSegmentationMask(const Image& mask, int expected_width,
+                                      int expected_height) {
+  EXPECT_EQ(mask.image_format(), ImageFormat::VEC32F1);
+  EXPECT_EQ(mask.width(), expected_width);
+  EXPECT_EQ(mask.height(), expected_height);
+
+  const ImageFrameSharedPtr frame = mask.GetImageFrameSharedPtr();
+  ASSERT_NE(frame, nullptr);
+  int invalid_pixels = 0;
+  bool has_foreground = false;
+  bool has_background = false;
+  for (int y = 0; y < frame->Height(); ++y) {
+    const float* row = reinterpret_cast<const float*>(
+        frame->PixelData() +
+        static_cast<size_t>(y) * static_cast<size_t>(frame->WidthStep()));
+    for (int x = 0; x < frame->Width(); ++x) {
+      const float value = row[x];
+      if (!std::isfinite(value) || value < 0.0f || value > 1.0f) {
+        ++invalid_pixels;
+      } else if (value > 0.5f) {
+        has_foreground = true;
+      } else {
+        has_background = true;
+      }
+    }
+  }
+  EXPECT_EQ(invalid_pixels, 0);
+  EXPECT_TRUE(has_foreground);
+  EXPECT_TRUE(has_background);
+}
+
 }  // namespace
 
 struct TestParams {
@@ -209,6 +243,28 @@ TEST_F(ImageModeTest, FailsWithRegionOfInterest) {
       results.status().GetPayload(kMediaPipeTasksPayload),
       Optional(absl::Cord(absl::StrCat(
           MediaPipeTasksStatus::kImageProcessingInvalidArgumentError))));
+}
+
+TEST_F(ImageModeTest, SucceedsWithSegmentationMask) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      Image image,
+      DecodeImageFromFile(JoinPath("./", kTestDataDirectory, kPoseImage)));
+  auto options = std::make_unique<PoseLandmarkerOptions>();
+  options->base_options.model_asset_path =
+      JoinPath("./", kTestDataDirectory, kPoseLandmarkerBundleAsset);
+  options->running_mode = core::RunningMode::IMAGE;
+  options->output_segmentation_masks = true;
+
+  MP_ASSERT_OK_AND_ASSIGN(std::unique_ptr<PoseLandmarker> pose_landmarker,
+                          PoseLandmarker::Create(std::move(options)));
+  MP_ASSERT_OK_AND_ASSIGN(PoseLandmarkerResult pose_landmarker_results,
+                          pose_landmarker->Detect(image));
+  ASSERT_TRUE(pose_landmarker_results.segmentation_masks.has_value());
+  ASSERT_EQ(pose_landmarker_results.segmentation_masks->size(), 1);
+  ExpectNormalizedSegmentationMask(
+      (*pose_landmarker_results.segmentation_masks)[0], image.width(),
+      image.height());
+  MP_ASSERT_OK(pose_landmarker->Close());
 }
 
 TEST_P(ImageModeTest, Succeeds) {
@@ -320,6 +376,30 @@ TEST_P(VideoModeTest, Succeeds) {
     ABSL_LOG(INFO) << i;
     ExpectPoseLandmarkerResultsCorrect(
         pose_landmarker_results, expected_results, kLandmarksOnVideoAbsMargin);
+  }
+  MP_ASSERT_OK(pose_landmarker->Close());
+}
+
+TEST_F(VideoModeTest, SucceedsWithSegmentationMask) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      Image image,
+      DecodeImageFromFile(JoinPath("./", kTestDataDirectory, kPoseImage)));
+  auto options = std::make_unique<PoseLandmarkerOptions>();
+  options->base_options.model_asset_path =
+      JoinPath("./", kTestDataDirectory, kPoseLandmarkerBundleAsset);
+  options->running_mode = core::RunningMode::VIDEO;
+  options->output_segmentation_masks = true;
+
+  MP_ASSERT_OK_AND_ASSIGN(std::unique_ptr<PoseLandmarker> pose_landmarker,
+                          PoseLandmarker::Create(std::move(options)));
+  for (int i = 0; i < 3; ++i) {
+    MP_ASSERT_OK_AND_ASSIGN(PoseLandmarkerResult pose_landmarker_results,
+                            pose_landmarker->DetectForVideo(image, i));
+    ASSERT_TRUE(pose_landmarker_results.segmentation_masks.has_value());
+    ASSERT_EQ(pose_landmarker_results.segmentation_masks->size(), 1);
+    ExpectNormalizedSegmentationMask(
+        (*pose_landmarker_results.segmentation_masks)[0], image.width(),
+        image.height());
   }
   MP_ASSERT_OK(pose_landmarker->Close());
 }
@@ -437,6 +517,39 @@ TEST_P(LiveStreamModeTest, Succeeds) {
   for (const auto& timestamp : timestamps) {
     EXPECT_GT(timestamp, timestamp_ms);
     timestamp_ms = timestamp;
+  }
+}
+
+TEST_F(LiveStreamModeTest, SucceedsWithSegmentationMask) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      Image image,
+      DecodeImageFromFile(JoinPath("./", kTestDataDirectory, kPoseImage)));
+  auto options = std::make_unique<PoseLandmarkerOptions>();
+  options->base_options.model_asset_path =
+      JoinPath("./", kTestDataDirectory, kPoseLandmarkerBundleAsset);
+  options->running_mode = core::RunningMode::LIVE_STREAM;
+  options->output_segmentation_masks = true;
+  std::vector<PoseLandmarkerResult> pose_landmarker_results;
+  options->result_callback = [&pose_landmarker_results](
+                                 absl::StatusOr<PoseLandmarkerResult> results,
+                                 const Image& /*image*/,
+                                 int64_t /*timestamp_ms*/) {
+    MP_ASSERT_OK(results.status());
+    pose_landmarker_results.push_back(std::move(results.value()));
+  };
+
+  MP_ASSERT_OK_AND_ASSIGN(std::unique_ptr<PoseLandmarker> pose_landmarker,
+                          PoseLandmarker::Create(std::move(options)));
+  for (int i = 0; i < 3; ++i) {
+    MP_ASSERT_OK(pose_landmarker->DetectAsync(image, i));
+  }
+  MP_ASSERT_OK(pose_landmarker->Close());
+  ASSERT_GT(pose_landmarker_results.size(), 0);
+  for (const auto& result : pose_landmarker_results) {
+    ASSERT_TRUE(result.segmentation_masks.has_value());
+    ASSERT_EQ(result.segmentation_masks->size(), 1);
+    ExpectNormalizedSegmentationMask((*result.segmentation_masks)[0],
+                                     image.width(), image.height());
   }
 }
 

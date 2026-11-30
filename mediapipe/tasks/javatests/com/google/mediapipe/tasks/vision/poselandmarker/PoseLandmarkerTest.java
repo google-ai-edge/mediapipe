@@ -24,20 +24,31 @@ import android.graphics.RectF;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.google.common.truth.Correspondence;
+import com.google.mediapipe.proto.CalculatorProto.CalculatorGraphConfig;
+import com.google.mediapipe.framework.Graph;
 import com.google.mediapipe.framework.MediaPipeException;
+import com.google.mediapipe.framework.Packet;
+import com.google.mediapipe.framework.PacketCreator;
 import com.google.mediapipe.framework.image.BitmapImageBuilder;
+import com.google.mediapipe.framework.image.ByteBufferExtractor;
 import com.google.mediapipe.framework.image.MPImage;
 import com.google.mediapipe.tasks.components.containers.Landmark;
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark;
 import com.google.mediapipe.tasks.components.containers.proto.LandmarksDetectionResultProto.LandmarksDetectionResult;
 import com.google.mediapipe.tasks.core.BaseOptions;
+import com.google.mediapipe.tasks.vision.core.BaseVisionTaskApi;
 import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions;
 import com.google.mediapipe.tasks.vision.core.RunningMode;
 import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker.PoseLandmarkerOptions;
 import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.FloatBuffer;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
@@ -60,6 +71,10 @@ public class PoseLandmarkerTest {
 
   @RunWith(AndroidJUnit4.class)
   public static final class General extends PoseLandmarkerTest {
+    @BeforeClass
+    public static void loadNativeLibrary() throws ClassNotFoundException {
+      Class.forName(PoseLandmarker.class.getName());
+    }
 
     @Test
     public void detect_successWithValidModels() throws Exception {
@@ -118,6 +133,240 @@ public class PoseLandmarkerTest {
       assertThat(exception)
           .hasMessageThat()
           .contains("PoseLandmarker doesn't support region-of-interest");
+    }
+
+    @Test
+    public void detect_successWithSegmentationMasks() throws Exception {
+      PoseLandmarkerOptions options =
+          PoseLandmarkerOptions.builder()
+              .setBaseOptions(
+                  BaseOptions.builder()
+                      .setModelAssetPath(POSE_LANDMARKER_BUNDLE_ASSET_FILE)
+                      .build())
+              .setOutputSegmentationMasks(true)
+              .build();
+      try (PoseLandmarker poseLandmarker =
+          PoseLandmarker.createFromOptions(ApplicationProvider.getApplicationContext(), options)) {
+        PoseLandmarkerResult actualResult = poseLandmarker.detect(getImageFromAsset(POSE_IMAGE));
+        assertThat(actualResult.segmentationMasks()).isPresent();
+        assertThat(actualResult.segmentationMasks().get()).hasSize(1);
+        MPImage mask = actualResult.segmentationMasks().get().get(0);
+        assertImageSizeIsExpected(mask);
+        assertThat(mask.getContainedImageProperties().get(0).getImageFormat())
+            .isEqualTo(MPImage.IMAGE_FORMAT_VEC32F1);
+        FloatBuffer maskBuffer = ByteBufferExtractor.extract(mask).asFloatBuffer();
+        assertThat(maskBuffer.remaining()).isEqualTo(IMAGE_WIDTH * IMAGE_HEIGHT);
+        boolean hasForeground = false;
+        boolean hasBackground = false;
+        while (maskBuffer.hasRemaining()) {
+          float value = maskBuffer.get();
+          assertThat(Float.isFinite(value)).isTrue();
+          assertThat(value).isAtLeast(0.0f);
+          assertThat(value).isAtMost(1.0f);
+          if (value > 0.5f) {
+            hasForeground = true;
+          } else {
+            hasBackground = true;
+          }
+        }
+        assertThat(hasForeground).isTrue();
+        assertThat(hasBackground).isTrue();
+      }
+    }
+
+    @Test
+    public void convertRgbaMaskToFloatInPlace_convertsRedChannelToNormalizedFloats() {
+      ByteBuffer buffer = ByteBuffer.allocateDirect(3 * 4);
+      buffer.put(
+          new byte[] {
+            (byte) 0, (byte) 12, (byte) 34, (byte) 0,
+            (byte) 127, (byte) 56, (byte) 78, (byte) 127,
+            (byte) 255, (byte) 90, (byte) 100, (byte) 255,
+          });
+      buffer.rewind();
+
+      TestVisionTaskApi.convertRgbaMaskToFloat(buffer, /* numPixels= */ 3);
+
+      assertThat(buffer.position()).isEqualTo(0);
+      assertThat(buffer.order()).isEqualTo(ByteOrder.nativeOrder());
+      FloatBuffer floats = buffer.asFloatBuffer();
+      assertThat(floats.get(0)).isEqualTo(0.0f);
+      assertThat(floats.get(1)).isWithin(1e-6f).of(127.0f / 255.0f);
+      assertThat(floats.get(2)).isEqualTo(1.0f);
+    }
+
+    @Test
+    public void convertRgbaMaskToFloatInPlace_rejectsInvalidBufferOrPixelCount() {
+      ByteBuffer smallBuffer = ByteBuffer.allocateDirect(8);
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> TestVisionTaskApi.convertRgbaMaskToFloat(smallBuffer, /* numPixels= */ 3));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> TestVisionTaskApi.convertRgbaMaskToFloat(smallBuffer, /* numPixels= */ -1));
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> TestVisionTaskApi.convertRgbaMaskToFloat(/* buffer= */ null, /* numPixels= */ 1));
+
+      ByteBuffer limitedBuffer = ByteBuffer.allocateDirect(8);
+      limitedBuffer.put(0, (byte) 42);
+      limitedBuffer.put(1, (byte) 99);
+      limitedBuffer.limit(4);
+      assertThrows(
+          IllegalArgumentException.class,
+          () -> TestVisionTaskApi.convertRgbaMaskToFloat(limitedBuffer, /* numPixels= */ 2));
+      assertThat(limitedBuffer.get(0)).isEqualTo((byte) 42);
+      assertThat(limitedBuffer.get(1)).isEqualTo((byte) 99);
+    }
+
+    @Test
+    public void getSegmentationMasks_convertsRgbaGpuMaskListToNormalizedFloatMasks()
+        throws Exception {
+      ByteBuffer firstMaskBuffer = ByteBuffer.allocateDirect(3 * 4);
+      firstMaskBuffer.put(
+          new byte[] {
+            (byte) 0, (byte) 12, (byte) 34, (byte) 0,
+            (byte) 127, (byte) 56, (byte) 78, (byte) 127,
+            (byte) 255, (byte) 90, (byte) 100, (byte) 255,
+          });
+      firstMaskBuffer.rewind();
+
+      ByteBuffer secondMaskBuffer = ByteBuffer.allocateDirect(3 * 4);
+      secondMaskBuffer.put(
+          new byte[] {
+            (byte) 255, (byte) 1, (byte) 2, (byte) 255,
+            (byte) 64, (byte) 3, (byte) 4, (byte) 64,
+            (byte) 0, (byte) 5, (byte) 6, (byte) 0,
+          });
+      secondMaskBuffer.rewind();
+
+      withImageListPacket(
+          Arrays.asList(firstMaskBuffer, secondMaskBuffer),
+          /* width= */ 3,
+          /* height= */ 1,
+          /* numChannels= */ 4,
+          maskListPacket -> {
+            Optional<List<MPImage>> masks = PoseLandmarker.getSegmentationMasks(maskListPacket);
+            assertThat(masks).isPresent();
+            assertThat(masks.get()).hasSize(2);
+
+            MPImage firstMask = masks.get().get(0);
+            assertThat(firstMask.getWidth()).isEqualTo(3);
+            assertThat(firstMask.getHeight()).isEqualTo(1);
+            assertThat(firstMask.getContainedImageProperties().get(0).getImageFormat())
+                .isEqualTo(MPImage.IMAGE_FORMAT_VEC32F1);
+            ByteBuffer firstExtracted = ByteBufferExtractor.extract(firstMask);
+            assertThat(firstExtracted.order()).isEqualTo(ByteOrder.nativeOrder());
+            FloatBuffer firstFloats = firstExtracted.asFloatBuffer();
+            assertThat(firstFloats.get(0)).isEqualTo(0.0f);
+            assertThat(firstFloats.get(1)).isWithin(1e-6f).of(127.0f / 255.0f);
+            assertThat(firstFloats.get(2)).isEqualTo(1.0f);
+
+            MPImage secondMask = masks.get().get(1);
+            assertThat(secondMask.getWidth()).isEqualTo(3);
+            assertThat(secondMask.getHeight()).isEqualTo(1);
+            assertThat(secondMask.getContainedImageProperties().get(0).getImageFormat())
+                .isEqualTo(MPImage.IMAGE_FORMAT_VEC32F1);
+            ByteBuffer secondExtracted = ByteBufferExtractor.extract(secondMask);
+            assertThat(secondExtracted.order()).isEqualTo(ByteOrder.nativeOrder());
+            FloatBuffer secondFloats = secondExtracted.asFloatBuffer();
+            assertThat(secondFloats.get(0)).isEqualTo(1.0f);
+            assertThat(secondFloats.get(1)).isWithin(1e-6f).of(64.0f / 255.0f);
+            assertThat(secondFloats.get(2)).isEqualTo(0.0f);
+          });
+    }
+
+    @Test
+    public void getSegmentationMasks_rejectsUnsupportedChannelCount() throws Exception {
+      ByteBuffer rgbBuffer = ByteBuffer.allocateDirect(4 * 2 * 3);
+      withImageListPacket(
+          Arrays.asList(rgbBuffer),
+          /* width= */ 4,
+          /* height= */ 2,
+          /* numChannels= */ 3,
+          rgbListPacket -> {
+            MediaPipeException exception =
+                assertThrows(
+                    MediaPipeException.class,
+                    () -> PoseLandmarker.getSegmentationMasks(rgbListPacket));
+            assertThat(exception)
+                .hasMessageThat()
+                .contains("Unsupported segmentation mask channel count: 3");
+          });
+    }
+
+    private interface PacketConsumer {
+      void accept(Packet packet);
+    }
+
+    private static void withImageListPacket(
+        List<ByteBuffer> imageBuffers,
+        int width,
+        int height,
+        int numChannels,
+        PacketConsumer consumer)
+        throws Exception {
+      Graph graph = new Graph();
+      PacketCreator creator = new PacketCreator(graph);
+      Packet[] inputPackets = new Packet[imageBuffers.size()];
+      boolean[] consumed = new boolean[imageBuffers.size()];
+      AtomicReference<Packet> listPacketRef = new AtomicReference<>();
+      try {
+        CalculatorGraphConfig.Node.Builder concatNode =
+            CalculatorGraphConfig.Node.newBuilder()
+                .setCalculator("ConcatenateImageVectorCalculator")
+                .addOutputStream("image_list_out");
+        CalculatorGraphConfig.Builder configBuilder =
+            CalculatorGraphConfig.newBuilder().addOutputStream("image_list_out");
+        for (int i = 0; i < imageBuffers.size(); i++) {
+          String streamName = "image_in_" + i;
+          configBuilder.addInputStream(streamName);
+          concatNode.addInputStream(streamName);
+          inputPackets[i] = creator.createImage(imageBuffers.get(i), width, height, numChannels);
+        }
+        configBuilder.addNode(concatNode);
+        graph.loadBinaryGraph(configBuilder.build());
+        graph.addMultiStreamCallback(
+            Arrays.asList("image_list_out"), packets -> listPacketRef.set(packets.get(0).copy()));
+        graph.startRunningGraph();
+        for (int i = 0; i < inputPackets.length; i++) {
+          graph.addConsumablePacketToInputStream(
+              "image_in_" + i, inputPackets[i], /* timestamp= */ 0);
+          consumed[i] = true;
+        }
+        graph.closeAllPacketSources();
+        graph.waitUntilGraphDone();
+        Packet result = listPacketRef.get();
+        if (result == null) {
+          throw new AssertionError("Expected graph to emit an image list packet.");
+        }
+        consumer.accept(result);
+      } finally {
+        Packet result = listPacketRef.getAndSet(null);
+        if (result != null) {
+          result.release();
+        }
+        for (int i = 0; i < inputPackets.length; i++) {
+          if (inputPackets[i] != null && !consumed[i]) {
+            inputPackets[i].release();
+          }
+        }
+        graph.tearDown();
+      }
+    }
+  }
+
+  private static final class TestVisionTaskApi extends BaseVisionTaskApi {
+    private TestVisionTaskApi() {
+      super(
+          /* runner= */ null,
+          RunningMode.IMAGE,
+          /* imageStreamName= */ "",
+          /* normRectStreamName= */ "");
+    }
+
+    static void convertRgbaMaskToFloat(ByteBuffer buffer, int numPixels) {
+      convertRgbaMaskToFloatInPlace(buffer, numPixels);
     }
   }
 
@@ -178,13 +427,12 @@ public class PoseLandmarkerTest {
         assertThrows(
             MediaPipeException.class,
             () ->
-                poseLandmarker.detectForVideo(
-                    getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ 0));
+                poseLandmarker.detectForVideo(getImageFromAsset(POSE_IMAGE), /* timestampMs= */ 0));
     assertThat(exception).hasMessageThat().contains("not initialized with the video mode");
     exception =
         assertThrows(
             MediaPipeException.class,
-            () -> poseLandmarker.detectAsync(getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ 0));
+            () -> poseLandmarker.detectAsync(getImageFromAsset(POSE_IMAGE), /* timestampMs= */ 0));
     assertThat(exception).hasMessageThat().contains("not initialized with the live stream mode");
   }
 
@@ -206,7 +454,7 @@ public class PoseLandmarkerTest {
     exception =
         assertThrows(
             MediaPipeException.class,
-            () -> poseLandmarker.detectAsync(getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ 0));
+            () -> poseLandmarker.detectAsync(getImageFromAsset(POSE_IMAGE), /* timestampMs= */ 0));
     assertThat(exception).hasMessageThat().contains("not initialized with the live stream mode");
   }
 
@@ -230,8 +478,7 @@ public class PoseLandmarkerTest {
         assertThrows(
             MediaPipeException.class,
             () ->
-                poseLandmarker.detectForVideo(
-                    getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ 0));
+                poseLandmarker.detectForVideo(getImageFromAsset(POSE_IMAGE), /* timestampMs= */ 0));
     assertThat(exception).hasMessageThat().contains("not initialized with the video mode");
   }
 
@@ -264,7 +511,7 @@ public class PoseLandmarkerTest {
     PoseLandmarkerResult expectedResult = getExpectedPoseLandmarkerResult(POSE_LANDMARKS);
     for (int i = 0; i < 3; i++) {
       PoseLandmarkerResult actualResult =
-          poseLandmarker.detectForVideo(getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ i);
+          poseLandmarker.detectForVideo(getImageFromAsset(POSE_IMAGE), /* timestampMs= */ i);
       assertActualResultApproximatelyEqualsToExpectedResult(actualResult, expectedResult);
     }
   }
@@ -287,11 +534,11 @@ public class PoseLandmarkerTest {
             .build();
     try (PoseLandmarker poseLandmarker =
         PoseLandmarker.createFromOptions(ApplicationProvider.getApplicationContext(), options)) {
-      poseLandmarker.detectAsync(image, /* timestampsMs= */ 1);
+      poseLandmarker.detectAsync(image, /* timestampMs= */ 1);
       MediaPipeException exception =
           assertThrows(
               MediaPipeException.class,
-              () -> poseLandmarker.detectAsync(image, /* timestampsMs= */ 0));
+              () -> poseLandmarker.detectAsync(image, /* timestampMs= */ 0));
       assertThat(exception)
           .hasMessageThat()
           .contains("having a smaller timestamp than the processed timestamp");
@@ -317,7 +564,7 @@ public class PoseLandmarkerTest {
     try (PoseLandmarker poseLandmarker =
         PoseLandmarker.createFromOptions(ApplicationProvider.getApplicationContext(), options)) {
       for (int i = 0; i < 3; i++) {
-        poseLandmarker.detectAsync(image, /* timestampsMs= */ i);
+        poseLandmarker.detectAsync(image, /* timestampMs= */ i);
       }
     }
   }

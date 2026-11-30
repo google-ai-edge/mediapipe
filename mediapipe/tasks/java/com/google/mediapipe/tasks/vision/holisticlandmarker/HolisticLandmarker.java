@@ -16,6 +16,7 @@ package com.google.mediapipe.tasks.vision.holisticlandmarker;
 
 import android.content.Context;
 import android.os.ParcelFileDescriptor;
+import androidx.annotation.VisibleForTesting;
 import com.google.auto.value.AutoValue;
 import com.google.mediapipe.formats.proto.LandmarkProto.LandmarkList;
 import com.google.mediapipe.formats.proto.LandmarkProto.NormalizedLandmarkList;
@@ -48,6 +49,7 @@ import com.google.protobuf.Any;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -214,7 +216,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
                 landmarkerOptions.outputPoseSegmentationMasks()
                         && !packets.get(poseSegmentationMasksOutStreamIndex[0]).isEmpty()
                     ? Optional.of(
-                        getSegmentationMask(packets, poseSegmentationMasksOutStreamIndex[0]))
+                        getSegmentationMask(packets.get(poseSegmentationMasksOutStreamIndex[0])))
                     : Optional.empty();
             NormalizedLandmarkList leftHandLandmarkProtos =
                 getNormalizedLandmarkList(packets.get(LEFT_HAND_LANDMARKS_OUT_STREAM_INDEX));
@@ -634,15 +636,27 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
     }
   }
 
-  private static MPImage getSegmentationMask(List<Packet> packets, int packetIndex) {
-    int width = PacketGetter.getImageWidth(packets.get(packetIndex));
-    int height = PacketGetter.getImageHeight(packets.get(packetIndex));
-    ByteBuffer buffer = ByteBuffer.allocateDirect(width * height * 4);
+  @VisibleForTesting
+  static MPImage getSegmentationMask(Packet segmentationMaskPacket) {
+    int width = PacketGetter.getImageWidth(segmentationMaskPacket);
+    int height = PacketGetter.getImageHeight(segmentationMaskPacket);
+    int numChannels = PacketGetter.getImageNumChannels(segmentationMaskPacket);
+    if (numChannels != 1 && numChannels != 4) {
+      throw new MediaPipeException(
+          MediaPipeException.StatusCode.INTERNAL,
+          "Unsupported segmentation mask channel count: " + numChannels);
+    }
+    int numPixels = Math.multiplyExact(width, height);
+    ByteBuffer buffer =
+        ByteBuffer.allocateDirect(Math.multiplyExact(numPixels, 4)).order(ByteOrder.nativeOrder());
 
-    if (!PacketGetter.getImageData(packets.get(packetIndex), buffer)) {
+    if (!PacketGetter.getImageData(segmentationMaskPacket, buffer)) {
       throw new MediaPipeException(
           MediaPipeException.StatusCode.INTERNAL,
           "There was an error getting the sefmentation mask.");
+    }
+    if (numChannels == 4) {
+      convertRgbaMaskToFloatInPlace(buffer, numPixels);
     }
 
     ByteBufferImageBuilder builder =

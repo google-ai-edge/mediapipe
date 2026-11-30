@@ -247,6 +247,11 @@ public final class PacketGetter {
     return nativeGetImageHeightFromImageList(packet.getNativeHandle());
   }
 
+  /** Returns the number of channels of the images in an image list. */
+  public static int getImageNumChannelsFromImageList(final Packet packet) {
+    return nativeGetImageNumChannelsFromImageList(packet.getNativeHandle());
+  }
+
   /**
    * Assign the native image buffer array in given ByteBuffer array. It assumes given ByteBuffer
    * array has the same size of image list packet, and assumes the output buffer stores pixels
@@ -446,6 +451,8 @@ public final class PacketGetter {
   private static native int nativeGetImageWidthFromImageList(long nativePacketHandle);
 
   private static native int nativeGetImageHeightFromImageList(long nativePacketHandle);
+
+  private static native int nativeGetImageNumChannelsFromImageList(long nativePacketHandle);
 
   private static native boolean nativeGetImageList(
       long nativePacketHandle, ByteBuffer[] bufferArray, boolean deepCopy);
