@@ -212,9 +212,8 @@ TEST_F(CreateFromOptionsTest, FailsWithSelectiveOpResolverMissingOps) {
   // TODO: Make MediaPipe InferenceCalculator report the detailed
   // interpreter errors (e.g., "Encountered unresolved custom op").
   EXPECT_EQ(segmenter_or.status().code(), absl::StatusCode::kInternal);
-  EXPECT_THAT(
-      segmenter_or.status().message(),
-      testing::HasSubstr("interpreter_builder(&interpreter) == kTfLiteOk"));
+  EXPECT_THAT(segmenter_or.status().message(),
+              HasSubstr("Failed to build TFL interpreter"));
 }
 
 TEST_F(CreateFromOptionsTest, FailsWithMissingModel) {

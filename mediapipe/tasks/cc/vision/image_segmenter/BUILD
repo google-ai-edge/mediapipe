@@ -61,6 +61,12 @@ cc_library(
     name = "image_segmenter_graph",
     srcs = ["image_segmenter_graph.cc"],
     deps = [
+        "@com_google_absl//absl/log:absl_log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings:str_format",
+        "@com_google_absl//absl/strings:string_view",
         "//mediapipe/calculators/core:merge_to_vector_calculator",
         "//mediapipe/calculators/image:image_clone_calculator_cc_proto",
         "//mediapipe/calculators/image:image_properties_calculator",
@@ -70,6 +76,10 @@ cc_library(
         "//mediapipe/calculators/image:set_alpha_calculator_cc_proto",
         "//mediapipe/calculators/tensor:image_to_tensor_calculator",
         "//mediapipe/calculators/tensor:inference_calculator",
+        # Registers InferenceCalculatorLiteRt, which this graph runs inference
+        # on. Without it InferenceCalculatorSelectorImpl silently falls back to
+        # the GL/CPU implementations.
+        "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
         "//mediapipe/calculators/tensor:tensor_converter_calculator",
         "//mediapipe/calculators/tensor:tensor_converter_calculator_cc_proto",
         "//mediapipe/calculators/tensor:tensors_dequantization_calculator",
@@ -100,12 +110,6 @@ cc_library(
         "//mediapipe/util:graph_builder_utils",
         "//mediapipe/util:label_map_cc_proto",
         "//mediapipe/util:label_map_util",
-        "@com_google_absl//absl/log:absl_log",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:status_macros",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings:str_format",
-        "@com_google_absl//absl/strings:string_view",
         "@litert//tflite/schema:schema_fbs",
     ],
     alwayslink = 1,
