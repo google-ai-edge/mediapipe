@@ -32,7 +32,6 @@ limitations under the License.
 #include "mediapipe/framework/port/gtest.h"
 #include "mediapipe/framework/port/status_matchers.h"
 #include "mediapipe/tasks/cc/common.h"
-#include "tflite/test_util.h"  // from @litert
 
 namespace mediapipe::tasks::text::language_detector {
 namespace {
@@ -75,7 +74,7 @@ absl::Status MatchesLanguageDetectorResult(
 
 }  // namespace
 
-class LanguageDetectorTest : public tflite::testing::Test {};
+class LanguageDetectorTest : public testing::Test {};
 
 TEST_F(LanguageDetectorTest, CreateFailsWithMissingModel) {
   auto options = std::make_unique<LanguageDetectorOptions>();

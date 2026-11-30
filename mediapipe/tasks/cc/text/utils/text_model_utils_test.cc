@@ -30,7 +30,6 @@ limitations under the License.
 #include "mediapipe/tasks/cc/components/processors/proto/text_model_type.pb.h"
 #include "mediapipe/tasks/cc/core/model_resources.h"
 #include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
-#include "tflite/test_util.h"  // from @litert
 
 namespace mediapipe::tasks::text::utils {
 
@@ -79,7 +78,7 @@ absl::StatusOr<TextModelType::ModelType> GetModelTypeFromFile(
 
 }  // namespace
 
-class TextModelUtilsTest : public tflite::testing::Test {};
+class TextModelUtilsTest : public testing::Test {};
 
 TEST_F(TextModelUtilsTest, BertClassifierModelTest) {
   MP_ASSERT_OK_AND_ASSIGN(auto model_type,

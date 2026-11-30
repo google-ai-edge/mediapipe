@@ -22,16 +22,14 @@ limitations under the License.
 #include <variant>
 #include <vector>
 
+#include "absl/memory/memory.h"         // from @com_google_absl
 #include "absl/status/status.h"         // from @com_google_absl
 #include "absl/status/status_macros.h"  // from @com_google_absl
 #include "absl/status/statusor.h"       // from @com_google_absl
-#include "absl/strings/match.h"         // from @com_google_absl
 #include "absl/strings/string_view.h"   // from @com_google_absl
 #include "absl/strings/substitute.h"    // from @com_google_absl
-#include "mediapipe/calculators/tensor/inference_calculator.pb.h"
 #include "mediapipe/framework/api2/builder.h"
 #include "mediapipe/framework/calculator.pb.h"
-#include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/tasks/cc/components/containers/embedding_result.h"
 #include "mediapipe/tasks/cc/components/processors/embedder_options.h"
 #include "mediapipe/tasks/cc/components/processors/proto/embedder_options.pb.h"
@@ -150,9 +148,7 @@ absl::StatusOr<std::unique_ptr<TextEmbedder>> TextEmbedder::Create(
     ABSL_ASSIGN_OR_RETURN(
         auto executor, LiteRtLmTextEmbedderExecutor::Create(
                            options->base_options, options->embedder_options));
-    auto text_embedder = std::make_unique<TextEmbedder>(nullptr);
-    text_embedder->executor_ = std::move(executor);
-    return text_embedder;
+    return absl::WrapUnique(new TextEmbedder(std::move(executor)));
   }
 
   auto options_proto = ConvertTextEmbedderOptionsToProto(options.get());
@@ -169,15 +165,13 @@ absl::StatusOr<std::unique_ptr<TextEmbedder>> TextEmbedder::Create(
       .ca_bundle_path = options->base_options.ca_bundle_path,
   };
 
-  auto text_embedder = std::make_unique<TextEmbedder>(nullptr);
-  auto graph_executor_or =
-      GraphTextEmbedderExecutor::Create(std::move(task_runner_options));
-  if (!graph_executor_or.ok()) {
-    return graph_executor_or.status();
-  }
-  text_embedder->executor_ = std::move(*graph_executor_or);
-  return text_embedder;
+  ABSL_ASSIGN_OR_RETURN(auto executor, GraphTextEmbedderExecutor::Create(
+                                           std::move(task_runner_options)));
+  return absl::WrapUnique(new TextEmbedder(std::move(executor)));
 }
+
+TextEmbedder::TextEmbedder(std::unique_ptr<TextEmbedderExecutor> executor)
+    : executor_(std::move(executor)) {}
 
 TextEmbedder::~TextEmbedder() = default;
 

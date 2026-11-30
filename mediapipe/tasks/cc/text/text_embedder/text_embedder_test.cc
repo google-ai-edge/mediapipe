@@ -40,7 +40,6 @@ limitations under the License.
 #include "mediapipe/tasks/cc/common.h"
 #include "mediapipe/tasks/cc/components/containers/embedding_result.h"
 #include "mediapipe/tasks/cc/core/embedding_provider.h"
-#include "tflite/test_util.h"  // from @litert
 
 namespace mediapipe::tasks::text::text_embedder {
 namespace {
@@ -68,7 +67,7 @@ using ::mediapipe::file::JoinPath;
 using ::testing::HasSubstr;
 using ::testing::Optional;
 
-class EmbedderTest : public tflite::testing::Test {};
+class EmbedderTest : public testing::Test {};
 
 TEST_F(EmbedderTest, FailsWithMissingModel) {
   auto text_embedder =
