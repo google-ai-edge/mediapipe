@@ -155,9 +155,8 @@ class PoseLandmarkerTest(parameterized.TestCase):
     with open(self.model_path, 'rb') as f:
       base_options = _BaseOptions(model_asset_buffer=f.read())
       options = _PoseLandmarkerOptions(base_options=base_options)
-      landmarker = _PoseLandmarker.create_from_options(options)
-      self.assertIsInstance(landmarker, _PoseLandmarker)
-      landmarker.close()
+      with _PoseLandmarker.create_from_options(options) as landmarker:
+        self.assertIsInstance(landmarker, _PoseLandmarker)
 
   @parameterized.parameters(
       (
@@ -203,20 +202,21 @@ class PoseLandmarkerTest(parameterized.TestCase):
         output_segmentation_masks=output_segmentation_masks,
     )
     landmarker = _PoseLandmarker.create_from_options(options)
+    try:
+      # Performs pose landmarks detection on the input.
+      detection_result = landmarker.detect(self.test_image)
 
-    # Performs pose landmarks detection on the input.
-    detection_result = landmarker.detect(self.test_image)
-
-    # Comparing results.
-    self._expect_pose_landmarker_results_correct(
-        detection_result,
-        expected_detection_result,
-        output_segmentation_masks,
-        _LANDMARKS_MARGIN,
-    )
-    # Closes the pose landmarker explicitly when the pose landmarker is not used
-    # in a context.
-    landmarker.close()
+      # Comparing results.
+      self._expect_pose_landmarker_results_correct(
+          detection_result,
+          expected_detection_result,
+          output_segmentation_masks,
+          _LANDMARKS_MARGIN,
+      )
+    finally:
+      # Closes the pose landmarker explicitly when the pose landmarker is not
+      # used in a context.
+      landmarker.close()
 
   @parameterized.parameters(
       (

@@ -215,16 +215,17 @@ class ImageClassifierTest(parameterized.TestCase):
         base_options=base_options, max_results=max_results
     )
     classifier = _ImageClassifier.create_from_options(options)
-
-    # Performs image classification on the input.
-    image_result = classifier.classify(self.test_image)
-    # Comparing results.
-    self.assertClassificationResultCorrect(
-        image_result, expected_classification_result
-    )
-    # Closes the classifier explicitly when the classifier is not used in
-    # a context.
-    classifier.close()
+    try:
+      # Performs image classification on the input.
+      image_result = classifier.classify(self.test_image)
+      # Comparing results.
+      self.assertClassificationResultCorrect(
+          image_result, expected_classification_result
+      )
+    finally:
+      # Closes the classifier explicitly when the classifier is not used in
+      # a context.
+      classifier.close()
 
   @parameterized.parameters(
       (ModelFileType.FILE_NAME, 4, _generate_burger_results()),
@@ -597,6 +598,7 @@ class ImageClassifierTest(parameterized.TestCase):
         result_callback=mock.MagicMock(),
     )
     classifier = _ImageClassifier.create_from_options(options)
+    self.addCleanup(classifier.close)
     # The graph cannot convert an image with float pixels into a tensor. It
     # fails when it processes the image, which is after classify_async() has
     # accepted the image.

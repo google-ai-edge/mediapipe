@@ -177,9 +177,8 @@ class FaceLandmarkerTest(parameterized.TestCase):
     with open(self.model_path, 'rb') as f:
       base_options = _BaseOptions(model_asset_buffer=f.read())
       options = _FaceLandmarkerOptions(base_options=base_options)
-      landmarker = _FaceLandmarker.create_from_options(options)
-      self.assertIsInstance(landmarker, _FaceLandmarker)
-      landmarker.close()
+      with _FaceLandmarker.create_from_options(options) as landmarker:
+        self.assertIsInstance(landmarker, _FaceLandmarker)
 
   @parameterized.parameters(
       (
@@ -225,27 +224,27 @@ class FaceLandmarkerTest(parameterized.TestCase):
         else False,
     )
     landmarker = _FaceLandmarker.create_from_options(options)
-
-    # Performs face landmarks detection on the input.
-    detection_result = landmarker.detect(self.test_image)
-    # Comparing results.
-    if expected_face_landmarks is not None:
-      self._expect_landmarks_correct(
-          detection_result.face_landmarks, expected_face_landmarks
-      )
-    if expected_face_blendshapes is not None:
-      self._expect_blendshapes_correct(
-          detection_result.face_blendshapes, expected_face_blendshapes
-      )
-    if expected_facial_transformation_matrixes is not None:
-      self._expect_facial_transformation_matrixes_correct(
-          detection_result.facial_transformation_matrixes,
-          expected_facial_transformation_matrixes,
-      )
-
-    # Closes the face landmarker explicitly when the face landmarker is not used
-    # in a context.
-    landmarker.close()
+    try:
+      # Performs face landmarks detection on the input.
+      detection_result = landmarker.detect(self.test_image)
+      # Comparing results.
+      if expected_face_landmarks is not None:
+        self._expect_landmarks_correct(
+            detection_result.face_landmarks, expected_face_landmarks
+        )
+      if expected_face_blendshapes is not None:
+        self._expect_blendshapes_correct(
+            detection_result.face_blendshapes, expected_face_blendshapes
+        )
+      if expected_facial_transformation_matrixes is not None:
+        self._expect_facial_transformation_matrixes_correct(
+            detection_result.facial_transformation_matrixes,
+            expected_facial_transformation_matrixes,
+        )
+    finally:
+      # Closes the face landmarker explicitly when the face landmarker is not
+      # used in a context.
+      landmarker.close()
 
   @parameterized.parameters(
       (

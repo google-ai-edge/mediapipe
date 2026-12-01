@@ -172,9 +172,8 @@ class ImageSegmenterTest(parameterized.TestCase):
     with open(self.model_path, 'rb') as f:
       base_options = _BaseOptions(model_asset_buffer=f.read())
       options = _ImageSegmenterOptions(base_options=base_options)
-      segmenter = _ImageSegmenter.create_from_options(options)
-      self.assertIsInstance(segmenter, _ImageSegmenter)
-      segmenter.close()
+      with _ImageSegmenter.create_from_options(options) as segmenter:
+        self.assertIsInstance(segmenter, _ImageSegmenter)
 
   @parameterized.parameters(
       (ModelFileType.FILE_NAME,), (ModelFileType.FILE_CONTENT,)
@@ -197,28 +196,28 @@ class ImageSegmenterTest(parameterized.TestCase):
         output_confidence_masks=False,
     )
     segmenter = _ImageSegmenter.create_from_options(options)
+    try:
+      # Performs image segmentation on the input.
+      segmentation_result = segmenter.segment(self.test_image)
+      category_mask = segmentation_result.category_mask
+      if not category_mask:
+        raise ValueError('Result category mask was None')
+      result_pixels = category_mask.numpy_view().flatten()
 
-    # Performs image segmentation on the input.
-    segmentation_result = segmenter.segment(self.test_image)
-    category_mask = segmentation_result.category_mask
-    if not category_mask:
-      raise ValueError('Result category mask was None')
-    result_pixels = category_mask.numpy_view().flatten()
+      # Check if data type of `category_mask` is correct.
+      self.assertEqual(result_pixels.dtype, np.uint8)
 
-    # Check if data type of `category_mask` is correct.
-    self.assertEqual(result_pixels.dtype, np.uint8)
-
-    self.assertTrue(
-        _similar_to_uint8_mask(category_mask, self.test_seg_image),
-        (
-            'Number of pixels in the candidate mask differing from that of the'
-            f' ground truth mask exceeds {_MASK_SIMILARITY_THRESHOLD}.'
-        ),
-    )
-
-    # Closes the segmenter explicitly when the segmenter is not used in
-    # a context.
-    segmenter.close()
+      self.assertTrue(
+          _similar_to_uint8_mask(category_mask, self.test_seg_image),
+          (
+              'Number of pixels in the candidate mask differing from that of'
+              f' the ground truth mask exceeds {_MASK_SIMILARITY_THRESHOLD}.'
+          ),
+      )
+    finally:
+      # Closes the segmenter explicitly when the segmenter is not used in
+      # a context.
+      segmenter.close()
 
   def test_segment_succeeds_with_confidence_mask(self):
     # Creates segmenter.

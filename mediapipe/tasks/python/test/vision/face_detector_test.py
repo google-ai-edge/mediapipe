@@ -118,9 +118,8 @@ class FaceDetectorTest(parameterized.TestCase):
     with open(self.model_path, 'rb') as f:
       base_options = _BaseOptions(model_asset_buffer=f.read())
       options = _FaceDetectorOptions(base_options=base_options)
-      detector = _FaceDetector.create_from_options(options)
-      self.assertIsInstance(detector, _FaceDetector)
-      detector.close()
+      with _FaceDetector.create_from_options(options) as detector:
+        self.assertIsInstance(detector, _FaceDetector)
 
   def _expect_keypoints_correct(self, actual_keypoints, expected_keypoints):
     self.assertLen(actual_keypoints, len(expected_keypoints))
@@ -190,19 +189,20 @@ class FaceDetectorTest(parameterized.TestCase):
 
     options = _FaceDetectorOptions(base_options=base_options)
     detector = _FaceDetector.create_from_options(options)
-
-    # Performs face detection on the input.
-    detection_result = detector.detect(self.test_image)
-    # Comparing results.
-    expected_detection_result = _get_expected_face_detector_result(
-        expected_detection_result_file
-    )
-    self._expect_face_detector_results_correct(
-        detection_result, expected_detection_result
-    )
-    # Closes the detector explicitly when the detector is not used in
-    # a context.
-    detector.close()
+    try:
+      # Performs face detection on the input.
+      detection_result = detector.detect(self.test_image)
+      # Comparing results.
+      expected_detection_result = _get_expected_face_detector_result(
+          expected_detection_result_file
+      )
+      self._expect_face_detector_results_correct(
+          detection_result, expected_detection_result
+      )
+    finally:
+      # Closes the detector explicitly when the detector is not used in
+      # a context.
+      detector.close()
 
   @parameterized.parameters(
       (ModelFileType.FILE_NAME, _PORTRAIT_EXPECTED_DETECTION),
@@ -254,7 +254,6 @@ class FaceDetectorTest(parameterized.TestCase):
       self._expect_face_detector_results_correct(
           detection_result, expected_detection_result
       )
-      detector.close()
 
   def test_detect_succeeds_with_rotated_image(self):
     base_options = _BaseOptions(model_asset_path=self.model_path)

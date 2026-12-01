@@ -229,8 +229,8 @@ class HolisticLandmarkerTest(parameterized.TestCase):
     with open(self.model_path, 'rb') as f:
       base_options = _BaseOptions(model_asset_buffer=f.read())
       options = _HolisticLandmarkerOptions(base_options=base_options)
-      landmarker = _HolisticLandmarker.create_from_options(options)
-      self.assertIsInstance(landmarker, _HolisticLandmarker)
+      with _HolisticLandmarker.create_from_options(options) as landmarker:
+        self.assertIsInstance(landmarker, _HolisticLandmarker)
 
   @parameterized.parameters(
       (
@@ -285,19 +285,20 @@ class HolisticLandmarkerTest(parameterized.TestCase):
         output_pose_segmentation_masks=output_pose_segmentation_masks,
     )
     landmarker = _HolisticLandmarker.create_from_options(options)
-
-    # Performs holistic landmarks detection on the input.
-    detection_result = landmarker.detect(self.test_image)
-    self._expect_holistic_landmarker_results_correct(
-        detection_result,
-        expected_holistic_landmarker_result,
-        output_pose_segmentation_masks,
-        _LANDMARKS_MARGIN,
-        _BLENDSHAPES_MARGIN,
-    )
-    # Closes the holistic landmarker explicitly when the holistic landmarker is
-    # not used in a context.
-    landmarker.close()
+    try:
+      # Performs holistic landmarks detection on the input.
+      detection_result = landmarker.detect(self.test_image)
+      self._expect_holistic_landmarker_results_correct(
+          detection_result,
+          expected_holistic_landmarker_result,
+          output_pose_segmentation_masks,
+          _LANDMARKS_MARGIN,
+          _BLENDSHAPES_MARGIN,
+      )
+    finally:
+      # Closes the holistic landmarker explicitly when the holistic landmarker
+      # is not used in a context.
+      landmarker.close()
 
   @parameterized.parameters(
       (
