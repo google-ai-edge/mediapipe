@@ -17,6 +17,9 @@
 #include <jni.h>
 #include <stdint.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <memory>
 
 #include "absl/status/status.h"       // from @com_google_absl
@@ -82,15 +85,28 @@ bool CopyImageDataToByteBuffer(JNIEnv* env, const mediapipe::ImageFrame& image,
     case 4: {
       // Special case: uint8 data (ByteDepth 1) being read from a float32
       // buffer image. All values are expected to be in the [0.0, 1.0] range and
-      // are scaled to [0, 255] during the copy to the output buffer.
+      // are scaled to [0, 255] with nearest-integer rounding during the copy to
+      // the output buffer.
       // TODO: Remove this conversions and/or perform on GPU.
-      if (buffer_size ==
-          image.Width() * image.Height() * image.NumberOfChannels()) {
-        const float* float_data =
-            reinterpret_cast<const float*>(image.PixelData());
-        uint8_t* byte_data = reinterpret_cast<uint8_t*>(buffer_data);
-        for (int i = 0; i < buffer_size; ++i) {
-          byte_data[i] = static_cast<uint8_t>(float_data[i] * 255.0f);
+      const int64_t expected_u8_size = static_cast<int64_t>(image.Width()) *
+                                       image.Height() *
+                                       image.NumberOfChannels();
+      if (buffer_size == expected_u8_size) {
+        const int row_elements = image.Width() * image.NumberOfChannels();
+        const uint8_t* src_bytes = image.PixelData();
+        const size_t src_step = static_cast<size_t>(image.WidthStep());
+        uint8_t* dst = static_cast<uint8_t*>(buffer_data);
+        for (int y = 0; y < image.Height(); ++y) {
+          const float* float_row = reinterpret_cast<const float*>(
+              src_bytes + static_cast<size_t>(y) * src_step);
+          for (int x = 0; x < row_elements; ++x) {
+            const float normalized_value = float_row[x];
+            const float clamped =
+                std::isnan(normalized_value)
+                    ? 0.0f
+                    : std::clamp(normalized_value, 0.0f, 1.0f);
+            *dst++ = static_cast<uint8_t>(std::lround(clamped * 255.0f));
+          }
         }
         return true;
       }

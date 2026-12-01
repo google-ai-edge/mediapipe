@@ -116,7 +116,8 @@ void main() {
 
 // TODO: Consider using MRT to speed this up in the future.
 constexpr char kChannelSelectShader[] = R"glsl(
-DEFAULT_PRECISION(mediump, float)
+DEFAULT_PRECISION(highp, float)
+DEFAULT_PRECISION(highp, sampler2D)
 in vec2 sample_coordinate;
 uniform sampler2D input_texture;
 uniform vec4 channel_mask;
@@ -166,6 +167,7 @@ constexpr char kMultiChannelSelectMasks[4][15] = {
 // simply hard-code our different max comparisons.
 constexpr char kArgmaxShader[] = R"glsl(
 DEFAULT_PRECISION(highp, float)
+DEFAULT_PRECISION(highp, sampler2D)
 in vec2 sample_coordinate;
 uniform sampler2D prev_max_texture;  // prev_max_value, prev_max_arg, 0, 1
 uniform sampler2D current_chunk;

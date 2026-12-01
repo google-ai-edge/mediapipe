@@ -255,7 +255,8 @@ absl::StatusOr<ImageSegmenterResult> InteractiveSegmenterLegacy::Segment(
   }
   std::optional<Image> category_mask;
   if (output_category_mask_) {
-    category_mask = output_packets[kCategoryMaskStreamName].Get<Image>();
+    category_mask = image_segmenter::internal::NormalizeCategoryMaskToGray8(
+        output_packets[kCategoryMaskStreamName].Get<Image>());
   }
   const std::vector<float>& quality_scores =
       output_packets[kQualityScoresStreamName].Get<std::vector<float>>();

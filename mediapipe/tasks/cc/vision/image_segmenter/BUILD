@@ -21,8 +21,13 @@ licenses(["notice"])
 
 cc_library(
     name = "image_segmenter_result",
+    srcs = ["image_segmenter_result.cc"],
     hdrs = ["image_segmenter_result.h"],
-    deps = ["//mediapipe/framework/formats:image"],
+    deps = [
+        "//mediapipe/framework/formats:image",
+        "//mediapipe/framework/formats:image_format_cc_proto",
+        "//mediapipe/framework/formats:image_frame",
+    ],
 )
 
 # Docs for Mediapipe Tasks Image Segmenter
@@ -113,6 +118,18 @@ cc_library(
         "@litert//tflite/schema:schema_fbs",
     ],
     alwayslink = 1,
+)
+
+cc_test(
+    name = "image_segmenter_result_test",
+    srcs = ["image_segmenter_result_test.cc"],
+    deps = [
+        ":image_segmenter_result",
+        "//mediapipe/framework/formats:image",
+        "//mediapipe/framework/formats:image_format_cc_proto",
+        "//mediapipe/framework/formats:image_frame",
+        "//mediapipe/framework/port:gtest_main",
+    ],
 )
 
 # TODO: This test fails in OSS

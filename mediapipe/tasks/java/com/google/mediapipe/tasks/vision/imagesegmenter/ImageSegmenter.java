@@ -15,6 +15,7 @@
 package com.google.mediapipe.tasks.vision.imagesegmenter;
 
 import android.content.Context;
+import androidx.annotation.VisibleForTesting;
 import com.google.auto.value.AutoValue;
 import com.google.mediapipe.proto.CalculatorOptionsProto.CalculatorOptions;
 import com.google.mediapipe.proto.CalculatorProto.CalculatorGraphConfig;
@@ -178,22 +179,8 @@ public final class ImageSegmenter extends BaseVisionTaskApi {
             }
             Optional<MPImage> categoryMask = Optional.empty();
             if (segmenterOptions.outputCategoryMask()) {
-              int width = PacketGetter.getImageWidth(packets.get(categoryMaskOutStreamIndex));
-              int height = PacketGetter.getImageHeight(packets.get(categoryMaskOutStreamIndex));
-              ByteBuffer buffer;
-              if (copyImage) {
-                buffer = ByteBuffer.allocateDirect(width * height);
-                if (!PacketGetter.getImageData(packets.get(categoryMaskOutStreamIndex), buffer)) {
-                  throw new MediaPipeException(
-                      MediaPipeException.StatusCode.INTERNAL,
-                      "There is an error getting category mask.");
-                }
-              } else {
-                buffer = PacketGetter.getImageDataDirectly(packets.get(categoryMaskOutStreamIndex));
-              }
-              ByteBufferImageBuilder builder =
-                  new ByteBufferImageBuilder(buffer, width, height, MPImage.IMAGE_FORMAT_ALPHA);
-              categoryMask = Optional.of(builder.build());
+              categoryMask =
+                  Optional.of(getCategoryMask(packets.get(categoryMaskOutStreamIndex), copyImage));
             }
             float[] qualityScores =
                 PacketGetter.getFloat32Vector(packets.get(qualityScoresOutStreamIndex));
@@ -915,5 +902,30 @@ public final class ImageSegmenter extends BaseVisionTaskApi {
                   convertToNormalizedRect(segmentationOptions.imageProcessingOptions(), image)));
     }
     return inputPackets;
+  }
+
+  @VisibleForTesting
+  static MPImage getCategoryMask(Packet categoryMaskPacket, boolean copyImage) {
+    int width = PacketGetter.getImageWidth(categoryMaskPacket);
+    int height = PacketGetter.getImageHeight(categoryMaskPacket);
+    int expectedBytes = Math.multiplyExact(width, height);
+    ByteBuffer buffer = null;
+    if (!copyImage) {
+      ByteBuffer directBuffer = PacketGetter.getImageDataDirectly(categoryMaskPacket);
+      // Only reuse the native buffer zero-copy when it is already contiguous uint8 (1 byte/pixel).
+      // GPU category masks are float32 (4 bytes/pixel) and must be converted to uint8 via
+      // PacketGetter.getImageData.
+      if (directBuffer != null && directBuffer.capacity() == expectedBytes) {
+        buffer = directBuffer;
+      }
+    }
+    if (buffer == null) {
+      buffer = ByteBuffer.allocateDirect(expectedBytes);
+      if (!PacketGetter.getImageData(categoryMaskPacket, buffer)) {
+        throw new MediaPipeException(
+            MediaPipeException.StatusCode.INTERNAL, "There is an error getting category mask.");
+      }
+    }
+    return new ByteBufferImageBuilder(buffer, width, height, MPImage.IMAGE_FORMAT_ALPHA).build();
   }
 }

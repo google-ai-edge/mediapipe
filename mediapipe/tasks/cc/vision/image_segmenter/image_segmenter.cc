@@ -31,6 +31,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/vision/core/running_mode.h"
 #include "mediapipe/tasks/cc/vision/core/vision_task_api_factory.h"
 #include "mediapipe/tasks/cc/vision/image_segmenter/calculators/tensors_to_segmentation_calculator.pb.h"
+#include "mediapipe/tasks/cc/vision/image_segmenter/image_segmenter_result.h"
 #include "mediapipe/tasks/cc/vision/image_segmenter/proto/image_segmenter_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/image_segmenter/proto/segmenter_options.pb.h"
 #include "mediapipe/util/label_map.pb.h"
@@ -165,37 +166,36 @@ absl::StatusOr<std::unique_ptr<ImageSegmenter>> ImageSegmenter::Create(
     auto result_callback = options->result_callback;
     bool output_category_mask = options->output_category_mask;
     bool output_confidence_masks = options->output_confidence_masks;
-    packets_callback =
-        [=](absl::StatusOr<tasks::core::PacketMap> status_or_packets) {
-          if (!status_or_packets.ok()) {
-            Image image;
-            result_callback(status_or_packets.status(), image,
-                            Timestamp::Unset().Value());
-            return;
-          }
-          if (status_or_packets.value()[kImageOutStreamName].IsEmpty()) {
-            return;
-          }
-          std::optional<std::vector<Image>> confidence_masks;
-          if (output_confidence_masks) {
-            confidence_masks =
-                status_or_packets.value()[kConfidenceMasksStreamName]
-                    .Get<std::vector<Image>>();
-          }
-          std::optional<Image> category_mask;
-          if (output_category_mask) {
-            category_mask =
-                status_or_packets.value()[kCategoryMaskStreamName].Get<Image>();
-          }
-          const std::vector<float>& quality_scores =
-              status_or_packets.value()[kQualityScoresStreamName]
-                  .Get<std::vector<float>>();
-          Packet image_packet = status_or_packets.value()[kImageOutStreamName];
-          result_callback(
-              {{confidence_masks, category_mask, quality_scores}},
-              image_packet.Get<Image>(),
-              image_packet.Timestamp().Value() / kMicroSecondsPerMilliSecond);
-        };
+    packets_callback = [=](absl::StatusOr<tasks::core::PacketMap>
+                               status_or_packets) {
+      if (!status_or_packets.ok()) {
+        Image image;
+        result_callback(status_or_packets.status(), image,
+                        Timestamp::Unset().Value());
+        return;
+      }
+      if (status_or_packets.value()[kImageOutStreamName].IsEmpty()) {
+        return;
+      }
+      std::optional<std::vector<Image>> confidence_masks;
+      if (output_confidence_masks) {
+        confidence_masks = status_or_packets.value()[kConfidenceMasksStreamName]
+                               .Get<std::vector<Image>>();
+      }
+      std::optional<Image> category_mask;
+      if (output_category_mask) {
+        category_mask = internal::NormalizeCategoryMaskToGray8(
+            status_or_packets.value()[kCategoryMaskStreamName].Get<Image>());
+      }
+      const std::vector<float>& quality_scores =
+          status_or_packets.value()[kQualityScoresStreamName]
+              .Get<std::vector<float>>();
+      Packet image_packet = status_or_packets.value()[kImageOutStreamName];
+      result_callback(
+          {{confidence_masks, category_mask, quality_scores}},
+          image_packet.Get<Image>(),
+          image_packet.Timestamp().Value() / kMicroSecondsPerMilliSecond);
+    };
   }
   auto image_segmenter = core::VisionTaskApiFactory::Create<
       ImageSegmenter, ImageSegmenterGraphOptionsProto>(
@@ -268,7 +268,8 @@ absl::StatusOr<ImageSegmenterResult> ImageSegmenter::Segment(
   }
   std::optional<Image> category_mask;
   if (output_category_mask_) {
-    category_mask = output_packets[kCategoryMaskStreamName].Get<Image>();
+    category_mask = internal::NormalizeCategoryMaskToGray8(
+        output_packets[kCategoryMaskStreamName].Get<Image>());
   }
   const std::vector<float>& quality_scores =
       output_packets[kQualityScoresStreamName].Get<std::vector<float>>();
@@ -322,7 +323,8 @@ absl::StatusOr<ImageSegmenterResult> ImageSegmenter::SegmentForVideo(
   }
   std::optional<Image> category_mask;
   if (output_category_mask_) {
-    category_mask = output_packets[kCategoryMaskStreamName].Get<Image>();
+    category_mask = internal::NormalizeCategoryMaskToGray8(
+        output_packets[kCategoryMaskStreamName].Get<Image>());
   }
   const std::vector<float>& quality_scores =
       output_packets[kQualityScoresStreamName].Get<std::vector<float>>();

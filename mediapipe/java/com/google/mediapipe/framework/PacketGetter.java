@@ -223,7 +223,8 @@ public final class PacketGetter {
    */
   @Nullable
   public static ByteBuffer getImageDataDirectly(final Packet packet) {
-    return nativeGetImageDataDirect(packet.getNativeHandle()).asReadOnlyBuffer();
+    ByteBuffer buffer = nativeGetImageDataDirect(packet.getNativeHandle());
+    return buffer != null ? buffer.asReadOnlyBuffer() : null;
   }
 
   /** Returns the size of Image list. This helps to determine size of allocated ByteBuffer array. */
