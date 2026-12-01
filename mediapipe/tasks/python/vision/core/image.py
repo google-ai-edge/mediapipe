@@ -212,9 +212,8 @@ class Image:
   Pixels are encoded row-major in an interleaved fashion. Image supports
   uint8, uint16, and float as its data types.
 
-  Image can be created by copying the data from a numpy ndarray that stores
-  the pixel data continuously. The data in an Image will become immutable
-  after creation.
+  Image can be created by copying the data from a numpy ndarray. The data in an
+  Image will become immutable after creation.
 
   The pixel data in an Image can be retrieved as a numpy ndarray by calling
   `Image.numpy_view()`. The returned numpy ndarray is a reference to the
@@ -248,7 +247,8 @@ class Image:
 
     Args:
       image_format: The format of the image data.
-      data: A numpy ndarray containing the image data.
+      data: A numpy ndarray containing the image data. The data is copied, so
+        the array does not need to be C-contiguous.
     """
     self._lib = mediapipe_c_bindings.load_raw_library(_CTYPES_SIGNATURES)
 
@@ -258,6 +258,12 @@ class Image:
       height, width, _ = data.shape
     else:
       raise ValueError(f"Unsupported number of dimensions:{data.ndim}")
+
+    # The C API reads the pixel data as a densely packed, row-major buffer.
+    # Views such as slices or flipped and transposed arrays do not store their
+    # elements that way and are copied into a contiguous array first. Arrays
+    # that are already contiguous are passed on as is.
+    data = np.ascontiguousarray(data)
 
     self._image_ptr = ctypes.c_void_p()
 
