@@ -39,6 +39,7 @@ limitations under the License.
 #include "mediapipe/framework/port/status_matchers.h"
 #include "mediapipe/tasks/cc/common.h"
 #include "mediapipe/tasks/cc/components/containers/embedding_result.h"
+#include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/core/embedding_provider.h"
 
 namespace mediapipe::tasks::text::text_embedder {
@@ -63,6 +64,7 @@ constexpr double kSimilarityTolerancy = 2e-2;
 // Threshold for similarity evaluation.
 constexpr float kCosineSimilarityThreshold = 0.95;
 
+using ::absl_testing::StatusIs;
 using ::mediapipe::file::JoinPath;
 using ::testing::HasSubstr;
 using ::testing::Optional;
@@ -80,6 +82,19 @@ TEST_F(EmbedderTest, FailsWithMissingModel) {
   ASSERT_THAT(text_embedder.status().GetPayload(kMediaPipeTasksPayload),
               Optional(absl::Cord(absl::StrCat(
                   MediaPipeTasksStatus::kRunnerInitializationError))));
+}
+
+TEST_F(EmbedderTest, FailsWithNonCpuDelegate) {
+  for (auto delegate : {tasks::core::BaseOptions::Delegate::GPU,
+                        tasks::core::BaseOptions::Delegate::NPU}) {
+    auto options = std::make_unique<TextEmbedderOptions>();
+    options->base_options.model_asset_path =
+        JoinPath("./", kTestDataDirectory, kMobileBert);
+    options->base_options.delegate = delegate;
+    EXPECT_THAT(TextEmbedder::Create(std::move(options)),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("Only CPU delegate is supported.")));
+  }
 }
 
 TEST_F(EmbedderTest, SucceedsWithMobileBert) {

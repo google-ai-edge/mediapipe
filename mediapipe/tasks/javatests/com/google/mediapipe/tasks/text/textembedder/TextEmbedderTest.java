@@ -23,6 +23,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.google.common.io.ByteStreams;
 import com.google.mediapipe.framework.MediaPipeException;
 import com.google.mediapipe.tasks.core.BaseOptions;
+import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.core.EmbeddingProvider;
 import com.google.mediapipe.tasks.text.textembedder.TextEmbedder.TextEmbedderOptions;
 import java.io.File;
@@ -78,6 +79,28 @@ public class TextEmbedderTest {
                 TextEmbedder.createFromFile(
                     ApplicationProvider.getApplicationContext(), nonExistentFile));
     assertThat(exception).hasMessageThat().contains(nonExistentFile);
+  }
+
+  @Test
+  public void create_failsWithNonCpuDelegate() throws Exception {
+    for (Delegate delegate : new Delegate[] {Delegate.GPU, Delegate.NPU}) {
+      TextEmbedderOptions options =
+          TextEmbedderOptions.builder()
+              .setBaseOptions(
+                  BaseOptions.builder()
+                      .setModelAssetPath(BERT_MODEL_FILE)
+                      .setDelegate(delegate)
+                      .build())
+              .build();
+      MediaPipeException exception =
+          assertThrows(
+              "delegate: " + delegate,
+              MediaPipeException.class,
+              () ->
+                  TextEmbedder.createFromOptions(
+                      ApplicationProvider.getApplicationContext(), options));
+      assertThat(exception).hasMessageThat().contains("Only CPU delegate is supported.");
+    }
   }
 
   @Test

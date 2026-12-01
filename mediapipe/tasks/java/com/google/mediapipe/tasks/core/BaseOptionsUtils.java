@@ -311,6 +311,11 @@ public final class BaseOptionsUtils {
     return externalFileBuilder.build();
   }
 
+  /** Returns the delegate that {@code baseOptions} requests. */
+  public static Delegate getDelegate(BaseOptions baseOptions) {
+    return baseOptions.delegate();
+  }
+
   public static boolean isLiteRtLmModel(Context context, BaseOptions baseOptions) {
     if (baseOptions.modelAssetPath().isPresent()) {
       String path = baseOptions.modelAssetPath().get();

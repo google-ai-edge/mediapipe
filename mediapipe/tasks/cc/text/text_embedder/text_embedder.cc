@@ -143,6 +143,12 @@ ConvertTextEmbedderOptionsToProto(TextEmbedderOptions* options) {
 
 absl::StatusOr<std::unique_ptr<TextEmbedder>> TextEmbedder::Create(
     std::unique_ptr<TextEmbedderOptions> options) {
+  // Text embedding models can produce wrong embeddings on GPU without
+  // reporting an error, so only the CPU delegate is accepted for now.
+  if (options->base_options.delegate != tasks::core::BaseOptions::CPU) {
+    return absl::InvalidArgumentError("Only CPU delegate is supported.");
+  }
+
   // See if this is LiteRT LM model, otherwise fall back to graph executor.
   if (tasks::core::IsLiteRtLmModel(options->base_options)) {
     ABSL_ASSIGN_OR_RETURN(

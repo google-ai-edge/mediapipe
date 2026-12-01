@@ -125,7 +125,8 @@ class TextEmbedder {
 
   // Creates a TextEmbedder from the provided `options`. A non-default
   // OpResolver can be specified in the BaseOptions in order to support custom
-  // Ops or specify a subset of built-in Ops.
+  // Ops or specify a subset of built-in Ops. Only the CPU delegate is
+  // supported; any other delegate returns an InvalidArgument error.
   static absl::StatusOr<std::unique_ptr<TextEmbedder>> Create(
       std::unique_ptr<TextEmbedderOptions> options);
 

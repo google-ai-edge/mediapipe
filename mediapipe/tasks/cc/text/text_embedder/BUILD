@@ -160,6 +160,7 @@ cc_test(
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/tasks/cc:common",
         "//mediapipe/tasks/cc/components/containers:embedding_result",
+        "//mediapipe/tasks/cc/core:base_options",
         "//mediapipe/tasks/cc/core:embedding_provider",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/status",

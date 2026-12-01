@@ -27,6 +27,7 @@ import com.google.mediapipe.tasks.components.processors.proto.EmbedderOptionsPro
 import com.google.mediapipe.tasks.components.utils.CosineSimilarity;
 import com.google.mediapipe.tasks.core.BaseOptions;
 import com.google.mediapipe.tasks.core.BaseOptionsUtils;
+import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.core.EmbeddingProvider;
 import com.google.mediapipe.tasks.core.TaskOptions;
 import com.google.mediapipe.tasks.core.proto.BaseOptionsProto;
@@ -106,13 +107,20 @@ public final class TextEmbedder implements AutoCloseable {
   }
 
   /**
-   * Creates a {@link TextEmbedder} instance from {@link TextEmbedderOptions}.
+   * Creates a {@link TextEmbedder} instance from {@link TextEmbedderOptions}. Only the CPU
+   * delegate is supported.
    *
    * @param context an Android {@link Context}.
    * @param options a {@link TextEmbedderOptions} instance.
    * @throws MediaPipeException if there is an error during {@link TextEmbedder} creation.
    */
   public static TextEmbedder createFromOptions(Context context, TextEmbedderOptions options) {
+    // Text embedding models can produce wrong embeddings on GPU without reporting an error, so
+    // only the CPU delegate is accepted for now.
+    if (BaseOptionsUtils.getDelegate(options.baseOptions()) != Delegate.CPU) {
+      throw new MediaPipeException(
+          MediaPipeException.StatusCode.INVALID_ARGUMENT, "Only CPU delegate is supported.");
+    }
     if (BaseOptionsUtils.isLiteRtLmModel(context, options.baseOptions())) {
       return new TextEmbedder(createLiteRtLmExecutor(context, options));
     }

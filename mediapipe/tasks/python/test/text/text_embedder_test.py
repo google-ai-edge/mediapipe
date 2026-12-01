@@ -74,6 +74,15 @@ class TextEmbedderTest(parameterized.TestCase):
       options = _TextEmbedderOptions(base_options=base_options)
       _TextEmbedder.create_from_options(options)
 
+  def test_create_from_options_fails_with_gpu_delegate(self):
+    base_options = _BaseOptions(
+        model_asset_path=self.model_path,
+        delegate=_BaseOptions.Delegate.GPU,
+    )
+    options = _TextEmbedderOptions(base_options=base_options)
+    with self.assertRaisesRegex(ValueError, 'Only CPU delegate is supported.'):
+      _TextEmbedder.create_from_options(options)
+
   def test_create_from_options_succeeds_with_valid_model_content(self):
     # Creates with options containing model content successfully.
     with open(self.model_path, 'rb') as f:
