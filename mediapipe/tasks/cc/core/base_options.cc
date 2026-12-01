@@ -270,6 +270,23 @@ proto::BaseOptions ConvertBaseOptionsToProto(BaseOptions* base_options,
         // GPU delegate, which partial-delegates silently.
         SetLiteRtDelegateOptionsOrDie<BaseOptions::GpuOptions>(
             base_options, base_options_proto);
+#if defined(__linux__) && !defined(__ANDROID__)
+        // TODO: Remove once LiteRT WebGPU FP16 vision accuracy is
+        // fixed. On desktop Linux Python, libmediapipe.so links
+        // ml_drift_webgpu_accelerator, where default FP16 execution hits
+        // accuracy regressions on vision models. Default to FP32 unless the
+        // caller explicitly requested a precision or a non-WebGPU backend.
+        auto* gpu = base_options_proto.mutable_acceleration()
+                        ->mutable_litert()
+                        ->mutable_gpu();
+        if (base_options->host_environment ==
+                HostEnvironment::HOST_ENVIRONMENT_PYTHON &&
+            gpu->precision() == ProtoGpu::DEFAULT &&
+            (gpu->backend() == ProtoGpu::AUTOMATIC ||
+             gpu->backend() == ProtoGpu::WEBGPU)) {
+          gpu->set_precision(ProtoGpu::FP32);
+        }
+#endif
       } else {
         base_options_proto.mutable_acceleration()
             ->mutable_gpu()
