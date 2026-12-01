@@ -52,7 +52,7 @@ class TensorsToSegmentationOpenCvConverter
 
  private:
   template <class T>
-  absl::Status ApplyActivation(cv::Mat& tensor_mat, cv::Mat* small_mask_mat);
+  absl::Status ApplyActivation(cv::Mat& tensor_mat, cv::Mat1f* small_mask_mat);
 
   TensorsToSegmentationCalculatorOptions options_;
 };
@@ -64,7 +64,7 @@ TensorsToSegmentationOpenCvConverter::Convert(const Tensor& input_tensor,
   ABSL_ASSIGN_OR_RETURN(auto hwc, GetHwcFromDims(input_tensor.shape().dims));
   auto [tensor_height, tensor_width, tensor_channels] = hwc;
   // Create initial working mask.
-  cv::Mat small_mask_mat(cv::Size(tensor_width, tensor_height), CV_32FC1);
+  cv::Mat1f small_mask_mat(cv::Size(tensor_width, tensor_height));
 
   // Wrap input tensor.
   auto raw_input_tensor = &input_tensor;
@@ -95,7 +95,7 @@ TensorsToSegmentationOpenCvConverter::Convert(const Tensor& input_tensor,
   std::shared_ptr<ImageFrame> mask_frame = std::make_shared<ImageFrame>(
       ImageFormat::VEC32F1, output_width, output_height);
   auto output_mask = std::make_unique<Image>(mask_frame);
-  auto output_mat = formats::MatView(output_mask.get());
+  auto output_mat = formats::MatView<float>(output_mask.get());
   // Upsample small mask into output.
   cv::resize(small_mask_mat, *output_mat,
              cv::Size(output_width, output_height));
@@ -104,7 +104,7 @@ TensorsToSegmentationOpenCvConverter::Convert(const Tensor& input_tensor,
 
 template <class T>
 absl::Status TensorsToSegmentationOpenCvConverter::ApplyActivation(
-    cv::Mat& tensor_mat, cv::Mat* small_mask_mat) {
+    cv::Mat& tensor_mat, cv::Mat1f* small_mask_mat) {
   // Configure activation function.
   const int output_layer_index = options_.output_layer_index();
   using Options = ::mediapipe::TensorsToSegmentationCalculatorOptions;

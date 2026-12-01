@@ -15,11 +15,15 @@
 #include "mediapipe/framework/formats/image_frame_opencv.h"
 
 #include <cstdint>
+#include <memory>
+#include <type_traits>
 
+#include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_format.pb.h"
 #include "mediapipe/framework/formats/image_frame.h"
+#include "mediapipe/framework/formats/image_opencv.h"
 #include "mediapipe/framework/port/gtest.h"
-#include "mediapipe/framework/port/logging.h"
+#include "mediapipe/framework/port/opencv_core_inc.h"
 
 namespace mediapipe {
 namespace {
@@ -142,6 +146,119 @@ TEST(ImageFrameOpencvTest, ImageFormats) {
   EXPECT_EQ(mat_v16f4.type(), CV_16FC4);
   EXPECT_EQ(mat_c3.type(), CV_8UC3);
   EXPECT_EQ(mat_c4.type(), CV_8UC4);
+}
+
+TEST(ImageFrameOpencvTest, TypedMatViewPreservesStaticTypesAndZeroCopy) {
+  ImageFrame frame_g8(ImageFormat::GRAY8, 31, 17);
+  ImageFrame frame_srgb(ImageFormat::SRGB, 31, 17);
+  ImageFrame frame_srgba(ImageFormat::SRGBA, 31, 17);
+  ImageFrame frame_f32(ImageFormat::VEC32F1, 31, 17);
+
+  auto mat_g8_elem = formats::MatView<uint8_t>(&frame_g8);
+  auto mat_g8_mat = formats::MatView<cv::Mat1b>(&frame_g8);
+  auto mat_srgb = mediapipe::formats::MatView<cv::Vec3b>(&frame_srgb);
+  auto mat_srgba = formats::MatView<cv::Mat4b>(&frame_srgba);
+  auto mat_f32 = formats::MatView<float>(&frame_f32);
+
+  static_assert(std::is_same_v<decltype(mat_g8_elem), cv::Mat1b>);
+  static_assert(std::is_same_v<decltype(mat_g8_mat), cv::Mat1b>);
+  static_assert(std::is_same_v<decltype(mat_srgb), cv::Mat3b>);
+  static_assert(std::is_same_v<decltype(mat_srgba), cv::Mat4b>);
+  static_assert(std::is_same_v<decltype(mat_f32), cv::Mat1f>);
+
+  EXPECT_TRUE(cv::OutputArray(mat_srgb).fixedType());
+
+  mat_srgb(5, 7) = cv::Vec3b(11, 22, 33);
+  const uint8_t* row = frame_srgb.PixelData() + 5 * frame_srgb.WidthStep();
+  EXPECT_EQ(row[7 * 3 + 0], 11);
+  EXPECT_EQ(row[7 * 3 + 1], 22);
+  EXPECT_EQ(row[7 * 3 + 2], 33);
+
+  auto shared_frame = std::make_shared<ImageFrame>(ImageFormat::SRGB, 19, 13);
+  Image image(shared_frame);
+  auto img_mat = formats::MatView<cv::Vec3b>(&image);
+  auto img_mat_typed = formats::MatView<cv::Mat3b>(&image);
+  static_assert(std::is_same_v<decltype(img_mat), std::shared_ptr<cv::Mat3b>>);
+  static_assert(
+      std::is_same_v<decltype(img_mat_typed), std::shared_ptr<cv::Mat3b>>);
+  EXPECT_TRUE(cv::OutputArray(*img_mat).fixedType());
+  (*img_mat)(2, 3) = cv::Vec3b(44, 55, 66);
+  const uint8_t* img_row =
+      shared_frame->PixelData() + 2 * shared_frame->WidthStep();
+  EXPECT_EQ(img_row[3 * 3 + 0], 44);
+  EXPECT_EQ(img_row[3 * 3 + 1], 55);
+  EXPECT_EQ(img_row[3 * 3 + 2], 66);
+  EXPECT_EQ((*img_mat_typed)(2, 3), cv::Vec3b(44, 55, 66));
+}
+
+TEST(ImageFrameOpencvTest, TypedMatViewAdditionalFormats) {
+  ImageFrame frame_g16(ImageFormat::GRAY16, 11, 7);
+  ImageFrame frame_srgb48(ImageFormat::SRGB48, 11, 7);
+  ImageFrame frame_srgba64(ImageFormat::SRGBA64, 11, 7);
+  ImageFrame frame_v32f2(ImageFormat::VEC32F2, 11, 7);
+  ImageFrame frame_v32f4(ImageFormat::VEC32F4, 11, 7);
+  ImageFrame frame_lab8(ImageFormat::LAB8, 11, 7);
+  ImageFrame frame_sbgra(ImageFormat::SBGRA, 11, 7);
+
+  auto mat_g16 = formats::MatView<uint16_t>(&frame_g16);
+  auto mat_srgb48 = formats::MatView<cv::Vec3w>(&frame_srgb48);
+  auto mat_srgba64 = formats::MatView<cv::Vec4w>(&frame_srgba64);
+  auto mat_v32f2 = formats::MatView<cv::Vec2f>(&frame_v32f2);
+  auto mat_v32f4 = formats::MatView<cv::Vec4f>(&frame_v32f4);
+  auto mat_lab8 = formats::MatView<cv::Vec3b>(&frame_lab8);
+  auto mat_sbgra = formats::MatView<cv::Vec4b>(&frame_sbgra);
+
+  static_assert(std::is_same_v<decltype(mat_g16), cv::Mat1w>);
+  static_assert(std::is_same_v<decltype(mat_srgb48), cv::Mat3w>);
+  static_assert(std::is_same_v<decltype(mat_srgba64), cv::Mat4w>);
+  static_assert(std::is_same_v<decltype(mat_v32f2), cv::Mat2f>);
+  static_assert(std::is_same_v<decltype(mat_v32f4), cv::Mat4f>);
+  static_assert(std::is_same_v<decltype(mat_lab8), cv::Mat3b>);
+  static_assert(std::is_same_v<decltype(mat_sbgra), cv::Mat4b>);
+
+  EXPECT_EQ(mat_g16.type(), CV_16UC1);
+  EXPECT_EQ(mat_srgb48.type(), CV_16UC3);
+  EXPECT_EQ(mat_srgba64.type(), CV_16UC4);
+  EXPECT_EQ(mat_v32f2.type(), CV_32FC2);
+  EXPECT_EQ(mat_v32f4.type(), CV_32FC4);
+  EXPECT_EQ(mat_lab8.type(), CV_8UC3);
+  EXPECT_EQ(mat_sbgra.type(), CV_8UC4);
+}
+
+TEST(ImageFrameOpencvTest, TypedMatViewZeroWidthStep) {
+  ImageFrame empty_frame(ImageFormat::GRAY8, 0, 0);
+  ASSERT_EQ(empty_frame.WidthStep(), 0);
+  cv::Mat1b empty_mat = formats::MatView<uint8_t>(&empty_frame);
+  EXPECT_EQ(empty_mat.rows, 0);
+  EXPECT_EQ(empty_mat.cols, 0);
+  EXPECT_EQ(empty_mat.type(), CV_8UC1);
+
+  auto empty_shared = std::make_shared<ImageFrame>(ImageFormat::GRAY8, 0, 0,
+                                                   /*alignment_boundary=*/1);
+  ASSERT_EQ(empty_shared->WidthStep(), 0);
+  Image empty_image(empty_shared);
+  std::shared_ptr<cv::Mat1b> empty_img_mat =
+      formats::MatView<uint8_t>(&empty_image);
+  EXPECT_EQ(empty_img_mat->rows, 0);
+  EXPECT_EQ(empty_img_mat->cols, 0);
+  EXPECT_EQ(empty_img_mat->type(), CV_8UC1);
+}
+
+TEST(ImageFrameOpencvTest, TypedMatViewInvalidInputsCheckFail) {
+  ImageFrame frame_g8(ImageFormat::GRAY8, 31, 17);
+  auto shared_frame = std::make_shared<ImageFrame>(ImageFormat::SRGB, 19, 13);
+  Image image(shared_frame);
+  ImageFrame unknown_frame;
+  Image unknown_image;
+  const ImageFrame* null_frame = nullptr;
+  const Image* null_image = nullptr;
+
+  EXPECT_DEATH(formats::MatView<cv::Vec3b>(&frame_g8), "Check failed");
+  EXPECT_DEATH(formats::MatView<cv::Vec4b>(&image), "Check failed");
+  EXPECT_DEATH(formats::MatView<uint8_t>(null_frame), "Check failed");
+  EXPECT_DEATH(formats::MatView<uint8_t>(null_image), "Check failed");
+  EXPECT_DEATH(formats::MatView<uint8_t>(&unknown_frame), "Check failed");
+  EXPECT_DEATH(formats::MatView<uint8_t>(&unknown_image), "Check failed");
 }
 
 }  // namespace

@@ -28,6 +28,8 @@
 #include "mediapipe/framework/formats/yuv_image.h"
 #include "mediapipe/framework/port/aligned_malloc_and_free.h"
 #include "mediapipe/framework/port/libyuv_port.h"
+#include "mediapipe/framework/port/opencv_core_inc.h"
+#include "mediapipe/framework/port/opencv_imgproc_inc.h"
 #include "mediapipe/framework/port/port.h"
 
 namespace mediapipe {
@@ -41,10 +43,12 @@ void RescaleImageFrame(const ImageFrame& source_frame, const int width,
   ABSL_CHECK(destination_frame);
   ABSL_CHECK_EQ(ImageFormat::SRGB, source_frame.Format());
 
-  cv::Mat source_mat = ::mediapipe::formats::MatView(&source_frame);
+  cv::Mat3b source_mat =
+      ::mediapipe::formats::MatView<cv::Vec3b>(&source_frame);
   destination_frame->Reset(source_frame.Format(), width, height,
                            alignment_boundary);
-  cv::Mat destination_mat = ::mediapipe::formats::MatView(destination_frame);
+  cv::Mat3b destination_mat =
+      ::mediapipe::formats::MatView<cv::Vec3b>(destination_frame);
   image_frame_util::RescaleSrgbImage(source_mat, width, height,
                                      open_cv_interpolation_algorithm,
                                      &destination_mat);

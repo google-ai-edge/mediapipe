@@ -147,6 +147,7 @@ cc_library(
         "//mediapipe/framework/port:aligned_malloc_and_free",
         "//mediapipe/framework/port:integral_types",
         "//mediapipe/framework/port:libyuv_port",
+        "//mediapipe/framework/port:opencv_core",
         "//mediapipe/framework/port:opencv_imgproc",
         "//mediapipe/framework/tool:status_util",
         "@com_google_absl//absl/log:absl_check",

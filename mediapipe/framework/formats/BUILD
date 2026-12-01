@@ -258,6 +258,7 @@ cc_library(
         ":image_format_cc_proto",
         ":image_frame",
         "//mediapipe/framework/port:opencv_core",
+        "@com_google_absl//absl/log:absl_check",
     ],
 )
 
@@ -405,9 +406,11 @@ cc_test(
     size = "small",
     srcs = ["image_frame_opencv_test.cc"],
     deps = [
+        ":image",
         ":image_format_cc_proto",
         ":image_frame",
         ":image_frame_opencv",
+        ":image_opencv",
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/framework/port:integral_types",
         "//mediapipe/framework/port:logging",
@@ -533,6 +536,7 @@ cc_library(
     deps = [
         ":image",
         ":image_format_cc_proto",
+        ":image_frame_opencv",
         "//mediapipe/framework/port:logging",
         "//mediapipe/framework/port:opencv_core",
         "@com_google_absl//absl/log:absl_check",
