@@ -108,6 +108,33 @@ class ImageTest(parameterized.TestCase):
     with self.assertRaisesRegex(ValueError, 'Pixel data size is too small'):
       image.Image(image.ImageFormat.SRGB, np_array)
 
+  @parameterized.named_parameters(
+      ('uint8', np.uint8, image.ImageFormat.SRGB, 3),
+      ('uint16', np.uint16, image.ImageFormat.SRGB48, 3),
+      ('float32', np.float32, image.ImageFormat.VEC32F2, 2),
+  )
+  def test_create_from_non_contiguous_numpy(
+      self, dtype, image_format, channels
+  ):
+    pixel_data = np.arange(4 * 6 * channels, dtype=dtype).reshape(
+        (4, 6, channels)
+    )
+    views = {
+        'column_slice': pixel_data[:, :5],
+        'every_other_row': pixel_data[::2],
+        'reversed_rows': pixel_data[::-1],
+        'reversed_channels': pixel_data[..., ::-1],
+        'transposed': pixel_data.transpose(1, 0, 2),
+        'fortran_order': np.asfortranarray(pixel_data),
+    }
+    for name, view in views.items():
+      with self.subTest(name):
+        self.assertFalse(view.flags.c_contiguous)
+        img = image.Image(image_format, view)
+        self.assertEqual(img.height, view.shape[0])
+        self.assertEqual(img.width, view.shape[1])
+        np.testing.assert_array_equal(img.numpy_view(), view)
+
   def test_numpy_view_non_contiguous_float32(self):
     pixel_data = np.array([[[1.0], [2.0]], [[3.0], [4.0]]], dtype=np.float32)
     img = image.Image(image.ImageFormat.VEC32F1, pixel_data)
