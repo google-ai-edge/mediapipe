@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import gc
 import os
+import weakref
 
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -146,6 +148,30 @@ class ImageTest(parameterized.TestCase):
     img = image.Image(image.ImageFormat.SRGB48, pixel_data)
     self.assertFalse(img.is_contiguous())
     np.testing.assert_array_equal(img.numpy_view(), pixel_data)
+
+  def test_numpy_view_keeps_image_alive(self):
+    pixel_data = np.arange(24, dtype=np.uint8).reshape((2, 4, 3))
+    img = image.Image(image.ImageFormat.SRGB, pixel_data)
+    img_ref = weakref.ref(img)
+
+    view = img.numpy_view()
+    row = view[1]
+    del img
+    gc.collect()
+
+    # The arrays refer to memory that is owned by the Image.
+    self.assertIsNotNone(img_ref())
+    self.assertFalse(view.flags.writeable)
+    np.testing.assert_array_equal(view, pixel_data)
+
+    del view
+    gc.collect()
+    self.assertIsNotNone(img_ref())
+    np.testing.assert_array_equal(row, pixel_data[1])
+
+    del row
+    gc.collect()
+    self.assertIsNone(img_ref())
 
 
 if __name__ == '__main__':

@@ -197,6 +197,19 @@ _CTYPES_SIGNATURES = (
 )
 
 
+class _PixelData:
+  """Exposes the pixel data of an `Image` through the NumPy array interface.
+
+  NumPy keeps the object that an array was created from alive as the base of
+  that array and of all views of it. This object in turn holds the `Image` that
+  owns the pixel data.
+  """
+
+  def __init__(self, image: "Image", array: np.ndarray):
+    self._image = image
+    self.__array_interface__ = array.__array_interface__
+
+
 class Image:
   """A container for storing an image or a video frame.
 
@@ -439,6 +452,10 @@ class Image:
         numpy_ptr,
         shape=shape,
     )
+    # The pixel data is owned by this Image and freed with it. Hand out an
+    # array whose base holds on to the Image, so that the data stays valid for
+    # as long as the array or any view of it is in use.
+    array = np.asarray(_PixelData(self, array))
     array.flags.writeable = False
     return array
 
