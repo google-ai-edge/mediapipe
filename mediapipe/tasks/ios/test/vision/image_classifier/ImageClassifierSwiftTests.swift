@@ -15,27 +15,12 @@
 import CoreGraphics
 import Foundation
 import MediaPipeTasksImageClassifier
+import MediaPipeTasksTestCommon
+import RealModule
 import Testing
 import UIKit
 
 private final class BundleToken {}
-
-private final class LiveStreamCollector: @unchecked Sendable {
-  private let lock = NSLock()
-  private let semaphore = DispatchSemaphore(value: 0)
-  private var stored: (Result<ImageClassifierResult, any Error>, Int)?
-
-  func record(_ outcome: Result<ImageClassifierResult, any Error>, timestamp: Int) {
-    lock.withLock { if stored == nil { stored = (outcome, timestamp) } }
-    semaphore.signal()
-  }
-
-  func wait(timeout: TimeInterval = 5.0) -> Bool {
-    semaphore.wait(timeout: .now() + timeout) == .success
-  }
-
-  var firstEvent: (Result<ImageClassifierResult, any Error>, Int)? { lock.withLock { stored } }
-}
 
 private enum Fixture {
   static let floatModel = "mobilenet_v2_1.0_224"
@@ -94,7 +79,9 @@ struct ImageClassifierSwiftTests {
     for (actual, expected) in zip(head.categories, prefix) {
       #expect(actual.index == expected.0, sourceLocation: sourceLocation)
       #expect(actual.categoryName == expected.2, sourceLocation: sourceLocation)
-      #expect(abs(actual.score - expected.1) < 1e-2, sourceLocation: sourceLocation)
+      #expect(
+        actual.score.isApproximatelyEqual(to: expected.1, absoluteTolerance: 1e-2),
+        sourceLocation: sourceLocation)
     }
   }
 
@@ -258,21 +245,20 @@ struct ImageClassifierSwiftTests {
   }
 
   @Test func `classifyAsync in liveStream mode delivers result and rejects non-monotonic timestamps`()
-    throws
+    async throws
   {
     let burger = try loadImage("burger")
-    let collector = LiveStreamCollector()
-    let live = try makeClassifier(mode: .liveStream, maxResults: 3) {
-      outcome, ts in collector.record(outcome, timestamp: ts)
+    let collector = LiveStreamCollector<LiveStreamEvent<ImageClassifierResult>>()
+    let live = try makeClassifier(mode: .liveStream, maxResults: 3) { outcome, ts in
+      collector.record(outcome, timestampInMilliseconds: ts)
     }
     try live.classifyAsync(image: burger, timestampInMilliseconds: 100)
     #expect(throws: TasksError.self) {
       try live.classifyAsync(image: burger, timestampInMilliseconds: 50)
     }
-    #expect(collector.wait() == true)
-    let event = try #require(collector.firstEvent)
-    let liveResult = try event.0.get()
-    #expect(event.1 == 100)
+    let event = try await collector.next(timeout: .seconds(10))
+    let liveResult = try event.outcome.get()
+    #expect(event.timestampInMilliseconds == 100)
     #expect(liveResult.timestampInMilliseconds == 100)
     try expectTop(liveResult, count: 3, Fixture.burgerTopThree)
   }

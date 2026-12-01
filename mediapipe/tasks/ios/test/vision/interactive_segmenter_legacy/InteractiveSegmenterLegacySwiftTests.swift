@@ -15,11 +15,14 @@
 import CoreGraphics
 import Foundation
 import MediaPipeTasksInteractiveSegmenterLegacy
+import RealModule
+import Testing
 import UIKit
-import XCTest
 import third_party_mediapipe_tasks_c_vision_interactive_segmenter_legacy_interactive_segmenter_legacy_lib
 
-final class InteractiveSegmenterLegacySwiftTests: XCTestCase {
+private final class BundleToken {}
+
+struct InteractiveSegmenterLegacySwiftTests {
   private enum TestFixture {
     static let modelName = "ptm_512_hdt_ptm_woid"
     static let imageName = "cats_and_dogs"
@@ -31,32 +34,34 @@ final class InteractiveSegmenterLegacySwiftTests: XCTestCase {
   }
 
   private func path(
-    _ name: String, _ ext: String, file: StaticString = #filePath, line: UInt = #line
+    _ name: String, _ ext: String, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> String {
-    try XCTUnwrap(
-      Bundle(for: Self.self).path(forResource: name, ofType: ext), file: file, line: line)
+    try #require(
+      Bundle(for: BundleToken.self).path(forResource: name, ofType: ext),
+      sourceLocation: sourceLocation)
   }
 
   private func makeSegmenter(
     categoryMask: Bool = false,
     displayNamesLocale: String = "en",
-    file: StaticString = #filePath,
-    line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> InteractiveSegmenterLegacy {
     try InteractiveSegmenterLegacy(
       options: InteractiveSegmenterLegacyOptions(
         baseOptions: BaseOptions(
-          modelAssetPath: path(TestFixture.modelName, "tflite", file: file, line: line)),
+          modelAssetPath: path(
+            TestFixture.modelName, "tflite", sourceLocation: sourceLocation)),
         outputConfidenceMasks: !categoryMask,
         outputCategoryMask: categoryMask,
         displayNamesLocale: displayNamesLocale))
   }
 
   private func makeImage(
-    orientation: UIImage.Orientation = .up, file: StaticString = #filePath, line: UInt = #line
+    orientation: UIImage.Orientation = .up, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
-    let imagePath = try path(TestFixture.imageName, "jpg", file: file, line: line)
-    let uiImage = try XCTUnwrap(UIImage(contentsOfFile: imagePath), file: file, line: line)
+    let imagePath = try path(TestFixture.imageName, "jpg", sourceLocation: sourceLocation)
+    let uiImage = try #require(
+      UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
     return try MPImage(uiImage: uiImage, orientation: orientation)
   }
 
@@ -64,95 +69,99 @@ final class InteractiveSegmenterLegacySwiftTests: XCTestCase {
     Int(point.y * CGFloat(mask.height)) * mask.width + Int(point.x * CGFloat(mask.width))
   }
 
-  func testOptionsDisplayNamesLocaleAndLabels() throws {
+  @Test func `options display names locale and labels`() throws {
     let defaultOptions = InteractiveSegmenterLegacyOptions()
-    XCTAssertTrue(defaultOptions.outputConfidenceMasks)
-    XCTAssertFalse(defaultOptions.outputCategoryMask)
-    XCTAssertEqual(defaultOptions.displayNamesLocale, "en")
+    #expect(defaultOptions.outputConfidenceMasks == true)
+    #expect(defaultOptions.outputCategoryMask == false)
+    #expect(defaultOptions.displayNamesLocale == "en")
     defaultOptions.withCOptions { cOptions in
-      XCTAssertEqual(cOptions.display_names_locale.map { String(cString: $0) }, "en")
-      XCTAssertTrue(cOptions.output_confidence_masks)
-      XCTAssertFalse(cOptions.output_category_mask)
+      #expect(cOptions.display_names_locale.map { String(cString: $0) } == "en")
+      #expect(cOptions.output_confidence_masks == true)
+      #expect(cOptions.output_category_mask == false)
     }
 
     let customOptions = InteractiveSegmenterLegacyOptions(displayNamesLocale: "fr")
-    XCTAssertEqual(customOptions.displayNamesLocale, "fr")
-    XCTAssertNotEqual(defaultOptions, customOptions)
+    #expect(customOptions.displayNamesLocale == "fr")
+    #expect(defaultOptions != customOptions)
     customOptions.withCOptions { cOptions in
-      XCTAssertEqual(cOptions.display_names_locale.map { String(cString: $0) }, "fr")
+      #expect(cOptions.display_names_locale.map { String(cString: $0) } == "fr")
     }
 
     let segmenter = try makeSegmenter(displayNamesLocale: "fr")
-    XCTAssertEqual(segmenter.labels, [])
+    #expect(segmenter.labels == [])
   }
 
-  func testRegionOfInterestBridgesKeypointAndScribblesToC() throws {
+  @Test func `region of interest bridges keypoint and scribbles to c`() throws {
     let keypoint = RegionOfInterest(keypoint: NormalizedKeypoint(location: TestFixture.dogPoint))
     try keypoint.withCRegionOfInterest { cRegion in
-      XCTAssertEqual(cRegion.pointee.format, MP_REGION_OF_INTEREST_FORMAT_KEYPOINT)
-      XCTAssertEqual(cRegion.pointee.keypoint.x, 0.44, accuracy: 1e-6)
-      XCTAssertEqual(cRegion.pointee.keypoint.y, 0.7, accuracy: 1e-6)
-      XCTAssertNil(cRegion.pointee.scribble)
+      #expect(cRegion.pointee.format == MP_REGION_OF_INTEREST_FORMAT_KEYPOINT)
+      #expect(cRegion.pointee.keypoint.x.isApproximatelyEqual(to: 0.44, absoluteTolerance: 1e-6))
+      #expect(cRegion.pointee.keypoint.y.isApproximatelyEqual(to: 0.7, absoluteTolerance: 1e-6))
+      #expect(cRegion.pointee.scribble == nil)
     }
     try RegionOfInterest(scribbles: TestFixture.dogScribbles).withCRegionOfInterest { cRegion in
-      XCTAssertEqual(cRegion.pointee.format, MP_REGION_OF_INTEREST_FORMAT_SCRIBBLE)
-      XCTAssertEqual(cRegion.pointee.scribble_count, 3)
-      let scribble = try XCTUnwrap(cRegion.pointee.scribble)
-      XCTAssertEqual(scribble[2].y, 0.72, accuracy: 1e-6)
+      #expect(cRegion.pointee.format == MP_REGION_OF_INTEREST_FORMAT_SCRIBBLE)
+      #expect(cRegion.pointee.scribble_count == 3)
+      let scribble = try #require(cRegion.pointee.scribble)
+      #expect(scribble[2].y.isApproximatelyEqual(to: 0.72, absoluteTolerance: 1e-6))
     }
-    XCTAssertThrowsError(try RegionOfInterest(scribbles: []).withCRegionOfInterest { _ in }) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    let emptyScribblesError = #expect(throws: TasksError.self) {
+      try RegionOfInterest(scribbles: []).withCRegionOfInterest { _ in }
     }
-    XCTAssertEqual(
-      Set([keypoint, keypoint, RegionOfInterest(scribbles: TestFixture.dogScribbles)]).count, 2)
+    #expect(emptyScribblesError?.code == .invalidArgument)
+    #expect(
+      Set([keypoint, keypoint, RegionOfInterest(scribbles: TestFixture.dogScribbles)]).count == 2)
   }
 
-  func testInitValidationErrors() {
-    XCTAssertThrowsError(try InteractiveSegmenterLegacy(options: .init())) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+  @Test func `init validation errors`() {
+    let emptyOptionsError = #expect(throws: TasksError.self) {
+      try InteractiveSegmenterLegacy(options: .init())
     }
-    XCTAssertThrowsError(try InteractiveSegmenterLegacy(modelPath: "/nonexistent/model.tflite"))
+    #expect(emptyOptionsError?.code == .invalidArgument)
+    #expect(throws: (any Error).self) {
+      try InteractiveSegmenterLegacy(modelPath: "/nonexistent/model.tflite")
+    }
   }
 
-  func testSegmentWithKeypointProducesCategoryAndConfidenceMasks() throws {
+  @Test func `segment with keypoint produces category and confidence masks`() throws {
     let image = try makeImage()
     let region = RegionOfInterest(keypoint: NormalizedKeypoint(location: TestFixture.dogPoint))
 
     let category = try makeSegmenter(categoryMask: true).segment(
       image: image, regionOfInterest: region)
-    XCTAssertNil(category.confidenceMasks)
-    XCTAssertEqual(category.timestampInMilliseconds, 0)
-    let categoryMask = try XCTUnwrap(category.categoryMask)
-    XCTAssertEqual(categoryMask.dataType, .uInt8)
-    XCTAssertEqual(categoryMask.width, Int(image.width))
-    XCTAssertEqual(categoryMask.height, Int(image.height))
+    #expect(category.confidenceMasks == nil)
+    #expect(category.timestampInMilliseconds == 0)
+    let categoryMask = try #require(category.categoryMask)
+    #expect(categoryMask.dataType == .uInt8)
+    #expect(categoryMask.width == Int(image.width))
+    #expect(categoryMask.height == Int(image.height))
     let categories = categoryMask.uint8Elements
-    XCTAssertEqual(categories[pixelIndex(of: TestFixture.dogPoint, in: categoryMask)], 1)
-    XCTAssertEqual(categories[pixelIndex(of: TestFixture.backgroundPoint, in: categoryMask)], 0)
+    #expect(categories[pixelIndex(of: TestFixture.dogPoint, in: categoryMask)] == 1)
+    #expect(categories[pixelIndex(of: TestFixture.backgroundPoint, in: categoryMask)] == 0)
 
     let confidence = try makeSegmenter().segment(image: image, regionOfInterest: region)
-    XCTAssertNil(confidence.categoryMask)
-    let masks = try XCTUnwrap(confidence.confidenceMasks)
-    XCTAssertEqual(masks.count, 2)
+    #expect(confidence.categoryMask == nil)
+    let masks = try #require(confidence.confidenceMasks)
+    #expect(masks.count == 2)
     let foreground = masks[1].float32Elements
-    XCTAssertGreaterThan(foreground[pixelIndex(of: TestFixture.dogPoint, in: masks[1])], 0.5)
-    XCTAssertLessThan(foreground[pixelIndex(of: TestFixture.backgroundPoint, in: masks[1])], 0.5)
+    #expect(foreground[pixelIndex(of: TestFixture.dogPoint, in: masks[1])] > 0.5)
+    #expect(foreground[pixelIndex(of: TestFixture.backgroundPoint, in: masks[1])] < 0.5)
   }
 
-  func testSegmentWithScribblesAndRotatedImage() throws {
+  @Test func `segment with scribbles and rotated image`() throws {
     let segmenter = try makeSegmenter(categoryMask: true)
     let result = try segmenter.segment(
       image: makeImage(), regionOfInterest: RegionOfInterest(scribbles: TestFixture.dogScribbles))
-    let categoryMask = try XCTUnwrap(result.categoryMask)
-    XCTAssertEqual(
-      categoryMask.uint8Elements[pixelIndex(of: TestFixture.dogPoint, in: categoryMask)], 1)
+    let categoryMask = try #require(result.categoryMask)
+    #expect(
+      categoryMask.uint8Elements[pixelIndex(of: TestFixture.dogPoint, in: categoryMask)] == 1)
 
     let rotated = try makeSegmenter().segment(
       image: makeImage(orientation: .left),
       regionOfInterest: RegionOfInterest(
         keypoint: NormalizedKeypoint(location: TestFixture.dogPoint))
     )
-    XCTAssertEqual(rotated.confidenceMasks?.count, 2)
-    XCTAssertNil(rotated.categoryMask)
+    #expect(rotated.confidenceMasks?.count == 2)
+    #expect(rotated.categoryMask == nil)
   }
 }

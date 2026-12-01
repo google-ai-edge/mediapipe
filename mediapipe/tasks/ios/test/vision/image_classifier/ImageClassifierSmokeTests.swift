@@ -14,11 +14,12 @@
 
 import Foundation
 import MediaPipeTasksImageClassifier
-import XCTest
+import RealModule
+import Testing
 
-final class ImageClassifierSmokeTests: XCTestCase {
+struct ImageClassifierSmokeTests {
 
-  func testOptionsAndDelegateCoverage() {
+  @Test func `options and delegate coverage`() {
     var options = ImageClassifierOptions()
     options.runningMode = .liveStream
     options.scoreThreshold = 0.5
@@ -28,45 +29,45 @@ final class ImageClassifierSmokeTests: XCTestCase {
     options.categoryDenylist = ["bird"]
     options.liveStreamResultHandler = { _, _ in }
 
-    XCTAssertNotNil(options.liveStreamResultHandler)
-    XCTAssertEqual(options.runningMode, .liveStream)
-    XCTAssertEqual(options.scoreThreshold, 0.5, accuracy: 1e-3)
-    XCTAssertEqual(options.maxResults, 3)
-    XCTAssertEqual(options.displayNamesLocale, "fr")
-    XCTAssertEqual(options.categoryAllowlist, ["cat", "dog"])
-    XCTAssertEqual(options.categoryDenylist, ["bird"])
+    #expect(options.liveStreamResultHandler != nil)
+    #expect(options.runningMode == .liveStream)
+    #expect(options.scoreThreshold.isApproximatelyEqual(to: 0.5, absoluteTolerance: 1e-3))
+    #expect(options.maxResults == 3)
+    #expect(options.displayNamesLocale == "fr")
+    #expect(options.categoryAllowlist == ["cat", "dog"])
+    #expect(options.categoryDenylist == ["bird"])
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = ImageClassifierOptions()
     options.baseOptions.modelAssetPath = "/nonexistent/classifier.task"
 
-    XCTAssertThrowsError(try ImageClassifier(options: options)) { error in
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
-      XCTAssertTrue(
-        nsError.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(nsError.localizedDescription)"
-      )
+    let optionsError = try #require(throws: (any Error).self) {
+      _ = try ImageClassifier(options: options)
     }
+    let optionsNsError = optionsError as NSError
+    #expect(optionsNsError.domain == TasksError.errorDomain)
+    #expect(
+      optionsNsError.code == TasksErrorCode.invalidArgument.rawValue
+        || optionsNsError.code == TasksErrorCode.notFound.rawValue
+    )
+    #expect(
+      optionsNsError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsNsError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
-      try ImageClassifier(modelPath: "/nonexistent/classifier.task")
-    ) { error in
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
+    let pathError = try #require(throws: (any Error).self) {
+      _ = try ImageClassifier(modelPath: "/nonexistent/classifier.task")
     }
+    let pathNsError = pathError as NSError
+    #expect(pathNsError.domain == TasksError.errorDomain)
+    #expect(
+      pathNsError.code == TasksErrorCode.invalidArgument.rawValue
+        || pathNsError.code == TasksErrorCode.notFound.rawValue
+    )
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _:
       (ImageClassifier) -> (MPImage, ImageProcessingOptions?) throws ->
         ImageClassifierResult =
@@ -79,42 +80,39 @@ final class ImageClassifierSmokeTests: XCTestCase {
       ImageClassifier.classifyAsync(image:timestampInMilliseconds:imageProcessingOptions:)
   }
 
-  func testResultContainerTypes() {
+  @Test func `result container types`() {
     let category = ResultCategory(
       index: 0,
       score: 0.9,
       categoryName: "cat",
       displayName: "Cat"
     )
-    XCTAssertEqual(category.index, 0)
-    XCTAssertEqual(category.score, 0.9, accuracy: 1e-3)
-    XCTAssertEqual(category.categoryName, "cat")
-    XCTAssertEqual(category.displayName, "Cat")
+    #expect(category.index == 0)
+    #expect(category.score.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
+    #expect(category.categoryName == "cat")
+    #expect(category.displayName == "Cat")
 
     let classifications = Classifications(
       headIndex: 0,
       headName: "head",
       categories: [category]
     )
-    XCTAssertEqual(classifications.headIndex, 0)
-    XCTAssertEqual(classifications.headName, "head")
-    XCTAssertEqual(classifications.categories.count, 1)
+    #expect(classifications.headIndex == 0)
+    #expect(classifications.headName == "head")
+    #expect(classifications.categories.count == 1)
 
     let classificationResult = ClassificationResult(
       classifications: [classifications],
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(classificationResult.classifications.count, 1)
-    XCTAssertEqual(classificationResult.timestampInMilliseconds, 1000)
+    #expect(classificationResult.classifications.count == 1)
+    #expect(classificationResult.timestampInMilliseconds == 1000)
 
     let result = ImageClassifierResult(
       classificationResult: classificationResult,
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(
-      result.classificationResult.classifications.count,
-      1
-    )
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    #expect(result.classificationResult.classifications.count == 1)
+    #expect(result.timestampInMilliseconds == 1000)
   }
 }

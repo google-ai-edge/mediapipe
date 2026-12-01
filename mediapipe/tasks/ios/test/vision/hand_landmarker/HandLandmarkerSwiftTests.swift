@@ -17,25 +17,36 @@ import Foundation
 import MediaPipeTasksComponents
 import MediaPipeTasksCore
 import MediaPipeTasksHandLandmarker
+import MediaPipeTasksTestCommon
 import MediaPipeTasksVisionCore
+import RealModule
+import Testing
 import UIKit
-import XCTest
 
-final class HandLandmarkerSwiftTests: XCTestCase {
+private final class BundleToken {}
+
+struct HandLandmarkerSwiftTests {
   private enum Fixture {
     static let landmarkTolerance: Float = 0.03
     static let scoreTolerance: Float = 0.02
     static let landmarkCount = 21
   }
 
-  private func resourcePath(_ name: String, _ ext: String = "jpg") throws -> String {
-    try XCTUnwrap(Bundle(for: Self.self).path(forResource: name, ofType: ext))
+  private func resourcePath(
+    _ name: String, _ ext: String = "jpg", sourceLocation: SourceLocation = #_sourceLocation
+  ) throws -> String {
+    try #require(
+      Bundle(for: BundleToken.self).path(forResource: name, ofType: ext),
+      sourceLocation: sourceLocation)
   }
 
   private func loadImage(
-    _ name: String = "thumb_up", orientation: UIImage.Orientation? = nil
+    _ name: String = "thumb_up",
+    orientation: UIImage.Orientation? = nil,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
-    let uiImage = try XCTUnwrap(UIImage(contentsOfFile: try resourcePath(name)))
+    let imagePath = try resourcePath(name, sourceLocation: sourceLocation)
+    let uiImage = try #require(UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
     return try MPImage(uiImage: uiImage, orientation: orientation)
   }
 
@@ -49,117 +60,142 @@ final class HandLandmarkerSwiftTests: XCTestCase {
   }
 
   private func assertThumbUp(
-    _ r: HandLandmarkerResult, file: StaticString = #filePath, line: UInt = #line
+    _ r: HandLandmarkerResult, sourceLocation: SourceLocation = #_sourceLocation
   ) throws {
     let tol = Fixture.landmarkTolerance
-    XCTAssertEqual([r.landmarks.count, r.worldLandmarks.count], [1, 1], file: file, line: line)
-    XCTAssertEqual(r.landmarks[0].count, Fixture.landmarkCount, file: file, line: line)
-    XCTAssertEqual(r.worldLandmarks[0].count, Fixture.landmarkCount, file: file, line: line)
-    XCTAssertEqual(r.handedness.first?.first?.categoryName, "Right", file: file, line: line)
-    XCTAssertEqual(
-      try XCTUnwrap(r.handedness.first?.first?.score), 1.0, accuracy: Fixture.scoreTolerance,
-      file: file, line: line)
+    #expect(r.landmarks.count == 1, sourceLocation: sourceLocation)
+    #expect(r.worldLandmarks.count == 1, sourceLocation: sourceLocation)
+    #expect(r.landmarks[0].count == Fixture.landmarkCount, sourceLocation: sourceLocation)
+    #expect(r.worldLandmarks[0].count == Fixture.landmarkCount, sourceLocation: sourceLocation)
+    #expect(r.handedness.first?.first?.categoryName == "Right", sourceLocation: sourceLocation)
+    let score = try #require(r.handedness.first?.first?.score, sourceLocation: sourceLocation)
+    #expect(
+      score.isApproximatelyEqual(to: 1.0, absoluteTolerance: Fixture.scoreTolerance),
+      sourceLocation: sourceLocation)
     let wrist = r.landmarks[0][HandLandmark.wrist.rawValue]
     let tip = r.landmarks[0][HandLandmark.thumbTip.rawValue]
     let worldWrist = r.worldLandmarks[0][HandLandmark.wrist.rawValue]
-    XCTAssertEqual(wrist.x, 0.6388, accuracy: tol, file: file, line: line)
-    XCTAssertEqual(wrist.y, 0.6713, accuracy: tol, file: file, line: line)
-    XCTAssertEqual(tip.x, 0.4736, accuracy: tol, file: file, line: line)
-    XCTAssertEqual(tip.y, 0.2510, accuracy: tol, file: file, line: line)
-    XCTAssertEqual(worldWrist.x, 0.0675, accuracy: tol, file: file, line: line)
-    XCTAssertEqual(worldWrist.y, 0.0311, accuracy: tol, file: file, line: line)
+    #expect(
+      wrist.x.isApproximatelyEqual(to: 0.6388, absoluteTolerance: tol),
+      sourceLocation: sourceLocation)
+    #expect(
+      wrist.y.isApproximatelyEqual(to: 0.6713, absoluteTolerance: tol),
+      sourceLocation: sourceLocation)
+    #expect(
+      tip.x.isApproximatelyEqual(to: 0.4736, absoluteTolerance: tol), sourceLocation: sourceLocation
+    )
+    #expect(
+      tip.y.isApproximatelyEqual(to: 0.2510, absoluteTolerance: tol), sourceLocation: sourceLocation
+    )
+    #expect(
+      worldWrist.x.isApproximatelyEqual(to: 0.0675, absoluteTolerance: tol),
+      sourceLocation: sourceLocation)
+    #expect(
+      worldWrist.y.isApproximatelyEqual(to: 0.0311, absoluteTolerance: tol),
+      sourceLocation: sourceLocation)
   }
 
-  func testOptionsValidationAndTopologyConnections() throws {
+  @Test func `options validation and topology connections`() throws {
     let d = HandLandmarkerOptions()
-    XCTAssertEqual(d.runningMode, .image)
-    XCTAssertEqual(d.numHands, 1)
-    XCTAssertEqual(
-      [d.minHandDetectionConfidence, d.minHandPresenceConfidence, d.minTrackingConfidence],
-      [0.5, 0.5, 0.5])
-    XCTAssertEqual(HandLandmark.allCases.map(\.rawValue), Array(0..<Fixture.landmarkCount))
+    #expect(d.runningMode == .image)
+    #expect(d.numHands == 1)
+    #expect(
+      [d.minHandDetectionConfidence, d.minHandPresenceConfidence, d.minTrackingConfidence]
+        == [0.5, 0.5, 0.5])
+    #expect(HandLandmark.allCases.map(\.rawValue) == Array(0..<Fixture.landmarkCount))
     let counts = [
       HandLandmarker.handPalmConnections, HandLandmarker.handThumbConnections,
       HandLandmarker.handIndexFingerConnections, HandLandmarker.handMiddleFingerConnections,
       HandLandmarker.handRingFingerConnections, HandLandmarker.handPinkyConnections,
       HandLandmarker.handConnections,
     ].map(\.count)
-    XCTAssertEqual(counts, [6, 3, 3, 3, 3, 3, 21])
+    #expect(counts == [6, 3, 3, 3, 3, 3, 21])
 
-    XCTAssertThrowsError(try HandLandmarker(modelPath: ""))
+    #expect(throws: (any Error).self) { try HandLandmarker(modelPath: "") }
     let path = try resourcePath("hand_landmarker", "task")
-    XCTAssertThrowsError(try HandLandmarker(options: makeOptions(path, numHands: 0)))
-    XCTAssertThrowsError(try HandLandmarker(options: makeOptions(path, mode: .liveStream)))
-    XCTAssertThrowsError(try HandLandmarker(options: makeOptions(path, handler: { _, _ in })))
+    #expect(throws: (any Error).self) {
+      try HandLandmarker(options: makeOptions(path, numHands: 0))
+    }
+    #expect(throws: (any Error).self) {
+      try HandLandmarker(options: makeOptions(path, mode: .liveStream))
+    }
+    #expect(throws: (any Error).self) {
+      try HandLandmarker(options: makeOptions(path, handler: { _, _ in }))
+    }
   }
 
-  func testImageModeSingleMultiEmptyOrientationAndRoiRejection() throws {
+  @Test func `image mode single multi empty orientation and roi rejection`() throws {
     let path = try resourcePath("hand_landmarker", "task")
     let landmarker = try HandLandmarker(modelPath: path)
     let img = try loadImage()
 
     let single = try landmarker.detect(image: img)
-    XCTAssertEqual(single.timestampInMilliseconds, 0)
+    #expect(single.timestampInMilliseconds == 0)
     try assertThumbUp(single)
-    XCTAssertEqual(single, Set([single]).first)
+    #expect(single == Set([single]).first)
 
     let empty = try landmarker.detect(image: try loadImage("cats_and_dogs"))
-    XCTAssertTrue(
-      empty.landmarks.isEmpty && empty.worldLandmarks.isEmpty && empty.handedness.isEmpty)
+    #expect(
+      empty.landmarks.isEmpty == true && empty.worldLandmarks.isEmpty == true
+        && empty.handedness.isEmpty == true)
 
     let rotated = try landmarker.detect(
       image: try loadImage("pointing_up_rotated", orientation: .right))
-    XCTAssertEqual(rotated.landmarks.count, 1)
-    XCTAssertEqual(rotated.landmarks[0][0].x, 0.2555, accuracy: Fixture.landmarkTolerance)
-    XCTAssertEqual(rotated.landmarks[0][8].x, 0.7998, accuracy: Fixture.landmarkTolerance)
+    #expect(rotated.landmarks.count == 1)
+    #expect(
+      rotated.landmarks[0][0].x.isApproximatelyEqual(
+        to: 0.2555, absoluteTolerance: Fixture.landmarkTolerance))
+    #expect(
+      rotated.landmarks[0][8].x.isApproximatelyEqual(
+        to: 0.7998, absoluteTolerance: Fixture.landmarkTolerance))
 
     let roi = ImageProcessingOptions(
       regionOfInterest: CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5))
-    XCTAssertThrowsError(try landmarker.detect(image: img, imageProcessingOptions: roi))
-    XCTAssertThrowsError(try landmarker.detect(videoFrame: img, timestampInMilliseconds: 0))
-    XCTAssertThrowsError(try landmarker.detectAsync(image: img, timestampInMilliseconds: 0))
+    #expect(throws: (any Error).self) {
+      try landmarker.detect(image: img, imageProcessingOptions: roi)
+    }
+    #expect(throws: (any Error).self) {
+      try landmarker.detect(videoFrame: img, timestampInMilliseconds: 0)
+    }
+    #expect(throws: (any Error).self) {
+      try landmarker.detectAsync(image: img, timestampInMilliseconds: 0)
+    }
 
     let multi = try HandLandmarker(options: makeOptions(path, numHands: 2))
     let multiRes = try multi.detect(image: try loadImage("right_hands"))
-    XCTAssertEqual(
-      [multiRes.handedness.count, multiRes.landmarks.count, multiRes.worldLandmarks.count],
-      [2, 2, 2])
+    #expect(multiRes.handedness.count == 2)
+    #expect(multiRes.landmarks.count == 2)
+    #expect(multiRes.worldLandmarks.count == 2)
   }
 
-  func testVideoAndLiveStreamModes() throws {
+  @Test func `video and live stream modes`() async throws {
     let path = try resourcePath("hand_landmarker", "task")
     let img = try loadImage()
 
     let video = try HandLandmarker(options: makeOptions(path, mode: .video))
-    XCTAssertThrowsError(try video.detect(image: img))
-    XCTAssertThrowsError(try video.detect(videoFrame: img, timestampInMilliseconds: -1))
+    #expect(throws: (any Error).self) { try video.detect(image: img) }
+    #expect(throws: (any Error).self) {
+      try video.detect(videoFrame: img, timestampInMilliseconds: -1)
+    }
     for ts in [0, 300] {
       let result = try video.detect(videoFrame: img, timestampInMilliseconds: ts)
-      XCTAssertEqual(result.timestampInMilliseconds, ts)
+      #expect(result.timestampInMilliseconds == ts)
       try assertThumbUp(result)
     }
 
-    let exp = expectation(description: "liveStream callback")
-    final class CallbackState: @unchecked Sendable {
-      let lock = NSLock()
-      var received: (Result<HandLandmarkerResult, any Error>, Int)?
-    }
-    let state = CallbackState()
+    let collector = LiveStreamCollector<LiveStreamEvent<HandLandmarkerResult>>()
     let live = try HandLandmarker(
       options: makeOptions(path, mode: .liveStream) { outcome, ts in
-        state.lock.withLock {
-          if state.received == nil {
-            state.received = (outcome, ts)
-            exp.fulfill()
-          }
-        }
+        collector.record(outcome, timestampInMilliseconds: ts)
       })
-    XCTAssertThrowsError(try live.detectAsync(image: img, timestampInMilliseconds: -1))
+    #expect(throws: (any Error).self) {
+      try live.detectAsync(image: img, timestampInMilliseconds: -1)
+    }
     try live.detectAsync(image: img, timestampInMilliseconds: 42)
-    wait(for: [exp], timeout: 10.0)
-    let pair = try XCTUnwrap(state.lock.withLock { state.received })
-    let liveResult = try pair.0.get()
-    XCTAssertEqual([pair.1, liveResult.timestampInMilliseconds], [42, 42])
+    let event = try await collector.next(timeout: .seconds(10))
+    let liveResult = try event.outcome.get()
+    #expect(event.timestampInMilliseconds == 42)
+    #expect(liveResult.timestampInMilliseconds == 42)
     try assertThumbUp(liveResult)
   }
 }

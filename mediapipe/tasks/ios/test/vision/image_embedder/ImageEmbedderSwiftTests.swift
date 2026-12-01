@@ -15,29 +15,12 @@
 import CoreGraphics
 import Foundation
 import MediaPipeTasksImageEmbedder
+import MediaPipeTasksTestCommon
+import RealModule
 import Testing
 import UIKit
 
 private final class BundleToken {}
-
-private final class LiveStreamCollector: @unchecked Sendable {
-  private let lock = NSLock()
-  private let semaphore = DispatchSemaphore(value: 0)
-  private var items: [(Result<ImageEmbedderResult, any Error>, Int)] = []
-
-  func record(_ result: Result<ImageEmbedderResult, any Error>, timestamp: Int) {
-    lock.withLock { items.append((result, timestamp)) }
-    semaphore.signal()
-  }
-
-  func waitFor(count: Int) -> Bool {
-    let deadline = DispatchTime.now() + 5.0
-    for _ in 0..<count where semaphore.wait(timeout: deadline) == .timedOut { return false }
-    return true
-  }
-
-  var snapshot: [(Result<ImageEmbedderResult, any Error>, Int)] { lock.withLock { items } }
-}
 
 private enum TestFixture {
   static let model = "mobilenet_v3_small_100_224_embedder"
@@ -103,8 +86,12 @@ struct ImageEmbedderSwiftTests {
     let f1 = Embedding(floatEmbedding: [1, 0], headIndex: 0)
     let f2 = Embedding(floatEmbedding: [0, 1], headIndex: 0)
     let q1 = Embedding(quantizedEmbedding: [127, 0], headIndex: 0)
-    #expect(abs(try ImageEmbedder.cosineSimilarity(embedding1: f1, embedding2: f1) - 1.0) < 1e-5)
-    #expect(abs(try ImageEmbedder.cosineSimilarity(embedding1: f1, embedding2: f2)) < 1e-5)
+    #expect(
+      try ImageEmbedder.cosineSimilarity(embedding1: f1, embedding2: f1).isApproximatelyEqual(
+        to: 1.0, absoluteTolerance: 1e-5))
+    #expect(
+      try ImageEmbedder.cosineSimilarity(embedding1: f1, embedding2: f2).isApproximatelyEqual(
+        to: 0.0, absoluteTolerance: 1e-5))
     expectError { try ImageEmbedder.cosineSimilarity(embedding1: f1, embedding2: q1) }
     expectError {
       try ImageEmbedder.cosineSimilarity(
@@ -128,27 +115,27 @@ struct ImageEmbedderSwiftTests {
     #expect(r1.timestampInMilliseconds == 0)
     let (e1, e2) = (try checkHead(r1), try checkHead(r2))
     #expect(
-      abs(try ImageEmbedder.cosineSimilarity(embedding1: e1, embedding2: e2) - 0.928711)
-        < TestFixture.tolerance)
+      try ImageEmbedder.cosineSimilarity(embedding1: e1, embedding2: e2).isApproximatelyEqual(
+        to: 0.928711, absoluteTolerance: TestFixture.tolerance))
 
     let roiOpts = ImageProcessingOptions(
       regionOfInterest: CGRect(x: 0, y: 0, width: 0.833333, height: 1))
     let eRoi = try checkHead(try embedder.embed(image: burger, imageProcessingOptions: roiOpts))
     #expect(
-      abs(try ImageEmbedder.cosineSimilarity(embedding1: eRoi, embedding2: e2) - 0.99992)
-        < TestFixture.tolerance)
+      try ImageEmbedder.cosineSimilarity(embedding1: eRoi, embedding2: e2).isApproximatelyEqual(
+        to: 0.99992, absoluteTolerance: TestFixture.tolerance))
 
     let eRot = try checkHead(try embedder.embed(image: rotated))
     #expect(
-      abs(try ImageEmbedder.cosineSimilarity(embedding1: eRot, embedding2: e1) - 0.98086)
-        < TestFixture.tolerance)
+      try ImageEmbedder.cosineSimilarity(embedding1: eRot, embedding2: e1).isApproximatelyEqual(
+        to: 0.98086, absoluteTolerance: TestFixture.tolerance))
 
     let rotRoi = ImageProcessingOptions(
       regionOfInterest: CGRect(x: 0, y: 0, width: 1, height: 0.833333))
     let eRotRoi = try checkHead(try embedder.embed(image: rotated, imageProcessingOptions: rotRoi))
     #expect(
-      abs(try ImageEmbedder.cosineSimilarity(embedding1: eRotRoi, embedding2: e2) - 0.97749)
-        < TestFixture.tolerance)
+      try ImageEmbedder.cosineSimilarity(embedding1: eRotRoi, embedding2: e2).isApproximatelyEqual(
+        to: 0.97749, absoluteTolerance: TestFixture.tolerance))
 
     expectError {
       try embedder.embed(image: burger, imageProcessingOptions: .init(rotationDegrees: 45))
@@ -164,18 +151,18 @@ struct ImageEmbedderSwiftTests {
       try checkHead(try qEmb.embed(image: crop), quantized: true)
     )
     #expect(
-      abs(try ImageEmbedder.cosineSimilarity(embedding1: q1, embedding2: q2) - 0.92883)
-        < TestFixture.tolerance)
+      try ImageEmbedder.cosineSimilarity(embedding1: q1, embedding2: q2).isApproximatelyEqual(
+        to: 0.92883, absoluteTolerance: TestFixture.tolerance))
 
     let data = try Data(contentsOf: URL(fileURLWithPath: model))
     let l2Opts = ImageEmbedderOptions(
       baseOptions: BaseOptions(modelAssetBuffer: data), l2Normalize: true)
     let l2Head = try checkHead(try ImageEmbedder(options: l2Opts).embed(image: burger))
     let normSq = try #require(l2Head.floatEmbedding).reduce(Float.zero) { $0 + $1 * $1 }
-    #expect(abs(normSq - 1.0) < 1e-4)
+    #expect(normSq.isApproximatelyEqual(to: 1.0, absoluteTolerance: 1e-4))
   }
 
-  @Test func `Video and liveStream modes enforce timestamps and async delivery`() throws {
+  @Test func `Video and liveStream modes enforce timestamps and async delivery`() async throws {
     let model = try path(TestFixture.model, "tflite")
     let burger = try loadImage(TestFixture.burger)
 
@@ -190,31 +177,34 @@ struct ImageEmbedderSwiftTests {
     expectError { try video.embed(videoFrame: burger, timestampInMilliseconds: 33) }
     expectError { try video.embed(videoFrame: burger, timestampInMilliseconds: -1) }
 
-    let box = LiveStreamCollector()
+    let box = LiveStreamCollector<LiveStreamEvent<ImageEmbedderResult>>()
     let live = try ImageEmbedder(
-      options: opts(model, mode: .liveStream) { box.record($0, timestamp: $1) })
+      options: opts(model, mode: .liveStream) {
+        box.record($0, timestampInMilliseconds: $1)
+      })
     expectError { try live.embed(image: burger) }
     expectError { try live.embed(videoFrame: burger, timestampInMilliseconds: 0) }
     try live.embedAsync(image: burger, timestampInMilliseconds: 10)
     expectError { try live.embedAsync(image: burger, timestampInMilliseconds: 5) }
     try live.close()
-    try #require(box.waitFor(count: 1) == true)
-    let (liveOutcome, cbTs) = try #require(box.snapshot.first)
-    let liveRes = try liveOutcome.get()
-    #expect(cbTs == 10 && liveRes.timestampInMilliseconds == 10)
+    let event = try await box.next(timeout: .seconds(10))
+    let liveRes = try event.outcome.get()
+    #expect(event.timestampInMilliseconds == 10 && liveRes.timestampInMilliseconds == 10)
     _ = try checkHead(liveRes)
   }
 
   @Test func `close releases the liveStream result handler`() throws {
     let model = try path(TestFixture.model, "tflite")
-    weak var collector: LiveStreamCollector?
+    weak var collector: LiveStreamCollector<LiveStreamEvent<ImageEmbedderResult>>?
     let embedder: ImageEmbedder
     do {
       // The result handler holds the only strong reference to the collector.
-      let box = LiveStreamCollector()
+      let box = LiveStreamCollector<LiveStreamEvent<ImageEmbedderResult>>()
       collector = box
       embedder = try ImageEmbedder(
-        options: opts(model, mode: .liveStream) { box.record($0, timestamp: $1) })
+        options: opts(model, mode: .liveStream) {
+          box.record($0, timestampInMilliseconds: $1)
+        })
     }
     try withExtendedLifetime(embedder) {
       #expect(collector != nil)

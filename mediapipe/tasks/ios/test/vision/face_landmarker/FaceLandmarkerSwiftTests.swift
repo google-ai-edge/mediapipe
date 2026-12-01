@@ -14,100 +14,139 @@
 
 import Foundation
 import MediaPipeTasksFaceLandmarker
+import MediaPipeTasksTestCommon
+import RealModule
+import Testing
 import UIKit
-import XCTest
 import third_party_mediapipe_tasks_c_components_containers_matrix
 import third_party_mediapipe_tasks_c_vision_face_landmarker_face_landmarker_lib
 
-final class FaceLandmarkerSwiftTests: XCTestCase {
+private final class BundleToken {}
+
+struct FaceLandmarkerSwiftTests {
   private enum Fixture {
     static let modelName = "face_landmarker_v2_with_blendshapes"
     static let tolerance: Float = 0.05
   }
 
-  private func path(_ name: String, _ ext: String) throws -> String {
-    try XCTUnwrap(Bundle(for: Self.self).path(forResource: name, ofType: ext), "\(name).\(ext)")
+  private func path(
+    _ name: String, _ ext: String, sourceLocation: SourceLocation = #_sourceLocation
+  ) throws -> String {
+    try #require(
+      Bundle(for: BundleToken.self).path(forResource: name, ofType: ext),
+      "\(name).\(ext)",
+      sourceLocation: sourceLocation)
   }
 
-  private func image(_ name: String) throws -> MPImage {
-    try MPImage(uiImage: XCTUnwrap(UIImage(contentsOfFile: path(name, "jpg"))))
+  private func image(
+    _ name: String, sourceLocation: SourceLocation = #_sourceLocation
+  ) throws -> MPImage {
+    let imagePath = try path(name, "jpg", sourceLocation: sourceLocation)
+    let uiImage = try #require(UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
+    return try MPImage(uiImage: uiImage)
   }
 
-  private func options(_ mode: VisionRunningMode = .image) throws -> FaceLandmarkerOptions {
+  private func options(
+    _ mode: VisionRunningMode = .image, sourceLocation: SourceLocation = #_sourceLocation
+  ) throws -> FaceLandmarkerOptions {
     FaceLandmarkerOptions(
-      baseOptions: BaseOptions(modelAssetPath: try path(Fixture.modelName, "task")),
+      baseOptions: BaseOptions(
+        modelAssetPath: try path(Fixture.modelName, "task", sourceLocation: sourceLocation)),
       runningMode: mode, outputFaceBlendshapes: true,
       outputFacialTransformationMatrixes: true)
   }
 
   private func assertPortraitResult(
     _ result: FaceLandmarkerResult, firstLandmark: (Float, Float), matrixColumn0: [Float],
-    file: StaticString = #filePath, line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws {
-    XCTAssertEqual(result.faceLandmarks.first?.count, 478, file: file, line: line)
-    let landmark = result.faceLandmarks.first?.first
-    XCTAssertEqual(
-      landmark?.x ?? -1, firstLandmark.0, accuracy: Fixture.tolerance, file: file, line: line)
-    XCTAssertEqual(
-      landmark?.y ?? -1, firstLandmark.1, accuracy: Fixture.tolerance, file: file, line: line)
-    let blendshape = result.faceBlendshapes.first?.categories.first
-    XCTAssertEqual(blendshape?.categoryName, "_neutral", file: file, line: line)
-    XCTAssertEqual(blendshape?.score ?? -1, 0, accuracy: 0.12, file: file, line: line)
-    let matrix = try XCTUnwrap(result.facialTransformationMatrixes.first, file: file, line: line)
-    XCTAssertEqual([matrix.rows, matrix.columns], [4, 4], file: file, line: line)
+    #expect(result.faceLandmarks.first?.count == 478, sourceLocation: sourceLocation)
+    let landmark = try #require(
+      result.faceLandmarks.first?.first, sourceLocation: sourceLocation)
+    #expect(
+      landmark.x.isApproximatelyEqual(
+        to: firstLandmark.0, absoluteTolerance: Fixture.tolerance),
+      sourceLocation: sourceLocation)
+    #expect(
+      landmark.y.isApproximatelyEqual(
+        to: firstLandmark.1, absoluteTolerance: Fixture.tolerance),
+      sourceLocation: sourceLocation)
+    let blendshape = try #require(
+      result.faceBlendshapes.first?.categories.first, sourceLocation: sourceLocation)
+    #expect(blendshape.categoryName == "_neutral", sourceLocation: sourceLocation)
+    #expect(
+      blendshape.score.isApproximatelyEqual(to: 0, absoluteTolerance: 0.12),
+      sourceLocation: sourceLocation)
+    let matrix = try #require(
+      result.facialTransformationMatrixes.first, sourceLocation: sourceLocation)
+    #expect(matrix.rows == 4, sourceLocation: sourceLocation)
+    #expect(matrix.columns == 4, sourceLocation: sourceLocation)
     for (row, expected) in matrixColumn0.enumerated() {
       let actual = matrix.value(atRow: row, column: 0)
-      XCTAssertEqual(actual, expected, accuracy: Fixture.tolerance, file: file, line: line)
+      #expect(
+        actual.isApproximatelyEqual(to: expected, absoluteTolerance: Fixture.tolerance),
+        sourceLocation: sourceLocation)
     }
   }
 
-  func testOptionsMatrixAndConnectionsBridging() throws {
+  @Test func `options matrix and connections bridging`() throws {
     let custom = FaceLandmarkerOptions(numFaces: 3, outputFaceBlendshapes: true)
-    XCTAssertThrowsError(
-      try FaceLandmarkerOptions(numFaces: 0).withCOptions(liveStreamContext: nil) { _ in })
-    try custom.withCOptions(liveStreamContext: nil) { cOptions in
-      XCTAssertEqual(cOptions.running_mode, VisionRunningMode.image.cRunningMode)
-      XCTAssertEqual(cOptions.num_faces, 3)
-      XCTAssertEqual(cOptions.min_tracking_confidence, 0.5)
-      XCTAssertTrue(cOptions.output_face_blendshapes)
+    #expect(throws: (any Error).self) {
+      try FaceLandmarkerOptions(numFaces: 0).withCOptions(liveStreamContext: nil) { _ in }
     }
-    XCTAssertEqual(FaceLandmarker.rightIrisConnections, FaceLandmarksConnections.rightIris)
-    XCTAssertEqual(FaceLandmarker.faceConnections, FaceLandmarksConnections.faceConnections)
+    try custom.withCOptions(liveStreamContext: nil) { cOptions in
+      #expect(cOptions.running_mode == VisionRunningMode.image.cRunningMode)
+      #expect(cOptions.num_faces == 3)
+      #expect(cOptions.min_tracking_confidence == 0.5)
+      #expect(cOptions.output_face_blendshapes == true)
+    }
+    #expect(FaceLandmarker.rightIrisConnections == FaceLandmarksConnections.rightIris)
+    #expect(FaceLandmarker.faceConnections == FaceLandmarksConnections.faceConnections)
     var values: [Float] = [1, 2, 3, 4, 5, 6]
     let matrix = values.withUnsafeMutableBufferPointer {
       TransformMatrix(cMatrix: MpMatrix(rows: 2, cols: 3, data: $0.baseAddress))
     }
-    XCTAssertEqual(matrix, try TransformMatrix(data: [1, 2, 3, 4, 5, 6], rows: 2, columns: 3))
-    XCTAssertEqual(matrix.value(atRow: 1, column: 0), 2)
-    XCTAssertEqual(matrix.value(atRow: 0, column: 2), 5)
+    let expectedMatrix = try TransformMatrix(data: [1, 2, 3, 4, 5, 6], rows: 2, columns: 3)
+    #expect(matrix == expectedMatrix)
+    #expect(matrix.value(atRow: 1, column: 0) == 2)
+    #expect(matrix.value(atRow: 0, column: 2) == 5)
 
-    XCTAssertThrowsError(try TransformMatrix(data: [1, 2, 3], rows: 2, columns: 3)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    let sizeMismatchError = #expect(throws: TasksError.self) {
+      try TransformMatrix(data: [1, 2, 3], rows: 2, columns: 3)
     }
-    XCTAssertThrowsError(try TransformMatrix(data: [], rows: -1, columns: 0)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    #expect(sizeMismatchError?.code == .invalidArgument)
+    let negativeRowsError = #expect(throws: TasksError.self) {
+      try TransformMatrix(data: [], rows: -1, columns: 0)
     }
-    XCTAssertThrowsError(try TransformMatrix(data: [], rows: 0, columns: -1)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    #expect(negativeRowsError?.code == .invalidArgument)
+    let negativeColsError = #expect(throws: TasksError.self) {
+      try TransformMatrix(data: [], rows: 0, columns: -1)
     }
-    XCTAssertThrowsError(try TransformMatrix(data: [], rows: .max, columns: 2)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    #expect(negativeColsError?.code == .invalidArgument)
+    let overflowError = #expect(throws: TasksError.self) {
+      try TransformMatrix(data: [], rows: .max, columns: 2)
     }
+    #expect(overflowError?.code == .invalidArgument)
   }
 
-  func testInitAndRunningModeValidation() throws {
-    XCTAssertThrowsError(try FaceLandmarker(options: FaceLandmarkerOptions())) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+  @Test func `init and running mode validation`() throws {
+    let emptyOptionsError = #expect(throws: TasksError.self) {
+      try FaceLandmarker(options: FaceLandmarkerOptions())
     }
-    XCTAssertThrowsError(try FaceLandmarker(options: options(.liveStream)))
+    #expect(emptyOptionsError?.code == .invalidArgument)
+    #expect(throws: (any Error).self) {
+      try FaceLandmarker(options: options(.liveStream))
+    }
     let landmarker = try FaceLandmarker(options: options())
-    XCTAssertThrowsError(
-      try landmarker.detect(videoFrame: image("portrait"), timestampInMilliseconds: 0))
-    XCTAssertThrowsError(
-      try landmarker.detectAsync(image: image("portrait"), timestampInMilliseconds: 0))
+    #expect(throws: (any Error).self) {
+      try landmarker.detect(videoFrame: image("portrait"), timestampInMilliseconds: 0)
+    }
+    #expect(throws: (any Error).self) {
+      try landmarker.detectAsync(image: image("portrait"), timestampInMilliseconds: 0)
+    }
   }
 
-  func testDetectImageVideoAndRotatedImage() throws {
+  @Test func `detect image video and rotated image`() throws {
     let portrait = try image("portrait")
     let imageResult = try FaceLandmarker(options: options()).detect(image: portrait)
     try assertPortraitResult(
@@ -123,23 +162,24 @@ final class FaceLandmarkerSwiftTests: XCTestCase {
     for timestamp in [0, 33] {
       let result = try videoLandmarker.detect(
         videoFrame: portrait, timestampInMilliseconds: timestamp)
-      XCTAssertEqual(result.timestampInMilliseconds, timestamp)
+      #expect(result.timestampInMilliseconds == timestamp)
     }
-    XCTAssertThrowsError(
-      try videoLandmarker.detect(videoFrame: portrait, timestampInMilliseconds: -1))
+    #expect(throws: (any Error).self) {
+      try videoLandmarker.detect(videoFrame: portrait, timestampInMilliseconds: -1)
+    }
   }
 
-  func testLiveStreamDeliversResultsToHandler() throws {
-    let delivered = expectation(description: "live stream result")
+  @Test func `live stream delivers results to handler`() async throws {
+    let collector = LiveStreamCollector<LiveStreamEvent<FaceLandmarkerResult>>()
     var liveOptions = try options(.liveStream)
     liveOptions.liveStreamResultHandler = { result, timestamp in
-      XCTAssertEqual(timestamp, 42)
-      if case .failure(let error) = result { XCTFail("Unexpected live stream error: \(error)") }
-      XCTAssertEqual(try? result.get().faceLandmarks.first?.count, 478)
-      delivered.fulfill()
+      collector.record(result, timestampInMilliseconds: timestamp)
     }
     let landmarker = try FaceLandmarker(options: liveOptions)
     try landmarker.detectAsync(image: image("portrait"), timestampInMilliseconds: 42)
-    wait(for: [delivered], timeout: 10)
+    let event = try await collector.next(timeout: .seconds(10))
+    #expect(event.timestampInMilliseconds == 42)
+    let result = try event.outcome.get()
+    #expect(result.faceLandmarks.first?.count == 478)
   }
 }

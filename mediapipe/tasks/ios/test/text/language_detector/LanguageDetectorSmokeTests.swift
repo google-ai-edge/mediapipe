@@ -14,11 +14,12 @@
 
 import Foundation
 import MediaPipeTasksLanguageDetector
-import XCTest
+import RealModule
+import Testing
 
-final class LanguageDetectorSmokeTests: XCTestCase {
+struct LanguageDetectorSmokeTests {
 
-  func testOptionsCoverage() {
+  @Test func `options coverage`() {
     var options = LanguageDetectorOptions()
     options.displayNamesLocale = "fr"
     options.maxResults = 3
@@ -26,66 +27,59 @@ final class LanguageDetectorSmokeTests: XCTestCase {
     options.categoryAllowlist = ["en", "fr"]
     options.categoryDenylist = ["de"]
 
-    XCTAssertEqual(options.displayNamesLocale, "fr")
-    XCTAssertEqual(options.maxResults, 3)
-    XCTAssertEqual(options.scoreThreshold, 0.5, accuracy: 1e-3)
-    XCTAssertEqual(options.categoryAllowlist, ["en", "fr"])
-    XCTAssertEqual(options.categoryDenylist, ["de"])
+    #expect(options.displayNamesLocale == "fr")
+    #expect(options.maxResults == 3)
+    #expect(options.scoreThreshold.isApproximatelyEqual(to: 0.5, absoluteTolerance: 1e-3))
+    #expect(options.categoryAllowlist == ["en", "fr"])
+    #expect(options.categoryDenylist == ["de"])
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = LanguageDetectorOptions()
     options.baseOptions.modelAssetPath = "/nonexistent/language_detector.tflite"
 
-    XCTAssertThrowsError(try LanguageDetector(options: options)) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertTrue(tasksError.code == .invalidArgument || tasksError.code == .notFound)
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
-      XCTAssertTrue(
-        error.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(error.localizedDescription)"
-      )
+    let optionsError = try #require(throws: TasksError.self) {
+      _ = try LanguageDetector(options: options)
     }
+    #expect(optionsError.code == .invalidArgument || optionsError.code == .notFound)
+    let nsError = optionsError as NSError
+    #expect(nsError.domain == TasksError.errorDomain)
+    #expect(
+      nsError.code == TasksErrorCode.invalidArgument.rawValue
+        || nsError.code == TasksErrorCode.notFound.rawValue
+    )
+    #expect(
+      optionsError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
-      try LanguageDetector(modelPath: "/nonexistent/language_detector.tflite")
-    ) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertTrue(tasksError.code == .invalidArgument || tasksError.code == .notFound)
-      XCTAssertTrue(
-        error.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(error.localizedDescription)"
-      )
+    let pathError = try #require(throws: TasksError.self) {
+      _ = try LanguageDetector(modelPath: "/nonexistent/language_detector.tflite")
     }
+    #expect(pathError.code == .invalidArgument || pathError.code == .notFound)
+    #expect(
+      pathError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(pathError.localizedDescription)"
+    )
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _: (LanguageDetector) -> (String) throws -> LanguageDetectorResult =
       LanguageDetector.detect(text:)
   }
 
-  func testResultContainerTypes() throws {
+  @Test func `result container types`() throws {
     let prediction = LanguagePrediction(languageCode: "en", probability: 0.95)
-    XCTAssertEqual(prediction.languageCode, "en")
-    XCTAssertEqual(prediction.probability, 0.95, accuracy: 1e-3)
+    #expect(prediction.languageCode == "en")
+    #expect(prediction.probability.isApproximatelyEqual(to: 0.95, absoluteTolerance: 1e-3))
 
     let result = LanguageDetectorResult(
       languages: [prediction],
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(result.languages.count, 1)
-    XCTAssertEqual(try XCTUnwrap(result.languages.first).languageCode, "en")
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    #expect(result.languages.count == 1)
+    let firstLanguage = try #require(result.languages.first)
+    #expect(firstLanguage.languageCode == "en")
+    #expect(result.timestampInMilliseconds == 1000)
   }
 }

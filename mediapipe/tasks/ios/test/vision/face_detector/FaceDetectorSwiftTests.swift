@@ -17,15 +17,19 @@ import Foundation
 import MediaPipeTasksComponents
 import MediaPipeTasksCore
 import MediaPipeTasksFaceDetector
+import MediaPipeTasksTestCommon
 import MediaPipeTasksVisionCore
+import RealModule
+import Testing
 import UIKit
-import XCTest
 import third_party_mediapipe_tasks_c_components_containers_detection_result
 import third_party_mediapipe_tasks_c_components_containers_rect
 import third_party_mediapipe_tasks_c_vision_core_image
 import third_party_mediapipe_tasks_c_vision_face_detector_face_detector_lib
 
-final class FaceDetectorSwiftTests: XCTestCase {
+struct FaceDetectorSwiftTests {
+  private final class BundleToken {}
+
   private enum TestFixture {
     static let shortRangeModel = "face_detection_short_range"
     static let keypointTolerance: CGFloat = 0.02
@@ -42,65 +46,68 @@ final class FaceDetectorSwiftTests: XCTestCase {
   }
 
   private static func modelPath(
-    file: StaticString = #filePath, line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> String {
-    let bundle = Bundle(for: FaceDetectorSwiftTests.self)
-    return try XCTUnwrap(
+    let bundle = Bundle(for: BundleToken.self)
+    return try #require(
       bundle.path(forResource: TestFixture.shortRangeModel, ofType: "tflite"),
-      file: file, line: line)
+      sourceLocation: sourceLocation)
   }
 
   private static func loadImage(
     _ name: String, orientation: UIImage.Orientation = .up,
-    file: StaticString = #filePath, line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
-    let bundle = Bundle(for: FaceDetectorSwiftTests.self)
-    let path = try XCTUnwrap(bundle.path(forResource: name, ofType: "jpg"), file: file, line: line)
-    return try MPImage(
-      uiImage: try XCTUnwrap(UIImage(contentsOfFile: path), file: file, line: line),
-      orientation: orientation)
+    let bundle = Bundle(for: BundleToken.self)
+    let path = try #require(
+      bundle.path(forResource: name, ofType: "jpg"), sourceLocation: sourceLocation)
+    let uiImage = try #require(UIImage(contentsOfFile: path), sourceLocation: sourceLocation)
+    return try MPImage(uiImage: uiImage, orientation: orientation)
   }
 
   private func assertPortraitDetections(
     _ result: FaceDetectorResult,
     expectedKeypoints: [CGPoint] = TestFixture.portraitKeypoints,
-    file: StaticString = #filePath,
-    line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws {
-    XCTAssertEqual(result.detections.count, 1, file: file, line: line)
-    let detection = try XCTUnwrap(result.detections.first, file: file, line: line)
-    XCTAssertFalse(detection.boundingBox.isEmpty, file: file, line: line)
-    let category = try XCTUnwrap(detection.categories.first, file: file, line: line)
-    XCTAssertNil(category.categoryName, file: file, line: line)
-    XCTAssertNil(category.displayName, file: file, line: line)
-    let keypoints = try XCTUnwrap(detection.keypoints, file: file, line: line)
-    XCTAssertEqual(keypoints.count, expectedKeypoints.count, file: file, line: line)
+    #expect(result.detections.count == 1, sourceLocation: sourceLocation)
+    let detection = try #require(result.detections.first, sourceLocation: sourceLocation)
+    #expect(detection.boundingBox.isEmpty == false, sourceLocation: sourceLocation)
+    let category = try #require(detection.categories.first, sourceLocation: sourceLocation)
+    #expect(category.categoryName == nil, sourceLocation: sourceLocation)
+    #expect(category.displayName == nil, sourceLocation: sourceLocation)
+    let keypoints = try #require(detection.keypoints, sourceLocation: sourceLocation)
+    #expect(keypoints.count == expectedKeypoints.count, sourceLocation: sourceLocation)
     for (actual, expected) in zip(keypoints, expectedKeypoints) {
-      XCTAssertEqual(
-        actual.location.x, expected.x, accuracy: TestFixture.keypointTolerance, file: file,
-        line: line)
-      XCTAssertEqual(
-        actual.location.y, expected.y, accuracy: TestFixture.keypointTolerance, file: file,
-        line: line)
+      #expect(
+        actual.location.x.isApproximatelyEqual(
+          to: expected.x, absoluteTolerance: TestFixture.keypointTolerance),
+        sourceLocation: sourceLocation)
+      #expect(
+        actual.location.y.isApproximatelyEqual(
+          to: expected.y, absoluteTolerance: TestFixture.keypointTolerance),
+        sourceLocation: sourceLocation)
     }
   }
 
-  func testOptionsAndResultValueSemantics() throws {
-    var options = FaceDetectorOptions()
-    XCTAssertEqual(options.runningMode, .image)
-    XCTAssertEqual(options.minDetectionConfidence, 0.5)
-    XCTAssertEqual(options.minSuppressionThreshold, 0.3)
-    XCTAssertNil(options.liveStreamResultHandler)
+  @Test func `options and result value semantics`() throws {
+    let options = FaceDetectorOptions()
+    #expect(options.runningMode == .image)
+    #expect(options.minDetectionConfidence == 0.5)
+    #expect(options.minSuppressionThreshold == 0.3)
+    #expect(options.liveStreamResultHandler == nil)
 
     var copy = options
     copy.runningMode = .video
     copy.minDetectionConfidence = 0.7
     copy.minSuppressionThreshold = 0.4
-    XCTAssertEqual(options.runningMode, .image)
+    #expect(options.runningMode == .image)
     try copy.withCOptions { cOptions in
-      XCTAssertEqual(cOptions.running_mode, MP_RUNNING_MODE_VIDEO)
-      XCTAssertEqual(cOptions.min_detection_confidence, 0.7, accuracy: 1e-6)
-      XCTAssertEqual(cOptions.min_suppression_threshold, 0.4, accuracy: 1e-6)
+      #expect(cOptions.running_mode == MP_RUNNING_MODE_VIDEO)
+      #expect(
+        cOptions.min_detection_confidence.isApproximatelyEqual(to: 0.7, absoluteTolerance: 1e-6))
+      #expect(
+        cOptions.min_suppression_threshold.isApproximatelyEqual(to: 0.4, absoluteTolerance: 1e-6))
     }
 
     var cDetection = MpDetection(
@@ -119,39 +126,48 @@ final class FaceDetectorSwiftTests: XCTestCase {
         ],
         timestampInMilliseconds: 42
       )
-      XCTAssertEqual(bridged, manual)
-      XCTAssertEqual(Set([bridged, manual]).count, 1)
+      #expect(bridged == manual)
+      #expect(Set([bridged, manual]).count == 1)
     }
   }
 
-  func testValidationAndWrongRunningModeErrors() throws {
-    XCTAssertThrowsError(try FaceDetector(options: FaceDetectorOptions())) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
-      XCTAssertEqual((error as NSError).domain, TasksError.errorDomain)
+  @Test func `validation and wrong running mode errors`() throws {
+    let emptyOptionsError = try #require(throws: (any Error).self) {
+      try FaceDetector(options: FaceDetectorOptions())
     }
+    #expect((emptyOptionsError as? TasksError)?.code == .invalidArgument)
+    #expect((emptyOptionsError as NSError).domain == TasksError.errorDomain)
+
     let path = try Self.modelPath()
-    XCTAssertThrowsError(
+    #expect(throws: (any Error).self) {
       try FaceDetector(
         options: FaceDetectorOptions(
-          baseOptions: BaseOptions(modelAssetPath: path), runningMode: .liveStream)))
-    XCTAssertThrowsError(
+          baseOptions: BaseOptions(modelAssetPath: path), runningMode: .liveStream))
+    }
+    #expect(throws: (any Error).self) {
       try FaceDetector(
         options: FaceDetectorOptions(
           baseOptions: BaseOptions(modelAssetPath: path), runningMode: .image,
-          liveStreamResultHandler: { _, _ in })))
+          liveStreamResultHandler: { _, _ in }))
+    }
 
     let detector = try FaceDetector(modelPath: path)
     let portrait = try Self.loadImage("portrait")
-    XCTAssertThrowsError(try detector.detect(videoFrame: portrait, timestampInMilliseconds: 0))
-    XCTAssertThrowsError(try detector.detectAsync(image: portrait, timestampInMilliseconds: 0))
+    #expect(throws: (any Error).self) {
+      try detector.detect(videoFrame: portrait, timestampInMilliseconds: 0)
+    }
+    #expect(throws: (any Error).self) {
+      try detector.detectAsync(image: portrait, timestampInMilliseconds: 0)
+    }
     let roi = ImageProcessingOptions(
       regionOfInterest: CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5))
-    XCTAssertThrowsError(try detector.detect(image: portrait, imageProcessingOptions: roi)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    let roiError = #expect(throws: TasksError.self) {
+      try detector.detect(image: portrait, imageProcessingOptions: roi)
     }
+    #expect(roiError?.code == .invalidArgument)
   }
 
-  func testImageAndVideoModeDetection() throws {
+  @Test func `image and video mode detection`() throws {
     let path = try Self.modelPath()
     let imageDetector = try FaceDetector(modelPath: path)
     try assertPortraitDetections(try imageDetector.detect(image: try Self.loadImage("portrait")))
@@ -159,61 +175,49 @@ final class FaceDetectorSwiftTests: XCTestCase {
       try imageDetector.detect(image: try Self.loadImage("portrait_rotated", orientation: .left)),
       expectedKeypoints: TestFixture.rotatedPortraitKeypoints
     )
-    XCTAssertTrue(try imageDetector.detect(image: try Self.loadImage("cat")).detections.isEmpty)
+    #expect(try imageDetector.detect(image: try Self.loadImage("cat")).detections.isEmpty == true)
 
     let videoDetector = try FaceDetector(
       options: FaceDetectorOptions(
         baseOptions: BaseOptions(modelAssetPath: path), runningMode: .video)
     )
     let portrait = try Self.loadImage("portrait")
-    XCTAssertThrowsError(
-      try videoDetector.detect(videoFrame: portrait, timestampInMilliseconds: -1))
-    XCTAssertThrowsError(
-      try videoDetector.detect(videoFrame: portrait, timestampInMilliseconds: .max))
+    #expect(throws: (any Error).self) {
+      try videoDetector.detect(videoFrame: portrait, timestampInMilliseconds: -1)
+    }
+    #expect(throws: (any Error).self) {
+      try videoDetector.detect(videoFrame: portrait, timestampInMilliseconds: .max)
+    }
     for timestamp in [0, 33, 66] {
       let videoResult = try videoDetector.detect(
         videoFrame: portrait, timestampInMilliseconds: timestamp)
-      XCTAssertEqual(videoResult.timestampInMilliseconds, timestamp)
+      #expect(videoResult.timestampInMilliseconds == timestamp)
       try assertPortraitDetections(videoResult)
     }
   }
 
-  func testLiveStreamDetectionAndOutOfOrderTimestamp() throws {
-    final class CapturedLiveResult: @unchecked Sendable {
-      private let lock = NSLock()
-      private let semaphore = DispatchSemaphore(value: 0)
-      private var outcome: Result<FaceDetectorResult, any Error>?
-
-      func record(_ result: Result<FaceDetectorResult, any Error>) {
-        let shouldSignal = lock.withLock { () -> Bool in
-          guard outcome == nil else { return false }
-          outcome = result
-          return true
-        }
-        if shouldSignal { semaphore.signal() }
-      }
-
-      func wait(timeoutSeconds: TimeInterval) -> Result<FaceDetectorResult, any Error>? {
-        semaphore.wait(timeout: .now() + timeoutSeconds) == .success
-          ? lock.withLock { outcome } : nil
-      }
-    }
-
-    let captured = CapturedLiveResult()
+  @Test func `live stream detection and out of order timestamp`() async throws {
+    let collector = LiveStreamCollector<LiveStreamEvent<FaceDetectorResult>>()
     let liveDetector = try FaceDetector(
       options: FaceDetectorOptions(
         baseOptions: BaseOptions(modelAssetPath: try Self.modelPath()),
         runningMode: .liveStream,
         liveStreamResultHandler: { outcome, timestamp in
-          if timestamp == 10 { captured.record(outcome) }
+          if timestamp == 10 {
+            collector.record(outcome, timestampInMilliseconds: timestamp)
+          }
         }
       )
     )
     let portrait = try Self.loadImage("portrait")
     try liveDetector.detectAsync(image: portrait, timestampInMilliseconds: 10)
-    XCTAssertThrowsError(try liveDetector.detectAsync(image: portrait, timestampInMilliseconds: 5))
-    let delivered = try XCTUnwrap(captured.wait(timeoutSeconds: 5.0)).get()
-    XCTAssertEqual(delivered.timestampInMilliseconds, 10)
+    #expect(throws: (any Error).self) {
+      try liveDetector.detectAsync(image: portrait, timestampInMilliseconds: 5)
+    }
+    let event = try await collector.next(timeout: .seconds(10))
+    let delivered = try event.outcome.get()
+    #expect(event.timestampInMilliseconds == 10)
+    #expect(delivered.timestampInMilliseconds == 10)
     try assertPortraitDetections(delivered)
   }
 }

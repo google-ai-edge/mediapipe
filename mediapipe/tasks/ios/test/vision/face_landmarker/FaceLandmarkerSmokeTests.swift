@@ -14,11 +14,12 @@
 
 import Foundation
 import MediaPipeTasksFaceLandmarker
-import XCTest
+import RealModule
+import Testing
 
-final class FaceLandmarkerSmokeTests: XCTestCase {
+struct FaceLandmarkerSmokeTests {
 
-  func testOptionsAndHandlerCoverage() {
+  @Test func `options and handler coverage`() {
     var options = FaceLandmarkerOptions()
     options.runningMode = .liveStream
     options.numFaces = 2
@@ -29,50 +30,40 @@ final class FaceLandmarkerSmokeTests: XCTestCase {
     options.outputFacialTransformationMatrixes = true
     options.liveStreamResultHandler = { _, _ in }
 
-    XCTAssertNotNil(options.liveStreamResultHandler)
-    XCTAssertEqual(options.runningMode, .liveStream)
-    XCTAssertEqual(options.numFaces, 2)
-    XCTAssertEqual(options.minFaceDetectionConfidence, 0.6, accuracy: 1e-3)
-    XCTAssertEqual(options.minFacePresenceConfidence, 0.6, accuracy: 1e-3)
-    XCTAssertEqual(options.minTrackingConfidence, 0.6, accuracy: 1e-3)
-    XCTAssertTrue(options.outputFaceBlendshapes)
-    XCTAssertTrue(options.outputFacialTransformationMatrixes)
+    #expect(options.liveStreamResultHandler != nil)
+    #expect(options.runningMode == .liveStream)
+    #expect(options.numFaces == 2)
+    #expect(
+      options.minFaceDetectionConfidence.isApproximatelyEqual(to: 0.6, absoluteTolerance: 1e-3))
+    #expect(
+      options.minFacePresenceConfidence.isApproximatelyEqual(to: 0.6, absoluteTolerance: 1e-3))
+    #expect(options.minTrackingConfidence.isApproximatelyEqual(to: 0.6, absoluteTolerance: 1e-3))
+    #expect(options.outputFaceBlendshapes == true)
+    #expect(options.outputFacialTransformationMatrixes == true)
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = FaceLandmarkerOptions()
     options.baseOptions.modelAssetPath = "/nonexistent/face_landmarker.task"
 
-    XCTAssertThrowsError(try FaceLandmarker(options: options)) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertEqual((error as NSError).domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        tasksError.code == .invalidArgument || tasksError.code == .notFound
-      )
-      XCTAssertTrue(
-        error.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(error.localizedDescription)"
-      )
+    let optionsError = try #require(throws: TasksError.self) {
+      try FaceLandmarker(options: options)
     }
+    #expect((optionsError as NSError).domain == TasksError.errorDomain)
+    #expect(optionsError.code == .invalidArgument || optionsError.code == .notFound)
+    #expect(
+      optionsError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
+    let modelPathError = try #require(throws: TasksError.self) {
       try FaceLandmarker(modelPath: "/nonexistent/face_landmarker.task")
-    ) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertEqual((error as NSError).domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        tasksError.code == .invalidArgument || tasksError.code == .notFound
-      )
     }
+    #expect((modelPathError as NSError).domain == TasksError.errorDomain)
+    #expect(modelPathError.code == .invalidArgument || modelPathError.code == .notFound)
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _:
       (FaceLandmarker) -> (MPImage, ImageProcessingOptions?) throws ->
         FaceLandmarkerResult =
@@ -100,7 +91,7 @@ final class FaceLandmarkerSmokeTests: XCTestCase {
     }
   }
 
-  func testResultContainerTypes() throws {
+  @Test func `result container types`() throws {
     let landmark = NormalizedLandmark(
       x: 0.1,
       y: 0.2,
@@ -108,13 +99,13 @@ final class FaceLandmarkerSmokeTests: XCTestCase {
       visibility: 0.9,
       presence: 0.8
     )
-    XCTAssertEqual(landmark.x, 0.1, accuracy: 1e-3)
-    XCTAssertEqual(landmark.y, 0.2, accuracy: 1e-3)
-    XCTAssertEqual(landmark.z, 0.3, accuracy: 1e-3)
-    let visibility = try XCTUnwrap(landmark.visibility)
-    XCTAssertEqual(visibility, 0.9, accuracy: 1e-3)
-    let presence = try XCTUnwrap(landmark.presence)
-    XCTAssertEqual(presence, 0.8, accuracy: 1e-3)
+    #expect(landmark.x.isApproximatelyEqual(to: 0.1, absoluteTolerance: 1e-3))
+    #expect(landmark.y.isApproximatelyEqual(to: 0.2, absoluteTolerance: 1e-3))
+    #expect(landmark.z.isApproximatelyEqual(to: 0.3, absoluteTolerance: 1e-3))
+    let visibility = try #require(landmark.visibility)
+    #expect(visibility.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
+    let presence = try #require(landmark.presence)
+    #expect(presence.isApproximatelyEqual(to: 0.8, absoluteTolerance: 1e-3))
 
     let category = ResultCategory(
       index: 0,
@@ -135,9 +126,10 @@ final class FaceLandmarkerSmokeTests: XCTestCase {
       0.0, 0.0, 0.0, 1.0,
     ]
     let matrix = try TransformMatrix(data: matrixData, rows: 4, columns: 4)
-    XCTAssertEqual(matrix.rows, 4)
-    XCTAssertEqual(matrix.columns, 4)
-    XCTAssertEqual(matrix.value(atRow: 0, column: 0), 1.0, accuracy: 1e-3)
+    #expect(matrix.rows == 4)
+    #expect(matrix.columns == 4)
+    #expect(
+      matrix.value(atRow: 0, column: 0).isApproximatelyEqual(to: 1.0, absoluteTolerance: 1e-3))
 
     let result = FaceLandmarkerResult(
       faceLandmarks: [[landmark]],
@@ -145,24 +137,24 @@ final class FaceLandmarkerSmokeTests: XCTestCase {
       facialTransformationMatrixes: [matrix],
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(result.faceLandmarks.count, 1)
-    XCTAssertEqual(result.faceLandmarks[0].count, 1)
-    XCTAssertEqual(result.faceBlendshapes.count, 1)
-    XCTAssertEqual(result.facialTransformationMatrixes.count, 1)
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    #expect(result.faceLandmarks.count == 1)
+    #expect(result.faceLandmarks[0].count == 1)
+    #expect(result.faceBlendshapes.count == 1)
+    #expect(result.facialTransformationMatrixes.count == 1)
+    #expect(result.timestampInMilliseconds == 1000)
   }
 
-  func testTopologyConnections() {
-    XCTAssertFalse(FaceLandmarker.lipsConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.leftEyeConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.leftEyebrowConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.leftIrisConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.rightEyeConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.rightEyebrowConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.rightIrisConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.faceOvalConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.contoursConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.tesselationConnections.isEmpty)
-    XCTAssertFalse(FaceLandmarker.faceConnections.isEmpty)
+  @Test func `topology connections`() {
+    #expect(FaceLandmarker.lipsConnections.isEmpty == false)
+    #expect(FaceLandmarker.leftEyeConnections.isEmpty == false)
+    #expect(FaceLandmarker.leftEyebrowConnections.isEmpty == false)
+    #expect(FaceLandmarker.leftIrisConnections.isEmpty == false)
+    #expect(FaceLandmarker.rightEyeConnections.isEmpty == false)
+    #expect(FaceLandmarker.rightEyebrowConnections.isEmpty == false)
+    #expect(FaceLandmarker.rightIrisConnections.isEmpty == false)
+    #expect(FaceLandmarker.faceOvalConnections.isEmpty == false)
+    #expect(FaceLandmarker.contoursConnections.isEmpty == false)
+    #expect(FaceLandmarker.tesselationConnections.isEmpty == false)
+    #expect(FaceLandmarker.faceConnections.isEmpty == false)
   }
 }

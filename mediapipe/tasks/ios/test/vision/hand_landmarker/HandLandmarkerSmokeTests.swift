@@ -14,11 +14,12 @@
 
 import Foundation
 import MediaPipeTasksHandLandmarker
-import XCTest
+import RealModule
+import Testing
 
-final class HandLandmarkerSmokeTests: XCTestCase {
+struct HandLandmarkerSmokeTests {
 
-  func testOptionsAndHandlerCoverage() {
+  @Test func `options and handler coverage`() {
     var options = HandLandmarkerOptions()
     options.runningMode = .liveStream
     options.numHands = 2
@@ -27,48 +28,38 @@ final class HandLandmarkerSmokeTests: XCTestCase {
     options.minTrackingConfidence = 0.6
     options.liveStreamResultHandler = { _, _ in }
 
-    XCTAssertNotNil(options.liveStreamResultHandler)
-    XCTAssertEqual(options.runningMode, .liveStream)
-    XCTAssertEqual(options.numHands, 2)
-    XCTAssertEqual(options.minHandDetectionConfidence, 0.6, accuracy: 1e-3)
-    XCTAssertEqual(options.minHandPresenceConfidence, 0.6, accuracy: 1e-3)
-    XCTAssertEqual(options.minTrackingConfidence, 0.6, accuracy: 1e-3)
+    #expect(options.liveStreamResultHandler != nil)
+    #expect(options.runningMode == .liveStream)
+    #expect(options.numHands == 2)
+    #expect(
+      options.minHandDetectionConfidence.isApproximatelyEqual(to: 0.6, absoluteTolerance: 1e-3))
+    #expect(
+      options.minHandPresenceConfidence.isApproximatelyEqual(to: 0.6, absoluteTolerance: 1e-3))
+    #expect(options.minTrackingConfidence.isApproximatelyEqual(to: 0.6, absoluteTolerance: 1e-3))
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = HandLandmarkerOptions()
     options.baseOptions.modelAssetPath = "/nonexistent/hand_landmarker.task"
 
-    XCTAssertThrowsError(try HandLandmarker(options: options)) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertEqual((error as NSError).domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        tasksError.code == .invalidArgument || tasksError.code == .notFound
-      )
-      XCTAssertTrue(
-        error.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(error.localizedDescription)"
-      )
+    let optionsError = try #require(throws: TasksError.self) {
+      try HandLandmarker(options: options)
     }
+    #expect((optionsError as NSError).domain == TasksError.errorDomain)
+    #expect(optionsError.code == .invalidArgument || optionsError.code == .notFound)
+    #expect(
+      optionsError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
+    let modelPathError = try #require(throws: TasksError.self) {
       try HandLandmarker(modelPath: "/nonexistent/hand_landmarker.task")
-    ) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertEqual((error as NSError).domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        tasksError.code == .invalidArgument || tasksError.code == .notFound
-      )
     }
+    #expect((modelPathError as NSError).domain == TasksError.errorDomain)
+    #expect(modelPathError.code == .invalidArgument || modelPathError.code == .notFound)
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _:
       (HandLandmarker) -> (MPImage, ImageProcessingOptions?) throws ->
         HandLandmarkerResult =
@@ -96,7 +87,7 @@ final class HandLandmarkerSmokeTests: XCTestCase {
     }
   }
 
-  func testResultContainerTypes() throws {
+  @Test func `result container types`() throws {
     let landmark = NormalizedLandmark(
       x: 0.1,
       y: 0.2,
@@ -104,13 +95,13 @@ final class HandLandmarkerSmokeTests: XCTestCase {
       visibility: 0.9,
       presence: 0.8
     )
-    XCTAssertEqual(landmark.x, 0.1, accuracy: 1e-3)
-    XCTAssertEqual(landmark.y, 0.2, accuracy: 1e-3)
-    XCTAssertEqual(landmark.z, 0.3, accuracy: 1e-3)
-    let landmarkVisibility = try XCTUnwrap(landmark.visibility)
-    XCTAssertEqual(landmarkVisibility, 0.9, accuracy: 1e-3)
-    let landmarkPresence = try XCTUnwrap(landmark.presence)
-    XCTAssertEqual(landmarkPresence, 0.8, accuracy: 1e-3)
+    #expect(landmark.x.isApproximatelyEqual(to: 0.1, absoluteTolerance: 1e-3))
+    #expect(landmark.y.isApproximatelyEqual(to: 0.2, absoluteTolerance: 1e-3))
+    #expect(landmark.z.isApproximatelyEqual(to: 0.3, absoluteTolerance: 1e-3))
+    let landmarkVisibility = try #require(landmark.visibility)
+    #expect(landmarkVisibility.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
+    let landmarkPresence = try #require(landmark.presence)
+    #expect(landmarkPresence.isApproximatelyEqual(to: 0.8, absoluteTolerance: 1e-3))
 
     let worldLandmark = Landmark(
       x: 1.0,
@@ -119,13 +110,13 @@ final class HandLandmarkerSmokeTests: XCTestCase {
       visibility: 0.9,
       presence: 0.8
     )
-    XCTAssertEqual(worldLandmark.x, 1.0, accuracy: 1e-3)
-    XCTAssertEqual(worldLandmark.y, 2.0, accuracy: 1e-3)
-    XCTAssertEqual(worldLandmark.z, 3.0, accuracy: 1e-3)
-    let worldVisibility = try XCTUnwrap(worldLandmark.visibility)
-    XCTAssertEqual(worldVisibility, 0.9, accuracy: 1e-3)
-    let worldPresence = try XCTUnwrap(worldLandmark.presence)
-    XCTAssertEqual(worldPresence, 0.8, accuracy: 1e-3)
+    #expect(worldLandmark.x.isApproximatelyEqual(to: 1.0, absoluteTolerance: 1e-3))
+    #expect(worldLandmark.y.isApproximatelyEqual(to: 2.0, absoluteTolerance: 1e-3))
+    #expect(worldLandmark.z.isApproximatelyEqual(to: 3.0, absoluteTolerance: 1e-3))
+    let worldVisibility = try #require(worldLandmark.visibility)
+    #expect(worldVisibility.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
+    let worldPresence = try #require(worldLandmark.presence)
+    #expect(worldPresence.isApproximatelyEqual(to: 0.8, absoluteTolerance: 1e-3))
 
     let handedness = ResultCategory(
       index: 0,
@@ -133,10 +124,10 @@ final class HandLandmarkerSmokeTests: XCTestCase {
       categoryName: "Left",
       displayName: "Left"
     )
-    XCTAssertEqual(handedness.index, 0)
-    XCTAssertEqual(handedness.score, 0.9, accuracy: 1e-3)
-    XCTAssertEqual(handedness.categoryName, "Left")
-    XCTAssertEqual(handedness.displayName, "Left")
+    #expect(handedness.index == 0)
+    #expect(handedness.score.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
+    #expect(handedness.categoryName == "Left")
+    #expect(handedness.displayName == "Left")
 
     let result = HandLandmarkerResult(
       landmarks: [[landmark]],
@@ -144,25 +135,25 @@ final class HandLandmarkerSmokeTests: XCTestCase {
       handedness: [[handedness]],
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(result.landmarks.count, 1)
-    XCTAssertEqual(result.worldLandmarks.count, 1)
-    XCTAssertEqual(result.handedness.count, 1)
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    #expect(result.landmarks.count == 1)
+    #expect(result.worldLandmarks.count == 1)
+    #expect(result.handedness.count == 1)
+    #expect(result.timestampInMilliseconds == 1000)
 
     let landmarkIndex = HandLandmark.wrist.rawValue
-    XCTAssertEqual(landmarkIndex, 0)
+    #expect(landmarkIndex == 0)
     let connection = Connection(start: 0, end: 1)
-    XCTAssertEqual(connection.start, 0)
-    XCTAssertEqual(connection.end, 1)
+    #expect(connection.start == 0)
+    #expect(connection.end == 1)
   }
 
-  func testTopologyConnections() {
-    XCTAssertFalse(HandLandmarker.handPalmConnections.isEmpty)
-    XCTAssertFalse(HandLandmarker.handThumbConnections.isEmpty)
-    XCTAssertFalse(HandLandmarker.handIndexFingerConnections.isEmpty)
-    XCTAssertFalse(HandLandmarker.handMiddleFingerConnections.isEmpty)
-    XCTAssertFalse(HandLandmarker.handRingFingerConnections.isEmpty)
-    XCTAssertFalse(HandLandmarker.handPinkyConnections.isEmpty)
-    XCTAssertFalse(HandLandmarker.handConnections.isEmpty)
+  @Test func `topology connections`() {
+    #expect(HandLandmarker.handPalmConnections.isEmpty == false)
+    #expect(HandLandmarker.handThumbConnections.isEmpty == false)
+    #expect(HandLandmarker.handIndexFingerConnections.isEmpty == false)
+    #expect(HandLandmarker.handMiddleFingerConnections.isEmpty == false)
+    #expect(HandLandmarker.handRingFingerConnections.isEmpty == false)
+    #expect(HandLandmarker.handPinkyConnections.isEmpty == false)
+    #expect(HandLandmarker.handConnections.isEmpty == false)
   }
 }

@@ -14,13 +14,16 @@
 
 import Foundation
 import MediaPipeTasksImageSegmenter
+import MediaPipeTasksTestCommon
+import Testing
 import UIKit
-import XCTest
 import third_party_mediapipe_tasks_c_core_mp_status
 import third_party_mediapipe_tasks_c_vision_core_image
 import third_party_mediapipe_tasks_c_vision_image_segmenter_image_segmenter_result
 
-final class ImageSegmenterSwiftTests: XCTestCase {
+struct ImageSegmenterSwiftTests {
+  private final class BundleToken {}
+
   private enum TestFixture {
     static let deeplabModel = "deeplabv3"
     static let selfieModel = "selfie_segm_128_128_3"
@@ -28,27 +31,33 @@ final class ImageSegmenterSwiftTests: XCTestCase {
   }
 
   private func path(
-    _ name: String, _ ext: String, file: StaticString = #filePath, line: UInt = #line
+    _ name: String, _ ext: String, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> String {
-    try XCTUnwrap(
-      Bundle(for: Self.self).path(forResource: name, ofType: ext), file: file, line: line)
+    try #require(
+      Bundle(for: BundleToken.self).path(forResource: name, ofType: ext),
+      sourceLocation: sourceLocation)
   }
 
   private func image(
-    _ name: String, file: StaticString = #filePath, line: UInt = #line
+    _ name: String, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
-    let uiImage = UIImage(contentsOfFile: try path(name, "jpg", file: file, line: line))
-    return try MPImage(uiImage: XCTUnwrap(uiImage, file: file, line: line))
+    let imagePath = try path(name, "jpg", sourceLocation: sourceLocation)
+    let uiImage = try #require(UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
+    return try MPImage(uiImage: uiImage)
   }
 
   private func options(
-    _ model: String, mode: VisionRunningMode = .image
+    _ model: String,
+    mode: VisionRunningMode = .image,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> ImageSegmenterOptions {
     ImageSegmenterOptions(
-      baseOptions: BaseOptions(modelAssetPath: try path(model, "tflite")), runningMode: mode)
+      baseOptions: BaseOptions(
+        modelAssetPath: try path(model, "tflite", sourceLocation: sourceLocation)),
+      runningMode: mode)
   }
 
-  func testResultDeepCopiesCMasksAndScores() throws {
+  @Test func `result deep copies C masks and scores`() throws {
     let floats: [Float] = [0.0, 0.25, 0.5, 1.0]
     let bytes: [UInt8] = [0, 1, 2, 3]
     var cFloatMask: MpImagePtr?
@@ -78,63 +87,68 @@ final class ImageSegmenterSwiftTests: XCTestCase {
         return try ImageSegmenterResult(cResult: cResult, timestampInMilliseconds: 7)
       }
     }
-    XCTAssertEqual(result.confidenceMasks?.first?.float32Elements, floats)
-    XCTAssertEqual(result.categoryMask?.uint8Elements, bytes)
-    XCTAssertEqual(result.qualityScores, [0.9])
-    XCTAssertEqual(result.timestampInMilliseconds, 7)
+    #expect(result.confidenceMasks?.first?.float32Elements == floats)
+    #expect(result.categoryMask?.uint8Elements == bytes)
+    #expect(result.qualityScores == [0.9])
+    #expect(result.timestampInMilliseconds == 7)
   }
 
-  func testEmptyCResultProducesNilMasksAndEmptyScores() throws {
+  @Test func `empty C result produces nil masks and empty scores`() throws {
     let empty = try ImageSegmenterResult(
       cResult: MpImageSegmenterResult(), timestampInMilliseconds: 0)
-    XCTAssertNil(empty.confidenceMasks)
-    XCTAssertNil(empty.categoryMask)
-    XCTAssertEqual(empty.qualityScores, [])
+    #expect(empty.confidenceMasks == nil)
+    #expect(empty.categoryMask == nil)
+    #expect(empty.qualityScores == [])
   }
 
-  func testInitFailsWithMissingModel() {
-    XCTAssertThrowsError(try ImageSegmenter(options: ImageSegmenterOptions())) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
+  @Test func `init fails with missing model`() {
+    let error = #expect(throws: TasksError.self) {
+      try ImageSegmenter(options: ImageSegmenterOptions())
+    }
+    #expect(error?.code == .invalidArgument)
+  }
+
+  @Test func `init fails with nonexistent model path`() {
+    #expect(throws: TasksError.self) {
+      try ImageSegmenter(modelPath: "/nonexistent/model.tflite")
     }
   }
 
-  func testInitFailsWithNonexistentModelPath() {
-    XCTAssertThrowsError(try ImageSegmenter(modelPath: "/nonexistent/model.tflite"))
-  }
-
-  func testInitFailsInLiveStreamModeWithoutResultHandler() throws {
+  @Test func `init fails in live stream mode without result handler`() throws {
     let liveStreamWithoutHandler = try options(TestFixture.selfieModel, mode: .liveStream)
-    XCTAssertThrowsError(try ImageSegmenter(options: liveStreamWithoutHandler)) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
+    let error = #expect(throws: TasksError.self) {
+      try ImageSegmenter(options: liveStreamWithoutHandler)
     }
+    #expect(error?.code == .invalidArgument)
   }
 
-  func testInitFailsInImageModeWithResultHandler() throws {
+  @Test func `init fails in image mode with result handler`() throws {
     var imageWithHandler = try options(TestFixture.selfieModel)
     imageWithHandler.liveStreamResultHandler = { _, _ in }
-    XCTAssertThrowsError(try ImageSegmenter(options: imageWithHandler)) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
+    let error = #expect(throws: TasksError.self) {
+      try ImageSegmenter(options: imageWithHandler)
     }
+    #expect(error?.code == .invalidArgument)
   }
 
-  func testSegmentImageOutputsConfidenceMasksAndLabels() throws {
+  @Test func `segment image outputs confidence masks and labels`() throws {
     let catImage = try image("cat")
     let segmenter = try ImageSegmenter(options: options(TestFixture.deeplabModel))
-    XCTAssertEqual(segmenter.labels.count, TestFixture.deeplabLabelCount)
-    XCTAssertEqual(segmenter.labels.first, "background")
-    XCTAssertEqual(segmenter.labels[8], "cat")
+    #expect(segmenter.labels.count == TestFixture.deeplabLabelCount)
+    #expect(segmenter.labels.first == "background")
+    #expect(segmenter.labels[8] == "cat")
 
     let confidence = try segmenter.segment(image: catImage)
-    XCTAssertNil(confidence.categoryMask)
-    let masks = try XCTUnwrap(confidence.confidenceMasks)
-    XCTAssertEqual(masks.count, TestFixture.deeplabLabelCount)
-    XCTAssertEqual(masks[8].dataType, .float32)
-    XCTAssertEqual(masks[8].width, Int(catImage.width))
-    XCTAssertEqual(masks[8].height, Int(catImage.height))
-    XCTAssertTrue(masks[8].float32Elements.allSatisfy { (0.0...1.0).contains($0) })
+    #expect(confidence.categoryMask == nil)
+    let masks = try #require(confidence.confidenceMasks)
+    #expect(masks.count == TestFixture.deeplabLabelCount)
+    #expect(masks[8].dataType == .float32)
+    #expect(masks[8].width == Int(catImage.width))
+    #expect(masks[8].height == Int(catImage.height))
+    #expect(masks[8].float32Elements.allSatisfy { (0.0...1.0).contains($0) } == true)
   }
 
-  func testSegmentImageOutputsCategoryMask() throws {
+  @Test func `segment image outputs category mask`() throws {
     let catImage = try image("cat")
     let categoryOptions = ImageSegmenterOptions(
       baseOptions: BaseOptions(modelAssetPath: try path(TestFixture.deeplabModel, "tflite")),
@@ -142,124 +156,113 @@ final class ImageSegmenterSwiftTests: XCTestCase {
       outputCategoryMask: true
     )
     let category = try ImageSegmenter(options: categoryOptions).segment(image: catImage)
-    XCTAssertNil(category.confidenceMasks)
-    let categoryMask = try XCTUnwrap(category.categoryMask)
-    XCTAssertEqual(categoryMask.dataType, .uInt8)
-    XCTAssertTrue(categoryMask.uint8Elements.contains(8))
-    XCTAssertTrue(categoryMask.uint8Elements.allSatisfy { $0 < TestFixture.deeplabLabelCount })
+    #expect(category.confidenceMasks == nil)
+    let categoryMask = try #require(category.categoryMask)
+    #expect(categoryMask.dataType == .uInt8)
+    #expect(categoryMask.uint8Elements.contains(8) == true)
+    #expect(categoryMask.uint8Elements.allSatisfy { $0 < TestFixture.deeplabLabelCount } == true)
   }
 
-  func testSegmentRejectsUnsupportedAndOutOfBoundsRegionOfInterest() throws {
+  @Test func `segment rejects unsupported and out of bounds region of interest`() throws {
     let mozart = try image("mozart_square")
     let segmenter = try ImageSegmenter(options: options(TestFixture.selfieModel))
 
-    XCTAssertThrowsError(
+    let unsupportedROIError = #expect(throws: TasksError.self) {
       try segmenter.segment(
         image: mozart,
         imageProcessingOptions: ImageProcessingOptions(
           regionOfInterest: CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)))
-    ) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
     }
+    #expect(unsupportedROIError?.code == .invalidArgument)
 
-    XCTAssertThrowsError(
+    let outOfBoundsROIError = #expect(throws: TasksError.self) {
       try segmenter.segment(
         image: mozart,
         imageProcessingOptions: ImageProcessingOptions(
           regionOfInterest: CGRect(x: -0.1, y: 0.0, width: 0.5, height: 0.5)))
-    ) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
     }
+    #expect(outOfBoundsROIError?.code == .invalidArgument)
   }
 
-  func testSegmentRejectsMismatchedRunningModes() throws {
+  @Test func `segment rejects mismatched running modes`() throws {
     let mozart = try image("mozart_square")
 
     let imageSegmenter = try ImageSegmenter(options: options(TestFixture.selfieModel, mode: .image))
-    XCTAssertThrowsError(
+    let imageVideoError = #expect(throws: TasksError.self) {
       try imageSegmenter.segment(videoFrame: mozart, timestampInMilliseconds: 0)
-    ) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
     }
-    XCTAssertThrowsError(
+    #expect(imageVideoError?.code == .invalidArgument)
+    let imageAsyncError = #expect(throws: TasksError.self) {
       try imageSegmenter.segmentAsync(image: mozart, timestampInMilliseconds: 0)
-    ) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
     }
+    #expect(imageAsyncError?.code == .invalidArgument)
 
     let videoSegmenter = try ImageSegmenter(options: options(TestFixture.selfieModel, mode: .video))
-    XCTAssertThrowsError(try videoSegmenter.segment(image: mozart)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    let videoImageError = #expect(throws: TasksError.self) {
+      try videoSegmenter.segment(image: mozart)
     }
-    XCTAssertThrowsError(
+    #expect(videoImageError?.code == .invalidArgument)
+    let videoAsyncError = #expect(throws: TasksError.self) {
       try videoSegmenter.segmentAsync(image: mozart, timestampInMilliseconds: 0)
-    ) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
     }
+    #expect(videoAsyncError?.code == .invalidArgument)
 
     var liveOptions = try options(TestFixture.selfieModel, mode: .liveStream)
     liveOptions.liveStreamResultHandler = { _, _ in }
     let liveSegmenter = try ImageSegmenter(options: liveOptions)
-    XCTAssertThrowsError(try liveSegmenter.segment(image: mozart)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    let liveImageError = #expect(throws: TasksError.self) {
+      try liveSegmenter.segment(image: mozart)
     }
-    XCTAssertThrowsError(
+    #expect(liveImageError?.code == .invalidArgument)
+    let liveVideoError = #expect(throws: TasksError.self) {
       try liveSegmenter.segment(videoFrame: mozart, timestampInMilliseconds: 0)
-    ) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
     }
+    #expect(liveVideoError?.code == .invalidArgument)
   }
 
-  func testSegmentVideoFramesAtMonotonicTimestamps() throws {
+  @Test func `segment video frames at monotonic timestamps`() throws {
     let mozart = try image("mozart_square")
     let segmenter = try ImageSegmenter(options: options(TestFixture.selfieModel, mode: .video))
 
     let first = try segmenter.segment(videoFrame: mozart, timestampInMilliseconds: 0)
-    XCTAssertEqual(first.timestampInMilliseconds, 0)
-    XCTAssertEqual(first.confidenceMasks?.count, 2)
+    #expect(first.timestampInMilliseconds == 0)
+    #expect(first.confidenceMasks?.count == 2)
 
     let second = try segmenter.segment(videoFrame: mozart, timestampInMilliseconds: 33)
-    XCTAssertEqual(second.timestampInMilliseconds, 33)
-    XCTAssertEqual(second.confidenceMasks?.count, 2)
+    #expect(second.timestampInMilliseconds == 33)
+    #expect(second.confidenceMasks?.count == 2)
   }
 
-  func testSegmentVideoRejectsNonMonotonicAndOutOfRangeTimestamps() throws {
+  @Test func `segment video rejects non monotonic and out of range timestamps`() throws {
     let mozart = try image("mozart_square")
     let segmenter = try ImageSegmenter(options: options(TestFixture.selfieModel, mode: .video))
 
     _ = try segmenter.segment(videoFrame: mozart, timestampInMilliseconds: 33)
-    XCTAssertThrowsError(try segmenter.segment(videoFrame: mozart, timestampInMilliseconds: 10))
-    XCTAssertThrowsError(try segmenter.segment(videoFrame: mozart, timestampInMilliseconds: -1)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    #expect(throws: TasksError.self) {
+      try segmenter.segment(videoFrame: mozart, timestampInMilliseconds: 10)
     }
-    XCTAssertThrowsError(try segmenter.segment(videoFrame: mozart, timestampInMilliseconds: .max)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    let negativeError = #expect(throws: TasksError.self) {
+      try segmenter.segment(videoFrame: mozart, timestampInMilliseconds: -1)
     }
+    #expect(negativeError?.code == .invalidArgument)
+    let maxError = #expect(throws: TasksError.self) {
+      try segmenter.segment(videoFrame: mozart, timestampInMilliseconds: .max)
+    }
+    #expect(maxError?.code == .invalidArgument)
   }
 
-  func testLiveStreamDeliversResultsToHandler() throws {
-    final class CallbackBox: @unchecked Sendable {
-      let lock = NSLock()
-      var captured: (Result<ImageSegmenterResult, any Error>, Int)?
-    }
-    let box = CallbackBox()
+  @Test func `live stream delivers results to handler`() async throws {
+    let collector = LiveStreamCollector<LiveStreamEvent<ImageSegmenterResult>>()
     let mozart = try image("mozart_square")
-    let delivered = expectation(description: "live stream result")
     var liveOptions = try options(TestFixture.selfieModel, mode: .liveStream)
-    liveOptions.liveStreamResultHandler = { result, timestamp in
-      box.lock.withLock {
-        if box.captured == nil {
-          box.captured = (result, timestamp)
-          delivered.fulfill()
-        }
-      }
+    liveOptions.liveStreamResultHandler = { outcome, timestamp in
+      collector.record(outcome, timestampInMilliseconds: timestamp)
     }
     var segmenter: ImageSegmenter? = try ImageSegmenter(options: liveOptions)
     try segmenter?.segmentAsync(image: mozart, timestampInMilliseconds: 42)
-    wait(for: [delivered], timeout: 10)
-    let captured = try XCTUnwrap(box.lock.withLock { box.captured })
-    XCTAssertEqual(captured.1, 42)
-    XCTAssertEqual(try captured.0.get().confidenceMasks?.count, 2)
+    let event = try await collector.next(timeout: .seconds(10))
+    #expect(event.timestampInMilliseconds == 42)
+    #expect(try event.outcome.get().confidenceMasks?.count == 2)
     segmenter = nil
   }
 }

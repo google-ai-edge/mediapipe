@@ -17,11 +17,15 @@ import Foundation
 import MediaPipeTasksComponents
 import MediaPipeTasksCore
 import MediaPipeTasksObjectDetector
+import MediaPipeTasksTestCommon
 import MediaPipeTasksVisionCore
+import RealModule
+import Testing
 import UIKit
-import XCTest
 
-final class ObjectDetectorSwiftTests: XCTestCase {
+struct ObjectDetectorSwiftTests {
+  private final class BundleToken {}
+
   private enum TestFixture {
     static let modelName = "coco_ssd_mobilenet_v1_1.0_quant_2018_06_29"
     static let modelExtension = "tflite"
@@ -33,173 +37,187 @@ final class ObjectDetectorSwiftTests: XCTestCase {
   }
 
   private func resourcePath(
-    name: String, ext: String, file: StaticString = #filePath, line: UInt = #line
+    name: String, ext: String, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> String {
-    try XCTUnwrap(
-      Bundle(for: Self.self).path(forResource: name, ofType: ext), file: file, line: line)
+    try #require(
+      Bundle(for: BundleToken.self).path(forResource: name, ofType: ext),
+      sourceLocation: sourceLocation)
   }
 
   private func loadImage(
     name: String = TestFixture.imageName,
     orientation: UIImage.Orientation? = nil,
-    file: StaticString = #filePath,
-    line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
-    let path = try resourcePath(name: name, ext: TestFixture.imageExtension, file: file, line: line)
-    let uiImage = try XCTUnwrap(UIImage(contentsOfFile: path), file: file, line: line)
+    let path = try resourcePath(
+      name: name, ext: TestFixture.imageExtension, sourceLocation: sourceLocation)
+    let uiImage = try #require(UIImage(contentsOfFile: path), sourceLocation: sourceLocation)
     return try MPImage(uiImage: uiImage, orientation: orientation)
   }
 
   private func assertBox(
-    _ actual: CGRect, near expected: CGRect, file: StaticString = #filePath, line: UInt = #line
+    _ actual: CGRect, near expected: CGRect, sourceLocation: SourceLocation = #_sourceLocation
   ) {
-    XCTAssertEqual(
-      actual.origin.x, expected.origin.x, accuracy: TestFixture.boxTolerance, file: file, line: line)
-    XCTAssertEqual(
-      actual.origin.y, expected.origin.y, accuracy: TestFixture.boxTolerance, file: file, line: line)
-    XCTAssertEqual(
-      actual.width, expected.width, accuracy: TestFixture.boxTolerance, file: file, line: line)
-    XCTAssertEqual(
-      actual.height, expected.height, accuracy: TestFixture.boxTolerance, file: file, line: line)
+    #expect(
+      actual.origin.x.isApproximatelyEqual(
+        to: expected.origin.x, absoluteTolerance: TestFixture.boxTolerance),
+      sourceLocation: sourceLocation)
+    #expect(
+      actual.origin.y.isApproximatelyEqual(
+        to: expected.origin.y, absoluteTolerance: TestFixture.boxTolerance),
+      sourceLocation: sourceLocation)
+    #expect(
+      actual.width.isApproximatelyEqual(
+        to: expected.width, absoluteTolerance: TestFixture.boxTolerance),
+      sourceLocation: sourceLocation)
+    #expect(
+      actual.height.isApproximatelyEqual(
+        to: expected.height, absoluteTolerance: TestFixture.boxTolerance),
+      sourceLocation: sourceLocation)
   }
 
-  func testDefaultOptionsValues() {
+  @Test func `default options values`() {
     let defaults = ObjectDetectorOptions()
-    XCTAssertEqual(defaults.runningMode, .image)
-    XCTAssertEqual(defaults.displayNamesLocale, "en")
-    XCTAssertEqual(defaults.maxResults, -1)
-    XCTAssertEqual(defaults.scoreThreshold, 0.0)
+    #expect(defaults.runningMode == .image)
+    #expect(defaults.displayNamesLocale == "en")
+    #expect(defaults.maxResults == -1)
+    #expect(defaults.scoreThreshold == 0.0)
   }
 
-  func testInitFailsWithEmptyModelPath() {
-    XCTAssertThrowsError(try ObjectDetector(modelPath: "")) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
+  @Test func `init fails with empty model path`() {
+    let error = #expect(throws: TasksError.self) {
+      try ObjectDetector(modelPath: "")
     }
+    #expect(error?.code == .invalidArgument)
   }
 
-  func testInitFailsWithConflictingCategoryAllowlistAndDenylist() throws {
+  @Test func `init fails with conflicting category allowlist and denylist`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let conflictingLists = ObjectDetectorOptions(
       baseOptions: BaseOptions(modelAssetPath: modelPath),
       categoryAllowlist: ["cat"],
       categoryDenylist: ["dog"]
     )
-    XCTAssertThrowsError(try ObjectDetector(options: conflictingLists)) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
+    let error = #expect(throws: TasksError.self) {
+      try ObjectDetector(options: conflictingLists)
     }
+    #expect(error?.code == .invalidArgument)
   }
 
-  func testInitFailsInLiveStreamModeWithoutResultHandler() throws {
+  @Test func `init fails in live stream mode without result handler`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let missingHandler = ObjectDetectorOptions(
       baseOptions: BaseOptions(modelAssetPath: modelPath), runningMode: .liveStream)
-    XCTAssertThrowsError(try ObjectDetector(options: missingHandler)) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
+    let error = #expect(throws: TasksError.self) {
+      try ObjectDetector(options: missingHandler)
     }
+    #expect(error?.code == .invalidArgument)
   }
 
-  func testInitFailsInImageModeWithResultHandler() throws {
+  @Test func `init fails in image mode with result handler`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let unexpectedHandler = ObjectDetectorOptions(
       baseOptions: BaseOptions(modelAssetPath: modelPath),
       runningMode: .image,
       liveStreamResultHandler: { _, _ in }
     )
-    XCTAssertThrowsError(try ObjectDetector(options: unexpectedHandler)) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
+    let error = #expect(throws: TasksError.self) {
+      try ObjectDetector(options: unexpectedHandler)
     }
+    #expect(error?.code == .invalidArgument)
   }
 
-  func testDetectImageReturnsExpectedDetections() throws {
+  @Test func `detect image returns expected detections`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let image = try loadImage()
 
     let defaultDetector = try ObjectDetector(modelPath: modelPath)
     let fullResult = try defaultDetector.detect(image: image)
-    XCTAssertEqual(fullResult.timestampInMilliseconds, 0)
-    XCTAssertEqual(fullResult.detections.count, 10)
-    XCTAssertEqual(fullResult.detections[0].categories.first?.categoryName, "cat")
-    XCTAssertEqual(
-      try XCTUnwrap(fullResult.detections[0].categories.first?.score), 0.6992,
-      accuracy: TestFixture.scoreTolerance)
+    #expect(fullResult.timestampInMilliseconds == 0)
+    #expect(fullResult.detections.count == 10)
+    #expect(fullResult.detections[0].categories.first?.categoryName == "cat")
+    let score = try #require(fullResult.detections[0].categories.first?.score)
+    #expect(score.isApproximatelyEqual(to: 0.6992, absoluteTolerance: TestFixture.scoreTolerance))
     assertBox(
       fullResult.detections[0].boundingBox, near: CGRect(x: 608, y: 161, width: 381, height: 439))
-    XCTAssertEqual(fullResult, Set([fullResult]).first)
+    #expect(fullResult == Set([fullResult]).first)
   }
 
-  func testDetectImageAppliesScoreThresholdAndDenylist() throws {
+  @Test func `detect image applies score threshold and denylist`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let image = try loadImage()
 
     let thresholdDetector = try ObjectDetector(
       options: ObjectDetectorOptions(
         baseOptions: BaseOptions(modelAssetPath: modelPath), scoreThreshold: 0.68))
-    XCTAssertEqual(try thresholdDetector.detect(image: image).detections.count, 1)
+    #expect(try thresholdDetector.detect(image: image).detections.count == 1)
 
     let denylistDetector = try ObjectDetector(
       options: ObjectDetectorOptions(
         baseOptions: BaseOptions(modelAssetPath: modelPath), categoryDenylist: ["cat"]))
     let deniedResult = try denylistDetector.detect(image: image)
-    XCTAssertEqual(deniedResult.detections.first?.categories.first?.categoryName, "teddy bear")
+    #expect(deniedResult.detections.first?.categories.first?.categoryName == "teddy bear")
   }
 
-  func testDetectImageAppliesRotatedOrientation() throws {
+  @Test func `detect image applies rotated orientation`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let rotatedDetector = try ObjectDetector(
       options: ObjectDetectorOptions(
         baseOptions: BaseOptions(modelAssetPath: modelPath), maxResults: 1))
     let rotatedImage = try loadImage(name: TestFixture.rotatedImageName, orientation: .left)
     let rotatedResult = try rotatedDetector.detect(image: rotatedImage)
-    XCTAssertEqual(rotatedResult.detections.count, 1)
+    #expect(rotatedResult.detections.count == 1)
     assertBox(
       rotatedResult.detections[0].boundingBox, near: CGRect(x: 0, y: 608, width: 439, height: 387))
   }
 
-  func testDetectRejectsUnsupportedAndOutOfBoundsRegionOfInterest() throws {
+  @Test func `detect rejects unsupported and out of bounds region of interest`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let detector = try ObjectDetector(modelPath: modelPath)
     let image = try loadImage()
 
-    XCTAssertThrowsError(
+    let unsupportedROIError = #expect(throws: TasksError.self) {
       try detector.detect(
         image: image,
         imageProcessingOptions: ImageProcessingOptions(
           regionOfInterest: CGRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)))
-    ) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
     }
+    #expect(unsupportedROIError?.code == .invalidArgument)
 
-    XCTAssertThrowsError(
+    let outOfBoundsROIError = #expect(throws: TasksError.self) {
       try detector.detect(
         image: image,
         imageProcessingOptions: ImageProcessingOptions(
           regionOfInterest: CGRect(x: -0.1, y: 0.0, width: 0.5, height: 0.5)))
-    ) { error in
-      XCTAssertEqual((error as? TasksError)?.code, .invalidArgument)
     }
+    #expect(outOfBoundsROIError?.code == .invalidArgument)
   }
 
-  func testDetectRejectsMismatchedRunningModes() throws {
+  @Test func `detect rejects mismatched running modes`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let image = try loadImage()
 
     let imageDetector = try ObjectDetector(modelPath: modelPath)
-    XCTAssertThrowsError(try imageDetector.detect(videoFrame: image, timestampInMilliseconds: 0)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    let imageVideoError = #expect(throws: TasksError.self) {
+      try imageDetector.detect(videoFrame: image, timestampInMilliseconds: 0)
     }
-    XCTAssertThrowsError(try imageDetector.detectAsync(image: image, timestampInMilliseconds: 0)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    #expect(imageVideoError?.code == .invalidArgument)
+    let imageAsyncError = #expect(throws: TasksError.self) {
+      try imageDetector.detectAsync(image: image, timestampInMilliseconds: 0)
     }
+    #expect(imageAsyncError?.code == .invalidArgument)
 
     let videoDetector = try ObjectDetector(
       options: ObjectDetectorOptions(
         baseOptions: BaseOptions(modelAssetPath: modelPath), runningMode: .video))
-    XCTAssertThrowsError(try videoDetector.detect(image: image)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    let videoImageError = #expect(throws: TasksError.self) {
+      try videoDetector.detect(image: image)
     }
-    XCTAssertThrowsError(try videoDetector.detectAsync(image: image, timestampInMilliseconds: 0)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    #expect(videoImageError?.code == .invalidArgument)
+    let videoAsyncError = #expect(throws: TasksError.self) {
+      try videoDetector.detectAsync(image: image, timestampInMilliseconds: 0)
     }
+    #expect(videoAsyncError?.code == .invalidArgument)
 
     let liveDetector = try ObjectDetector(
       options: ObjectDetectorOptions(
@@ -207,15 +225,17 @@ final class ObjectDetectorSwiftTests: XCTestCase {
         runningMode: .liveStream,
         liveStreamResultHandler: { _, _ in }
       ))
-    XCTAssertThrowsError(try liveDetector.detect(image: image)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    let liveImageError = #expect(throws: TasksError.self) {
+      try liveDetector.detect(image: image)
     }
-    XCTAssertThrowsError(try liveDetector.detect(videoFrame: image, timestampInMilliseconds: 0)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
+    #expect(liveImageError?.code == .invalidArgument)
+    let liveVideoError = #expect(throws: TasksError.self) {
+      try liveDetector.detect(videoFrame: image, timestampInMilliseconds: 0)
     }
+    #expect(liveVideoError?.code == .invalidArgument)
   }
 
-  func testDetectVideoFramesAtMonotonicTimestamps() throws {
+  @Test func `detect video frames at monotonic timestamps`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let image = try loadImage()
     let videoDetector = try ObjectDetector(
@@ -223,17 +243,17 @@ final class ObjectDetectorSwiftTests: XCTestCase {
         baseOptions: BaseOptions(modelAssetPath: modelPath), runningMode: .video, maxResults: 3))
 
     let first = try videoDetector.detect(videoFrame: image, timestampInMilliseconds: 0)
-    XCTAssertEqual(first.timestampInMilliseconds, 0)
-    XCTAssertEqual(first.detections.count, 3)
-    XCTAssertEqual(first.detections.first?.categories.first?.categoryName, "cat")
+    #expect(first.timestampInMilliseconds == 0)
+    #expect(first.detections.count == 3)
+    #expect(first.detections.first?.categories.first?.categoryName == "cat")
 
     let second = try videoDetector.detect(videoFrame: image, timestampInMilliseconds: 300)
-    XCTAssertEqual(second.timestampInMilliseconds, 300)
-    XCTAssertEqual(second.detections.count, 3)
-    XCTAssertEqual(second.detections.first?.categories.first?.categoryName, "cat")
+    #expect(second.timestampInMilliseconds == 300)
+    #expect(second.detections.count == 3)
+    #expect(second.detections.first?.categories.first?.categoryName == "cat")
   }
 
-  func testDetectVideoRejectsNonMonotonicAndOutOfRangeTimestamps() throws {
+  @Test func `detect video rejects non monotonic and out of range timestamps`() throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let image = try loadImage()
     let videoDetector = try ObjectDetector(
@@ -241,49 +261,38 @@ final class ObjectDetectorSwiftTests: XCTestCase {
         baseOptions: BaseOptions(modelAssetPath: modelPath), runningMode: .video))
 
     _ = try videoDetector.detect(videoFrame: image, timestampInMilliseconds: 300)
-    XCTAssertThrowsError(
+    #expect(throws: TasksError.self) {
       try videoDetector.detect(videoFrame: image, timestampInMilliseconds: 100)
-    )
-    XCTAssertThrowsError(try videoDetector.detect(videoFrame: image, timestampInMilliseconds: -1)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
     }
-    XCTAssertThrowsError(
+    let negativeError = #expect(throws: TasksError.self) {
+      try videoDetector.detect(videoFrame: image, timestampInMilliseconds: -1)
+    }
+    #expect(negativeError?.code == .invalidArgument)
+    let maxError = #expect(throws: TasksError.self) {
       try videoDetector.detect(videoFrame: image, timestampInMilliseconds: .max)
-    ) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
     }
+    #expect(maxError?.code == .invalidArgument)
   }
 
-  func testDetectAsyncInLiveStreamModeDeliversResult() throws {
+  @Test func `detect async in live stream mode delivers result`() async throws {
     let modelPath = try resourcePath(name: TestFixture.modelName, ext: TestFixture.modelExtension)
     let image = try loadImage()
-    let expectation = expectation(description: "liveStream callback")
-    final class CallbackState: @unchecked Sendable {
-      let lock = NSLock()
-      var received: (Result<ObjectDetectorResult, any Error>, Int)?
-    }
-    let state = CallbackState()
+    let collector = LiveStreamCollector<LiveStreamEvent<ObjectDetectorResult>>()
     let liveDetector = try ObjectDetector(
       options: ObjectDetectorOptions(
         baseOptions: BaseOptions(modelAssetPath: modelPath),
         runningMode: .liveStream,
         maxResults: 3,
         liveStreamResultHandler: { outcome, timestamp in
-          state.lock.withLock {
-            if state.received == nil {
-              state.received = (outcome, timestamp)
-              expectation.fulfill()
-            }
-          }
+          collector.record(outcome, timestampInMilliseconds: timestamp)
         }
       ))
     try liveDetector.detectAsync(image: image, timestampInMilliseconds: 42)
-    wait(for: [expectation], timeout: 10.0)
-    let pair = try XCTUnwrap(state.lock.withLock { state.received })
-    let liveResult = try pair.0.get()
-    XCTAssertEqual(pair.1, 42)
-    XCTAssertEqual(liveResult.timestampInMilliseconds, 42)
-    XCTAssertEqual(liveResult.detections.count, 3)
-    XCTAssertEqual(liveResult.detections[0].categories.first?.categoryName, "cat")
+    let event = try await collector.next(timeout: .seconds(10))
+    let liveResult = try event.outcome.get()
+    #expect(event.timestampInMilliseconds == 42)
+    #expect(liveResult.timestampInMilliseconds == 42)
+    #expect(liveResult.detections.count == 3)
+    #expect(liveResult.detections[0].categories.first?.categoryName == "cat")
   }
 }

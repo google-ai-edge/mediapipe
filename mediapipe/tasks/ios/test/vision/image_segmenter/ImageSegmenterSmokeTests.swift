@@ -14,14 +14,15 @@
 
 import Foundation
 import MediaPipeTasksImageSegmenter
-import XCTest
+import RealModule
+import Testing
 
-final class ImageSegmenterSmokeTests: XCTestCase {
+struct ImageSegmenterSmokeTests {
 
-  func testOptionsAndDelegateCoverage() {
+  @Test func `options and delegate coverage`() {
     var options = ImageSegmenterOptions()
-    XCTAssertTrue(options.outputConfidenceMasks)
-    XCTAssertFalse(options.outputCategoryMask)
+    #expect(options.outputConfidenceMasks == true)
+    #expect(options.outputCategoryMask == false)
 
     options.runningMode = .liveStream
     options.displayNamesLocale = "en"
@@ -29,48 +30,48 @@ final class ImageSegmenterSmokeTests: XCTestCase {
     options.outputCategoryMask = true
     options.liveStreamResultHandler = { _, _ in }
 
-    XCTAssertNotNil(options.liveStreamResultHandler)
-    XCTAssertEqual(options.runningMode, .liveStream)
-    XCTAssertEqual(options.displayNamesLocale, "en")
-    XCTAssertFalse(options.outputConfidenceMasks)
-    XCTAssertTrue(options.outputCategoryMask)
+    #expect(options.liveStreamResultHandler != nil)
+    #expect(options.runningMode == .liveStream)
+    #expect(options.displayNamesLocale == "en")
+    #expect(options.outputConfidenceMasks == false)
+    #expect(options.outputCategoryMask == true)
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = ImageSegmenterOptions()
     options.baseOptions.modelAssetPath =
       "/nonexistent/image_segmenter.task"
 
-    XCTAssertThrowsError(try ImageSegmenter(options: options)) { error in
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
-      XCTAssertTrue(
-        nsError.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(nsError.localizedDescription)"
-      )
+    let optionsError = try #require(throws: (any Error).self) {
+      try ImageSegmenter(options: options)
     }
+    let optionsNSError = optionsError as NSError
+    #expect(optionsNSError.domain == TasksError.errorDomain)
+    #expect(
+      optionsNSError.code == TasksErrorCode.invalidArgument.rawValue
+        || optionsNSError.code == TasksErrorCode.notFound.rawValue
+    )
+    #expect(
+      optionsNSError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsNSError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
+    let modelPathError = try #require(throws: (any Error).self) {
       try ImageSegmenter(modelPath: "/nonexistent/image_segmenter.task")
-    ) { error in
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
-      XCTAssertTrue(
-        nsError.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(nsError.localizedDescription)"
-      )
     }
+    let modelPathNSError = modelPathError as NSError
+    #expect(modelPathNSError.domain == TasksError.errorDomain)
+    #expect(
+      modelPathNSError.code == TasksErrorCode.invalidArgument.rawValue
+        || modelPathNSError.code == TasksErrorCode.notFound.rawValue
+    )
+    #expect(
+      modelPathNSError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(modelPathNSError.localizedDescription)"
+    )
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _:
       (ImageSegmenter) -> (MPImage, ImageProcessingOptions?) throws ->
         ImageSegmenterResult =
@@ -84,16 +85,16 @@ final class ImageSegmenterSmokeTests: XCTestCase {
     let _: KeyPath<ImageSegmenter, [String]> = \ImageSegmenter.labels
   }
 
-  func testResultContainerTypes() throws {
+  @Test func `result container types`() throws {
     var uint8Pixel: UInt8 = 128
     let mask = Mask(
       uint8Data: &uint8Pixel,
       width: 1,
       height: 1
     )
-    XCTAssertEqual(mask.width, 1)
-    XCTAssertEqual(mask.height, 1)
-    XCTAssertEqual(mask.dataType, .uInt8)
+    #expect(mask.width == 1)
+    #expect(mask.height == 1)
+    #expect(mask.dataType == .uInt8)
 
     var float32Pixel: Float = 0.5
     let floatMask = Mask(
@@ -101,9 +102,9 @@ final class ImageSegmenterSmokeTests: XCTestCase {
       width: 1,
       height: 1
     )
-    XCTAssertEqual(floatMask.width, 1)
-    XCTAssertEqual(floatMask.height, 1)
-    XCTAssertEqual(floatMask.dataType, .float32)
+    #expect(floatMask.width == 1)
+    #expect(floatMask.height == 1)
+    #expect(floatMask.dataType == .float32)
 
     let result = ImageSegmenterResult(
       confidenceMasks: [floatMask],
@@ -111,12 +112,12 @@ final class ImageSegmenterSmokeTests: XCTestCase {
       qualityScores: [0.95],
       timestampInMilliseconds: 1000
     )
-    let unwrappedConfidenceMasks = try XCTUnwrap(result.confidenceMasks)
-    XCTAssertEqual(unwrappedConfidenceMasks.count, 1)
-    XCTAssertNotNil(result.categoryMask)
-    XCTAssertEqual(result.qualityScores.count, 1)
-    let firstScore = try XCTUnwrap(result.qualityScores.first)
-    XCTAssertEqual(firstScore, 0.95, accuracy: 1e-3)
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    let unwrappedConfidenceMasks = try #require(result.confidenceMasks)
+    #expect(unwrappedConfidenceMasks.count == 1)
+    #expect(result.categoryMask != nil)
+    #expect(result.qualityScores.count == 1)
+    let firstScore = try #require(result.qualityScores.first)
+    #expect(firstScore.isApproximatelyEqual(to: 0.95, absoluteTolerance: 1e-3))
+    #expect(result.timestampInMilliseconds == 1000)
   }
 }

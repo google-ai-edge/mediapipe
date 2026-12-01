@@ -15,53 +15,54 @@
 import CoreGraphics
 import Foundation
 import MediaPipeTasksFaceDetector
-import XCTest
+import RealModule
+import Testing
 
-final class FaceDetectorSmokeTests: XCTestCase {
+struct FaceDetectorSmokeTests {
 
-  func testOptionsAndDelegateCoverage() {
+  @Test func `options and delegate coverage`() {
     var options = FaceDetectorOptions()
     options.runningMode = .liveStream
     options.minDetectionConfidence = 0.7
     options.minSuppressionThreshold = 0.4
     options.liveStreamResultHandler = { _, _ in }
 
-    XCTAssertNotNil(options.liveStreamResultHandler)
-    XCTAssertEqual(options.runningMode, .liveStream)
-    XCTAssertEqual(options.minDetectionConfidence, 0.7, accuracy: 1e-3)
-    XCTAssertEqual(options.minSuppressionThreshold, 0.4, accuracy: 1e-3)
+    #expect(options.liveStreamResultHandler != nil)
+    #expect(options.runningMode == .liveStream)
+    #expect(options.minDetectionConfidence.isApproximatelyEqual(to: 0.7, absoluteTolerance: 1e-3))
+    #expect(options.minSuppressionThreshold.isApproximatelyEqual(to: 0.4, absoluteTolerance: 1e-3))
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = FaceDetectorOptions()
     options.baseOptions.modelAssetPath = "/nonexistent/face_detector.task"
 
-    XCTAssertThrowsError(try FaceDetector(options: options)) { error in
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
-      XCTAssertTrue(
-        nsError.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(nsError.localizedDescription)"
-      )
+    let optionsError = try #require(throws: (any Error).self) {
+      try FaceDetector(options: options)
     }
+    let optionsNSError = optionsError as NSError
+    #expect(optionsNSError.domain == TasksError.errorDomain)
+    #expect(
+      optionsNSError.code == TasksErrorCode.invalidArgument.rawValue
+        || optionsNSError.code == TasksErrorCode.notFound.rawValue
+    )
+    #expect(
+      optionsNSError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsNSError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
+    let modelPathError = try #require(throws: (any Error).self) {
       try FaceDetector(modelPath: "/nonexistent/face_detector.task")
-    ) { error in
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
     }
+    let modelPathNSError = modelPathError as NSError
+    #expect(modelPathNSError.domain == TasksError.errorDomain)
+    #expect(
+      modelPathNSError.code == TasksErrorCode.invalidArgument.rawValue
+        || modelPathNSError.code == TasksErrorCode.notFound.rawValue
+    )
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _:
       (FaceDetector) -> (MPImage, ImageProcessingOptions?) throws ->
         FaceDetectorResult =
@@ -74,17 +75,17 @@ final class FaceDetectorSmokeTests: XCTestCase {
       FaceDetector.detectAsync(image:timestampInMilliseconds:imageProcessingOptions:)
   }
 
-  func testResultContainerTypes() throws {
+  @Test func `result container types`() throws {
     let keypoint = NormalizedKeypoint(
       location: CGPoint(x: 0.5, y: 0.5),
       label: "nose_tip",
       score: 0.9
     )
-    XCTAssertEqual(keypoint.location.x, 0.5, accuracy: 1e-3)
-    XCTAssertEqual(keypoint.location.y, 0.5, accuracy: 1e-3)
-    XCTAssertEqual(keypoint.label, "nose_tip")
-    let score = try XCTUnwrap(keypoint.score)
-    XCTAssertEqual(score, 0.9, accuracy: 1e-3)
+    #expect(keypoint.location.x.isApproximatelyEqual(to: 0.5, absoluteTolerance: 1e-3))
+    #expect(keypoint.location.y.isApproximatelyEqual(to: 0.5, absoluteTolerance: 1e-3))
+    #expect(keypoint.label == "nose_tip")
+    let score = try #require(keypoint.score)
+    #expect(score.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
 
     let category = ResultCategory(
       index: 0,
@@ -92,29 +93,29 @@ final class FaceDetectorSmokeTests: XCTestCase {
       categoryName: "face",
       displayName: "Face"
     )
-    XCTAssertEqual(category.index, 0)
-    XCTAssertEqual(category.score, 0.9, accuracy: 1e-3)
-    XCTAssertEqual(category.categoryName, "face")
-    XCTAssertEqual(category.displayName, "Face")
+    #expect(category.index == 0)
+    #expect(category.score.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
+    #expect(category.categoryName == "face")
+    #expect(category.displayName == "Face")
 
     let detection = Detection(
       categories: [category],
       boundingBox: CGRect(x: 0, y: 0, width: 100, height: 100),
       keypoints: [keypoint]
     )
-    XCTAssertEqual(detection.categories.count, 1)
-    XCTAssertEqual(detection.boundingBox.origin.x, 0)
-    XCTAssertEqual(detection.boundingBox.origin.y, 0)
-    XCTAssertEqual(detection.boundingBox.size.width, 100)
-    XCTAssertEqual(detection.boundingBox.size.height, 100)
-    let unwrappedKeypoints = try XCTUnwrap(detection.keypoints)
-    XCTAssertEqual(unwrappedKeypoints.count, 1)
+    #expect(detection.categories.count == 1)
+    #expect(detection.boundingBox.origin.x == 0)
+    #expect(detection.boundingBox.origin.y == 0)
+    #expect(detection.boundingBox.size.width == 100)
+    #expect(detection.boundingBox.size.height == 100)
+    let unwrappedKeypoints = try #require(detection.keypoints)
+    #expect(unwrappedKeypoints.count == 1)
 
     let result = FaceDetectorResult(
       detections: [detection],
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(result.detections.count, 1)
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    #expect(result.detections.count == 1)
+    #expect(result.timestampInMilliseconds == 1000)
   }
 }

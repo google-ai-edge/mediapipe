@@ -14,11 +14,12 @@
 
 import Foundation
 import MediaPipeTasksAudioClassifier
-import XCTest
+import RealModule
+import Testing
 
-final class AudioClassifierSmokeTests: XCTestCase {
+struct AudioClassifierSmokeTests {
 
-  func testOptionsAndCallbackCoverage() {
+  @Test func `options and callback coverage`() {
     var options = AudioClassifierOptions()
     options.runningMode = .audioStream
     options.scoreThreshold = 0.5
@@ -28,53 +29,45 @@ final class AudioClassifierSmokeTests: XCTestCase {
     options.categoryDenylist = ["noise"]
     options.audioStreamResultHandler = { _ in }
 
-    XCTAssertNotNil(options.audioStreamResultHandler)
-    XCTAssertEqual(options.runningMode, .audioStream)
-    XCTAssertEqual(options.scoreThreshold, 0.5, accuracy: 1e-3)
-    XCTAssertEqual(options.maxResults, 3)
-    XCTAssertEqual(options.displayNamesLocale, "fr")
-    XCTAssertEqual(options.categoryAllowlist, ["speech", "music"])
-    XCTAssertEqual(options.categoryDenylist, ["noise"])
+    #expect(options.audioStreamResultHandler != nil)
+    #expect(options.runningMode == .audioStream)
+    #expect(options.scoreThreshold.isApproximatelyEqual(to: 0.5, absoluteTolerance: 1e-3))
+    #expect(options.maxResults == 3)
+    #expect(options.displayNamesLocale == "fr")
+    #expect(options.categoryAllowlist == ["speech", "music"])
+    #expect(options.categoryDenylist == ["noise"])
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = AudioClassifierOptions()
     options.baseOptions.modelAssetPath = "/nonexistent/audio_classifier.task"
 
-    XCTAssertThrowsError(try AudioClassifier(options: options)) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertTrue(tasksError.code == .invalidArgument || tasksError.code == .notFound)
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
-      XCTAssertTrue(
-        error.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(error.localizedDescription)"
-      )
+    let optionsError = try #require(throws: TasksError.self) {
+      _ = try AudioClassifier(options: options)
     }
+    #expect(optionsError.code == .invalidArgument || optionsError.code == .notFound)
+    let nsError = optionsError as NSError
+    #expect(nsError.domain == TasksError.errorDomain)
+    #expect(
+      nsError.code == TasksErrorCode.invalidArgument.rawValue
+        || nsError.code == TasksErrorCode.notFound.rawValue
+    )
+    #expect(
+      optionsError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
-      try AudioClassifier(modelPath: "/nonexistent/audio_classifier.task")
-    ) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertTrue(tasksError.code == .invalidArgument || tasksError.code == .notFound)
-      XCTAssertTrue(
-        error.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(error.localizedDescription)"
-      )
+    let pathError = try #require(throws: TasksError.self) {
+      _ = try AudioClassifier(modelPath: "/nonexistent/audio_classifier.task")
     }
+    #expect(pathError.code == .invalidArgument || pathError.code == .notFound)
+    #expect(
+      pathError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(pathError.localizedDescription)"
+    )
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _: (AudioClassifier) -> (AudioData) throws -> AudioClassifierResult =
       AudioClassifier.classify(audioClip:)
     let _: (AudioClassifier) -> (AudioData, Int) throws -> Void =
@@ -88,59 +81,61 @@ final class AudioClassifierSmokeTests: XCTestCase {
       AudioRecord.read(offset:length:)
   }
 
-  func testResultContainerTypes() throws {
+  @Test func `result container types`() throws {
     let category = ResultCategory(
       index: 0,
       score: 0.8,
       categoryName: "speech",
       displayName: "Speech"
     )
-    XCTAssertEqual(category.index, 0)
-    XCTAssertEqual(category.score, 0.8, accuracy: 1e-3)
-    XCTAssertEqual(category.categoryName, "speech")
-    XCTAssertEqual(category.displayName, "Speech")
+    #expect(category.index == 0)
+    #expect(category.score.isApproximatelyEqual(to: 0.8, absoluteTolerance: 1e-3))
+    #expect(category.categoryName == "speech")
+    #expect(category.displayName == "Speech")
 
     let classifications = Classifications(
       headIndex: 0,
       headName: "head",
       categories: [category]
     )
-    XCTAssertEqual(classifications.headIndex, 0)
-    XCTAssertEqual(classifications.headName, "head")
-    XCTAssertEqual(classifications.categories.count, 1)
+    #expect(classifications.headIndex == 0)
+    #expect(classifications.headName == "head")
+    #expect(classifications.categories.count == 1)
 
     let classificationResult = ClassificationResult(
       classifications: [classifications],
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(classificationResult.classifications.count, 1)
-    XCTAssertEqual(classificationResult.timestampInMilliseconds, 1000)
+    #expect(classificationResult.classifications.count == 1)
+    #expect(classificationResult.timestampInMilliseconds == 1000)
 
     let result = AudioClassifierResult(
       classificationResults: [classificationResult],
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(result.classificationResults.count, 1)
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    #expect(result.classificationResults.count == 1)
+    #expect(result.timestampInMilliseconds == 1000)
 
     let format = AudioDataFormat(channelCount: 1, sampleRate: 16000)
-    XCTAssertEqual(format.channelCount, 1)
-    XCTAssertEqual(format.sampleRate, 16000, accuracy: 1e-3)
+    #expect(format.channelCount == 1)
+    #expect(format.sampleRate.isApproximatelyEqual(to: 16000.0, absoluteTolerance: 1e-3))
 
     let formatMono = AudioDataFormat(sampleRate: 16000)
-    XCTAssertEqual(formatMono.channelCount, 1)
-    XCTAssertEqual(formatMono.sampleRate, 16000, accuracy: 1e-3)
+    #expect(formatMono.channelCount == 1)
+    #expect(formatMono.sampleRate.isApproximatelyEqual(to: 16000.0, absoluteTolerance: 1e-3))
 
     let audioData = AudioData(format: format, sampleCount: 100)
-    XCTAssertEqual(audioData.format.channelCount, 1)
-    XCTAssertEqual(audioData.bufferLength, 100)
+    #expect(audioData.format.channelCount == 1)
+    #expect(audioData.bufferLength == 100)
 
     let buffer = FloatBuffer(length: 10)
-    XCTAssertNoThrow(try audioData.load(buffer: buffer, offset: 0, length: 10))
+    try audioData.load(buffer: buffer, offset: 0, length: 10)
 
     let audioRecord = try AudioRecord(audioDataFormat: formatMono, bufferLength: 100)
-    XCTAssertEqual(audioRecord.bufferLength, 100)
-    XCTAssertEqual(audioRecord.audioDataFormat.channelCount, 1)
-    XCTAssertThrowsError(try audioData.load(audioRecord: audioRecord))
+    #expect(audioRecord.bufferLength == 100)
+    #expect(audioRecord.audioDataFormat.channelCount == 1)
+    #expect(throws: (any Error).self) {
+      try audioData.load(audioRecord: audioRecord)
+    }
   }
 }

@@ -14,65 +14,58 @@
 
 import Foundation
 import MediaPipeTasksTextEmbedder
-import XCTest
+import RealModule
+import Testing
 
-final class TextEmbedderSmokeTests: XCTestCase {
+struct TextEmbedderSmokeTests {
 
-  func testOptionsCoverage() {
+  @Test func `options coverage`() {
     var options = TextEmbedderOptions()
     options.l2Normalize = true
     options.quantize = false
 
-    XCTAssertTrue(options.l2Normalize)
-    XCTAssertFalse(options.quantize)
+    #expect(options.l2Normalize == true)
+    #expect(options.quantize == false)
 
     var context = TextFormatContext()
     context.embeddingType = .retrievalQuery
     context.title = "Doc Title"
     context.textRole = .document
-    XCTAssertEqual(context.embeddingType, .retrievalQuery)
-    XCTAssertEqual(context.title, "Doc Title")
-    XCTAssertEqual(context.textRole, .document)
+    #expect(context.embeddingType == .retrievalQuery)
+    #expect(context.title == "Doc Title")
+    #expect(context.textRole == .document)
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = TextEmbedderOptions()
     options.baseOptions.modelAssetPath = "/nonexistent/text_embedder.task"
 
-    XCTAssertThrowsError(try TextEmbedder(options: options)) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertTrue(tasksError.code == .invalidArgument || tasksError.code == .notFound)
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
-      XCTAssertTrue(
-        error.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(error.localizedDescription)"
-      )
+    let optionsError = try #require(throws: TasksError.self) {
+      _ = try TextEmbedder(options: options)
     }
+    #expect(optionsError.code == .invalidArgument || optionsError.code == .notFound)
+    let nsError = optionsError as NSError
+    #expect(nsError.domain == TasksError.errorDomain)
+    #expect(
+      nsError.code == TasksErrorCode.invalidArgument.rawValue
+        || nsError.code == TasksErrorCode.notFound.rawValue
+    )
+    #expect(
+      optionsError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
-      try TextEmbedder(modelPath: "/nonexistent/text_embedder.task")
-    ) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertTrue(tasksError.code == .invalidArgument || tasksError.code == .notFound)
-      XCTAssertTrue(
-        error.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(error.localizedDescription)"
-      )
+    let pathError = try #require(throws: TasksError.self) {
+      _ = try TextEmbedder(modelPath: "/nonexistent/text_embedder.task")
     }
+    #expect(pathError.code == .invalidArgument || pathError.code == .notFound)
+    #expect(
+      pathError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(pathError.localizedDescription)"
+    )
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _: (TextEmbedder, String) throws -> TextEmbedderResult = { embedder, text in
       try embedder.embed(text: text)
     }
@@ -82,34 +75,34 @@ final class TextEmbedderSmokeTests: XCTestCase {
       TextEmbedder.cosineSimilarity(embedding1:embedding2:)
   }
 
-  func testResultContainerTypes() {
+  @Test func `result container types`() {
     let embedding = Embedding(
       floatEmbedding: [1.0, 0.0],
       quantizedEmbedding: nil,
       headIndex: 0,
       headName: "head"
     )
-    XCTAssertEqual(embedding.floatEmbedding, [1.0, 0.0])
-    XCTAssertNil(embedding.quantizedEmbedding)
-    XCTAssertEqual(embedding.headIndex, 0)
-    XCTAssertEqual(embedding.headName, "head")
+    #expect(embedding.floatEmbedding == [1.0, 0.0])
+    #expect(embedding.quantizedEmbedding == nil)
+    #expect(embedding.headIndex == 0)
+    #expect(embedding.headName == "head")
 
     let embeddingResult = EmbeddingResult(
       embeddings: [embedding],
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(embeddingResult.embeddings.count, 1)
-    XCTAssertEqual(embeddingResult.timestampInMilliseconds, 1000)
+    #expect(embeddingResult.embeddings.count == 1)
+    #expect(embeddingResult.timestampInMilliseconds == 1000)
 
     let result = TextEmbedderResult(
       embeddingResult: embeddingResult,
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(result.embeddingResult.embeddings.count, 1)
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    #expect(result.embeddingResult.embeddings.count == 1)
+    #expect(result.timestampInMilliseconds == 1000)
   }
 
-  func testCosineSimilarity() throws {
+  @Test func `cosine similarity`() throws {
     let embedding1 = Embedding(
       floatEmbedding: [1.0, 0.0],
       quantizedEmbedding: nil,
@@ -127,6 +120,6 @@ final class TextEmbedderSmokeTests: XCTestCase {
       embedding1: embedding1,
       embedding2: embedding2
     )
-    XCTAssertEqual(similarity, 1.0, accuracy: 1e-3)
+    #expect(similarity.isApproximatelyEqual(to: 1.0, absoluteTolerance: 1e-3))
   }
 }

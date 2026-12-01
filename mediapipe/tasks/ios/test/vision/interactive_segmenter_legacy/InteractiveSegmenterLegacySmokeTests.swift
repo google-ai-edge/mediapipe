@@ -15,60 +15,61 @@
 import CoreGraphics
 import Foundation
 import MediaPipeTasksInteractiveSegmenterLegacy
-import XCTest
+import RealModule
+import Testing
 
-final class InteractiveSegmenterLegacySmokeTests: XCTestCase {
+struct InteractiveSegmenterLegacySmokeTests {
 
-  func testOptionsCoverage() {
+  @Test func `options coverage`() {
     var options = InteractiveSegmenterLegacyOptions()
-    XCTAssertTrue(options.outputConfidenceMasks)
-    XCTAssertFalse(options.outputCategoryMask)
-    XCTAssertEqual(options.displayNamesLocale, "en")
+    #expect(options.outputConfidenceMasks == true)
+    #expect(options.outputCategoryMask == false)
+    #expect(options.displayNamesLocale == "en")
 
     options.outputConfidenceMasks = false
     options.outputCategoryMask = true
     options.displayNamesLocale = "fr"
 
-    XCTAssertFalse(options.outputConfidenceMasks)
-    XCTAssertTrue(options.outputCategoryMask)
-    XCTAssertEqual(options.displayNamesLocale, "fr")
+    #expect(options.outputConfidenceMasks == false)
+    #expect(options.outputCategoryMask == true)
+    #expect(options.displayNamesLocale == "fr")
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = InteractiveSegmenterLegacyOptions()
     options.baseOptions.modelAssetPath =
       "/nonexistent/interactive_segmenter.task"
 
-    XCTAssertThrowsError(try InteractiveSegmenterLegacy(options: options)) { error in
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
-      XCTAssertTrue(
-        nsError.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(nsError.localizedDescription)"
-      )
+    let optionsError = try #require(throws: (any Error).self) {
+      try InteractiveSegmenterLegacy(options: options)
     }
+    let optionsNSError = optionsError as NSError
+    #expect(optionsNSError.domain == TasksError.errorDomain)
+    #expect(
+      optionsNSError.code == TasksErrorCode.invalidArgument.rawValue
+        || optionsNSError.code == TasksErrorCode.notFound.rawValue
+    )
+    #expect(
+      optionsNSError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsNSError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
+    let modelPathError = try #require(throws: (any Error).self) {
       try InteractiveSegmenterLegacy(modelPath: "/nonexistent/interactive_segmenter.task")
-    ) { error in
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        nsError.code == TasksErrorCode.invalidArgument.rawValue
-          || nsError.code == TasksErrorCode.notFound.rawValue
-      )
-      XCTAssertTrue(
-        nsError.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(nsError.localizedDescription)"
-      )
     }
+    let modelPathNSError = modelPathError as NSError
+    #expect(modelPathNSError.domain == TasksError.errorDomain)
+    #expect(
+      modelPathNSError.code == TasksErrorCode.invalidArgument.rawValue
+        || modelPathNSError.code == TasksErrorCode.notFound.rawValue
+    )
+    #expect(
+      modelPathNSError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(modelPathNSError.localizedDescription)"
+    )
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _:
       (InteractiveSegmenterLegacy) -> (
         MPImage,
@@ -79,19 +80,19 @@ final class InteractiveSegmenterLegacySmokeTests: XCTestCase {
     let _: KeyPath<InteractiveSegmenterLegacy, [String]> = \InteractiveSegmenterLegacy.labels
   }
 
-  func testRegionOfInterestAndResultContainer() throws {
+  @Test func `region of interest and result container`() throws {
     let keypoint = NormalizedKeypoint(
       location: CGPoint(x: 0.5, y: 0.5),
       label: "point",
       score: 1.0
     )
     let roiPoint = RegionOfInterest(keypoint: keypoint)
-    XCTAssertNotNil(roiPoint.keypoint)
-    XCTAssertNil(roiPoint.scribbles)
+    #expect(roiPoint.keypoint != nil)
+    #expect(roiPoint.scribbles == nil)
 
     let roiScribbles = RegionOfInterest(scribbles: [keypoint])
-    XCTAssertNotNil(roiScribbles.scribbles)
-    XCTAssertNil(roiScribbles.keypoint)
+    #expect(roiScribbles.scribbles != nil)
+    #expect(roiScribbles.keypoint == nil)
 
     var uint8Pixel: UInt8 = 128
     let mask = Mask(
@@ -106,11 +107,11 @@ final class InteractiveSegmenterLegacySmokeTests: XCTestCase {
       qualityScores: [0.9],
       timestampInMilliseconds: 1000
     )
-    XCTAssertNil(result.confidenceMasks)
-    XCTAssertNotNil(result.categoryMask)
-    XCTAssertEqual(result.qualityScores.count, 1)
-    let firstScore = try XCTUnwrap(result.qualityScores.first)
-    XCTAssertEqual(firstScore, 0.9, accuracy: 1e-3)
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    #expect(result.confidenceMasks == nil)
+    #expect(result.categoryMask != nil)
+    #expect(result.qualityScores.count == 1)
+    let firstScore = try #require(result.qualityScores.first)
+    #expect(firstScore.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
+    #expect(result.timestampInMilliseconds == 1000)
   }
 }

@@ -15,31 +15,13 @@
 import AVFoundation
 import Foundation
 import MediaPipeTasksAudioClassifier
+import MediaPipeTasksTestCommon
 import Testing
 import third_party_mediapipe_tasks_c_audio_audio_classifier_audio_classifier_lib
 import third_party_mediapipe_tasks_c_components_containers_classification_result
 import third_party_mediapipe_tasks_c_core_mp_status
 
 private final class BundleToken {}
-
-private final class StreamCollector: @unchecked Sendable {
-  private let lock = NSLock()
-  private let semaphore = DispatchSemaphore(value: 0)
-  private var items: [Result<AudioClassifierResult, any Error>] = []
-
-  func record(_ result: Result<AudioClassifierResult, any Error>) {
-    lock.withLock { items.append(result) }
-    semaphore.signal()
-  }
-
-  func waitFor(count: Int) -> Bool {
-    let deadline = DispatchTime.now() + 5.0
-    for _ in 0..<count where semaphore.wait(timeout: deadline) == .timedOut { return false }
-    return true
-  }
-
-  var snapshot: [Result<AudioClassifierResult, any Error>] { lock.withLock { items } }
-}
 
 private enum TestFixture {
   static let yamnet = "yamnet_audio_classifier_with_metadata"
@@ -119,10 +101,12 @@ struct AudioClassifierSwiftTests {
     )
   }
 
-  private func makeStream(_ model: String) throws -> (AudioClassifier, StreamCollector) {
-    let box = StreamCollector()
-    let options = opts(model, mode: .audioStream) { box.record($0) }
-    return (try AudioClassifier(options: options), box)
+  private func makeStream(
+    _ model: String
+  ) throws -> (AudioClassifier, LiveStreamCollector<Result<AudioClassifierResult, any Error>>) {
+    let collector = LiveStreamCollector<Result<AudioClassifierResult, any Error>>()
+    let options = opts(model, mode: .audioStream) { collector.record($0) }
+    return (try AudioClassifier(options: options), collector)
   }
 
   private func topCategories(
@@ -166,18 +150,18 @@ struct AudioClassifierSwiftTests {
   private func assertSpeechStreamClassification(
     clipName: String,
     sourceLocation: SourceLocation = #_sourceLocation
-  ) throws {
+  ) async throws {
     let model = try path(TestFixture.yamnet, "tflite", sourceLocation: sourceLocation)
     let blocks = try loadBlocks(clipName, sourceLocation: sourceLocation)
-    let (stream, box) = try makeStream(model)
+    let (stream, collector) = try makeStream(model)
     for (block, timestamp) in blocks {
       try stream.classifyAsync(audioBlock: block, timestampInMilliseconds: timestamp)
     }
     try stream.close()
-    try #require(box.waitFor(count: 5) == true, sourceLocation: sourceLocation)
-    try #require(box.snapshot.count == 5, sourceLocation: sourceLocation)
+    let results = try await collector.collect(count: 5)
+    try #require(results.count == 5, sourceLocation: sourceLocation)
     for (i, ts) in [0, 975, 1950, 2925].enumerated() {
-      let res = try box.snapshot[i].get()
+      let res = try results[i].get()
       let top = try #require(
         res.classificationResults.first?.classifications.first?.categories.first,
         sourceLocation: sourceLocation
@@ -316,13 +300,13 @@ struct AudioClassifierSwiftTests {
 
   @Test func `close releases the audio stream result handler`() throws {
     let model = try path(TestFixture.yamnet, "tflite")
-    weak var collector: StreamCollector?
+    weak var collector: LiveStreamCollector<Result<AudioClassifierResult, any Error>>?
     let classifier: AudioClassifier
     do {
       // The result handler holds the only strong reference to the collector.
-      let (stream, box) = try makeStream(model)
+      let (stream, streamCollector) = try makeStream(model)
       classifier = stream
-      collector = box
+      collector = streamCollector
     }
     try withExtendedLifetime(classifier) {
       #expect(collector != nil)
@@ -331,20 +315,20 @@ struct AudioClassifierSwiftTests {
     }
   }
 
-  @Test func `classifyAsync streams 16kHz speech blocks`() throws {
-    try assertSpeechStreamClassification(clipName: TestFixture.speech16k)
+  @Test func `classifyAsync streams 16kHz speech blocks`() async throws {
+    try await assertSpeechStreamClassification(clipName: TestFixture.speech16k)
   }
 
-  @Test func `classifyAsync streams 48kHz speech blocks`() throws {
-    try assertSpeechStreamClassification(clipName: TestFixture.speech48k)
+  @Test func `classifyAsync streams 48kHz speech blocks`() async throws {
+    try await assertSpeechStreamClassification(clipName: TestFixture.speech48k)
   }
 
-  @Test func `classifyAsync rejects out-of-range and non-monotonic timestamps`() throws {
+  @Test func `classifyAsync rejects out-of-range and non-monotonic timestamps`() async throws {
     let model = try path(TestFixture.yamnet, "tflite")
     let blocks = try loadBlocks(TestFixture.speech16k)
     try #require(blocks.count >= 2)
 
-    let (stream, box) = try makeStream(model)
+    let (stream, collector) = try makeStream(model)
     try expectInvalidArgument {
       try stream.classifyAsync(audioBlock: blocks[0].0, timestampInMilliseconds: -1)
     }
@@ -356,7 +340,7 @@ struct AudioClassifierSwiftTests {
       try stream.classifyAsync(audioBlock: blocks[0].0, timestampInMilliseconds: blocks[0].1)
     }
     try stream.close()
-    #expect(box.waitFor(count: 1) == true)
+    _ = try await collector.next()
   }
 
   @Test func `AudioStreamContext decodes results and forwards errors`() async throws {

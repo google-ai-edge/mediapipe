@@ -14,11 +14,12 @@
 
 import Foundation
 import MediaPipeTasksPoseLandmarker
-import XCTest
+import RealModule
+import Testing
 
-final class PoseLandmarkerSmokeTests: XCTestCase {
+struct PoseLandmarkerSmokeTests {
 
-  func testOptionsAndHandlerCoverage() {
+  @Test func `options and handler coverage`() {
     var options = PoseLandmarkerOptions()
     options.runningMode = .liveStream
     options.numPoses = 2
@@ -28,49 +29,41 @@ final class PoseLandmarkerSmokeTests: XCTestCase {
     options.outputSegmentationMasks = true
     options.liveStreamResultHandler = { _, _ in }
 
-    XCTAssertNotNil(options.liveStreamResultHandler)
-    XCTAssertEqual(options.runningMode, .liveStream)
-    XCTAssertEqual(options.numPoses, 2)
-    XCTAssertEqual(options.minPoseDetectionConfidence, 0.6, accuracy: 1e-3)
-    XCTAssertEqual(options.minPosePresenceConfidence, 0.6, accuracy: 1e-3)
-    XCTAssertEqual(options.minTrackingConfidence, 0.6, accuracy: 1e-3)
-    XCTAssertTrue(options.outputSegmentationMasks)
+    #expect(options.liveStreamResultHandler != nil)
+    #expect(options.runningMode == .liveStream)
+    #expect(options.numPoses == 2)
+    #expect(
+      options.minPoseDetectionConfidence.isApproximatelyEqual(to: 0.6, absoluteTolerance: 1e-3)
+    )
+    #expect(
+      options.minPosePresenceConfidence.isApproximatelyEqual(to: 0.6, absoluteTolerance: 1e-3)
+    )
+    #expect(options.minTrackingConfidence.isApproximatelyEqual(to: 0.6, absoluteTolerance: 1e-3))
+    #expect(options.outputSegmentationMasks == true)
   }
 
-  func testRuntimeRegistrationAndInitialization() {
+  @Test func `runtime registration and initialization`() throws {
     var options = PoseLandmarkerOptions()
     options.baseOptions.modelAssetPath = "/nonexistent/pose_landmarker.task"
 
-    XCTAssertThrowsError(try PoseLandmarker(options: options)) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertEqual((error as NSError).domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        tasksError.code == .invalidArgument || tasksError.code == .notFound
-      )
-      XCTAssertTrue(
-        error.localizedDescription.contains("Unable to open file"),
-        "Unexpected error: \(error.localizedDescription)"
-      )
+    let optionsError = try #require(throws: TasksError.self) {
+      _ = try PoseLandmarker(options: options)
     }
+    #expect((optionsError as NSError).domain == TasksError.errorDomain)
+    #expect(optionsError.code == .invalidArgument || optionsError.code == .notFound)
+    #expect(
+      optionsError.localizedDescription.contains("Unable to open file") == true,
+      "Unexpected error: \(optionsError.localizedDescription)"
+    )
 
-    XCTAssertThrowsError(
-      try PoseLandmarker(modelPath: "/nonexistent/pose_landmarker.task")
-    ) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)")
-        return
-      }
-      XCTAssertEqual((error as NSError).domain, TasksError.errorDomain)
-      XCTAssertTrue(
-        tasksError.code == .invalidArgument || tasksError.code == .notFound
-      )
+    let pathError = try #require(throws: TasksError.self) {
+      _ = try PoseLandmarker(modelPath: "/nonexistent/pose_landmarker.task")
     }
+    #expect((pathError as NSError).domain == TasksError.errorDomain)
+    #expect(pathError.code == .invalidArgument || pathError.code == .notFound)
   }
 
-  func testExecutionMethodSignaturesCompile() {
+  @Test func `execution method signatures compile`() {
     let _:
       (PoseLandmarker) -> (MPImage, ImageProcessingOptions?) throws ->
         PoseLandmarkerResult =
@@ -98,7 +91,7 @@ final class PoseLandmarkerSmokeTests: XCTestCase {
     }
   }
 
-  func testResultContainerTypes() throws {
+  @Test func `result container types`() throws {
     let landmark = NormalizedLandmark(
       x: 0.1,
       y: 0.2,
@@ -106,13 +99,13 @@ final class PoseLandmarkerSmokeTests: XCTestCase {
       visibility: 0.9,
       presence: 0.8
     )
-    XCTAssertEqual(landmark.x, 0.1, accuracy: 1e-3)
-    XCTAssertEqual(landmark.y, 0.2, accuracy: 1e-3)
-    XCTAssertEqual(landmark.z, 0.3, accuracy: 1e-3)
-    let visibility = try XCTUnwrap(landmark.visibility)
-    XCTAssertEqual(visibility, 0.9, accuracy: 1e-3)
-    let presence = try XCTUnwrap(landmark.presence)
-    XCTAssertEqual(presence, 0.8, accuracy: 1e-3)
+    #expect(landmark.x.isApproximatelyEqual(to: 0.1, absoluteTolerance: 1e-3))
+    #expect(landmark.y.isApproximatelyEqual(to: 0.2, absoluteTolerance: 1e-3))
+    #expect(landmark.z.isApproximatelyEqual(to: 0.3, absoluteTolerance: 1e-3))
+    let visibility = try #require(landmark.visibility)
+    #expect(visibility.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
+    let presence = try #require(landmark.presence)
+    #expect(presence.isApproximatelyEqual(to: 0.8, absoluteTolerance: 1e-3))
 
     let worldLandmark = Landmark(
       x: 1.0,
@@ -121,13 +114,13 @@ final class PoseLandmarkerSmokeTests: XCTestCase {
       visibility: 0.9,
       presence: 0.8
     )
-    XCTAssertEqual(worldLandmark.x, 1.0, accuracy: 1e-3)
-    XCTAssertEqual(worldLandmark.y, 2.0, accuracy: 1e-3)
-    XCTAssertEqual(worldLandmark.z, 3.0, accuracy: 1e-3)
-    let worldVisibility = try XCTUnwrap(worldLandmark.visibility)
-    XCTAssertEqual(worldVisibility, 0.9, accuracy: 1e-3)
-    let worldPresence = try XCTUnwrap(worldLandmark.presence)
-    XCTAssertEqual(worldPresence, 0.8, accuracy: 1e-3)
+    #expect(worldLandmark.x.isApproximatelyEqual(to: 1.0, absoluteTolerance: 1e-3))
+    #expect(worldLandmark.y.isApproximatelyEqual(to: 2.0, absoluteTolerance: 1e-3))
+    #expect(worldLandmark.z.isApproximatelyEqual(to: 3.0, absoluteTolerance: 1e-3))
+    let worldVisibility = try #require(worldLandmark.visibility)
+    #expect(worldVisibility.isApproximatelyEqual(to: 0.9, absoluteTolerance: 1e-3))
+    let worldPresence = try #require(worldLandmark.presence)
+    #expect(worldPresence.isApproximatelyEqual(to: 0.8, absoluteTolerance: 1e-3))
 
     let result = PoseLandmarkerResult(
       landmarks: [[landmark]],
@@ -135,13 +128,13 @@ final class PoseLandmarkerSmokeTests: XCTestCase {
       segmentationMasks: nil,
       timestampInMilliseconds: 1000
     )
-    XCTAssertEqual(result.landmarks.count, 1)
-    XCTAssertEqual(result.worldLandmarks.count, 1)
-    XCTAssertNil(result.segmentationMasks)
-    XCTAssertEqual(result.timestampInMilliseconds, 1000)
+    #expect(result.landmarks.count == 1)
+    #expect(result.worldLandmarks.count == 1)
+    #expect(result.segmentationMasks == nil)
+    #expect(result.timestampInMilliseconds == 1000)
   }
 
-  func testTopologyConnections() {
-    XCTAssertFalse(PoseLandmarker.poseLandmarks.isEmpty)
+  @Test func `topology connections`() {
+    #expect(PoseLandmarker.poseLandmarks.isEmpty == false)
   }
 }

@@ -14,10 +14,13 @@
 
 import Foundation
 import MediaPipeTasksLanguageDetector
-import XCTest
+import RealModule
+import Testing
 import third_party_mediapipe_tasks_c_text_language_detector_language_detector_lib
 
-final class LanguageDetectorSwiftTests: XCTestCase {
+struct LanguageDetectorSwiftTests {
+
+  private final class BundleToken {}
 
   private enum TestFixture {
     static let modelName = "language_detector"
@@ -31,32 +34,31 @@ final class LanguageDetectorSwiftTests: XCTestCase {
   }
 
   private func resolveModelPath(
-    file: StaticString = #filePath,
-    line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> String {
-    try XCTUnwrap(
-      Bundle(for: Self.self).path(
+    try #require(
+      Bundle(for: BundleToken.self).path(
         forResource: TestFixture.modelName,
         ofType: TestFixture.modelExtension
       ),
-      file: file,
-      line: line
+      sourceLocation: sourceLocation
     )
   }
 
   private func assertPredictions(
     _ actual: [LanguagePrediction],
     match expected: [LanguagePrediction],
-    file: StaticString = #filePath,
-    line: UInt = #line
+    sourceLocation: SourceLocation = #_sourceLocation
   ) {
-    XCTAssertEqual(actual.count, expected.count, file: file, line: line)
+    #expect(actual.count == expected.count, sourceLocation: sourceLocation)
     guard actual.count == expected.count else { return }
     for (lhs, rhs) in zip(actual, expected) {
-      XCTAssertEqual(lhs.languageCode, rhs.languageCode, file: file, line: line)
-      XCTAssertEqual(
-        lhs.probability, rhs.probability, accuracy: TestFixture.probabilityAccuracy,
-        file: file, line: line
+      #expect(lhs.languageCode == rhs.languageCode, sourceLocation: sourceLocation)
+      #expect(
+        lhs.probability.isApproximatelyEqual(
+          to: rhs.probability, absoluteTolerance: TestFixture.probabilityAccuracy
+        ),
+        sourceLocation: sourceLocation
       )
     }
   }
@@ -65,47 +67,46 @@ final class LanguageDetectorSwiftTests: XCTestCase {
     _ expression: @autoclosure () throws -> T,
     expectedCode: TasksErrorCode,
     messageSubstring: String? = nil,
-    file: StaticString = #filePath,
-    line: UInt = #line
-  ) {
-    XCTAssertThrowsError(try expression(), file: file, line: line) { error in
-      guard let tasksError = error as? TasksError else {
-        XCTFail("Expected TasksError, got \(error)", file: file, line: line)
-        return
-      }
-      XCTAssertEqual(tasksError.code, expectedCode, file: file, line: line)
-      let nsError = error as NSError
-      XCTAssertEqual(nsError.domain, TasksError.errorDomain, file: file, line: line)
-      XCTAssertEqual(nsError.code, expectedCode.rawValue, file: file, line: line)
-      if let messageSubstring {
-        XCTAssertTrue(tasksError.message.contains(messageSubstring), file: file, line: line)
-      }
+    sourceLocation: SourceLocation = #_sourceLocation
+  ) throws {
+    let tasksError = try #require(throws: TasksError.self, sourceLocation: sourceLocation) {
+      _ = try expression()
+    }
+    #expect(tasksError.code == expectedCode, sourceLocation: sourceLocation)
+    let nsError = tasksError as NSError
+    #expect(nsError.domain == TasksError.errorDomain, sourceLocation: sourceLocation)
+    #expect(nsError.code == expectedCode.rawValue, sourceLocation: sourceLocation)
+    if let messageSubstring {
+      #expect(
+        tasksError.message.contains(messageSubstring) == true,
+        sourceLocation: sourceLocation
+      )
     }
   }
 
-  func testOptionsAndResultValueSemanticsAndCBridging() {
+  @Test func `options and result value semantics and C bridging`() {
     let defaultOptions = LanguageDetectorOptions()
-    XCTAssertEqual(defaultOptions.baseOptions.modelAssetPath, "")
-    XCTAssertNil(defaultOptions.baseOptions.modelAssetBuffer)
-    XCTAssertEqual(defaultOptions.baseOptions.delegate, .cpu)
-    XCTAssertEqual(defaultOptions.displayNamesLocale, "en")
-    XCTAssertEqual(defaultOptions.maxResults, -1)
-    XCTAssertEqual(defaultOptions.scoreThreshold, 0.0)
-    XCTAssertEqual(defaultOptions.categoryAllowlist, [])
-    XCTAssertEqual(defaultOptions.categoryDenylist, [])
+    #expect(defaultOptions.baseOptions.modelAssetPath == "")
+    #expect(defaultOptions.baseOptions.modelAssetBuffer == nil)
+    #expect(defaultOptions.baseOptions.delegate == .cpu)
+    #expect(defaultOptions.displayNamesLocale == "en")
+    #expect(defaultOptions.maxResults == -1)
+    #expect(defaultOptions.scoreThreshold == 0.0)
+    #expect(defaultOptions.categoryAllowlist == [])
+    #expect(defaultOptions.categoryDenylist == [])
 
     var mutated = defaultOptions
     mutated.baseOptions.modelAssetPath = "/tmp/language_detector.tflite"
     mutated.maxResults = 2
     mutated.displayNamesLocale = "fr"
-    XCTAssertNotEqual(defaultOptions, mutated)
-    XCTAssertEqual(Set([defaultOptions, mutated, defaultOptions]).count, 2)
+    #expect(defaultOptions != mutated)
+    #expect(Set([defaultOptions, mutated, defaultOptions]).count == 2)
 
     let emptyResult = LanguageDetectorResult(
       cResult: MpLanguageDetectorResult(predictions: nil, predictions_count: 0)
     )
-    XCTAssertTrue(emptyResult.languages.isEmpty)
-    XCTAssertEqual(emptyResult.timestampInMilliseconds, 0)
+    #expect(emptyResult.languages.isEmpty == true)
+    #expect(emptyResult.timestampInMilliseconds == 0)
 
     var frChars = Array("fr".utf8CString)
     frChars.withUnsafeMutableBufferPointer { frBuffer in
@@ -118,10 +119,9 @@ final class LanguageDetectorSwiftTests: XCTestCase {
           predictions: buffer.baseAddress, predictions_count: UInt32(buffer.count)
         )
         let bridged = LanguageDetectorResult(cResult: cResult, timestampInMilliseconds: 100)
-        XCTAssertEqual(bridged.timestampInMilliseconds, 100)
-        XCTAssertEqual(
-          bridged.languages,
-          [
+        #expect(bridged.timestampInMilliseconds == 100)
+        #expect(
+          bridged.languages == [
             LanguagePrediction(languageCode: "fr", probability: 0.8),
             LanguagePrediction(languageCode: "", probability: 0.2),
           ]
@@ -130,30 +130,29 @@ final class LanguageDetectorSwiftTests: XCTestCase {
     }
   }
 
-  func testInitFailsWithInvalidModelOrOptions() throws {
-    assertThrowsTasksError(
+  @Test func `init fails with invalid model or options`() throws {
+    try assertThrowsTasksError(
       try LanguageDetector(modelPath: ""),
       expectedCode: .invalidArgument,
       messageSubstring: "ExternalFile"
     )
-    assertThrowsTasksError(
+    try assertThrowsTasksError(
       try LanguageDetector(options: LanguageDetectorOptions()),
       expectedCode: .invalidArgument,
       messageSubstring: "ExternalFile"
     )
-    XCTAssertThrowsError(try LanguageDetector(modelPath: "/nonexistent/language_detector.tflite")) {
-      error in
-      XCTAssertTrue(error is TasksError)
-      XCTAssertEqual((error as NSError).domain, TasksError.errorDomain)
+    let nonexistentError = try #require(throws: TasksError.self) {
+      _ = try LanguageDetector(modelPath: "/nonexistent/language_detector.tflite")
     }
+    #expect((nonexistentError as NSError).domain == TasksError.errorDomain)
 
     let modelPath = try resolveModelPath()
-    var exclusiveOptions = LanguageDetectorOptions(
+    let exclusiveOptions = LanguageDetectorOptions(
       baseOptions: BaseOptions(modelAssetPath: modelPath),
       categoryAllowlist: ["en"],
       categoryDenylist: ["fr"]
     )
-    assertThrowsTasksError(
+    try assertThrowsTasksError(
       try LanguageDetector(options: exclusiveOptions),
       expectedCode: .invalidArgument,
       messageSubstring: "mutually exclusive"
@@ -163,19 +162,19 @@ final class LanguageDetectorSwiftTests: XCTestCase {
       baseOptions: BaseOptions(modelAssetPath: modelPath),
       maxResults: 0
     )
-    assertThrowsTasksError(
+    try assertThrowsTasksError(
       try LanguageDetector(options: zeroMaxResultsOptions),
       expectedCode: .invalidArgument,
       messageSubstring: "max_results"
     )
   }
 
-  func testDetectLanguagesAndModelAssetBufferSucceeds() throws {
+  @Test func `detect languages and model asset buffer succeeds`() throws {
     let modelPath = try resolveModelPath()
     let detector = try LanguageDetector(modelPath: modelPath)
 
     let enResult = try detector.detect(text: TestFixture.englishText)
-    XCTAssertEqual(enResult.timestampInMilliseconds, 0)
+    #expect(enResult.timestampInMilliseconds == 0)
     assertPredictions(
       enResult.languages,
       match: [LanguagePrediction(languageCode: "en", probability: 0.9998559)]
@@ -206,7 +205,7 @@ final class LanguageDetectorSwiftTests: XCTestCase {
     )
   }
 
-  func testDetectFilteringOptionsSucceed() throws {
+  @Test func `detect filtering options succeed`() throws {
     let modelPath = try resolveModelPath()
     let base = BaseOptions(modelAssetPath: modelPath)
 

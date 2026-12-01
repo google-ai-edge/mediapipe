@@ -14,11 +14,14 @@
 
 import Foundation
 import MediaPipeTasksTextClassifier
-import XCTest
+import RealModule
+import Testing
 
-final class TextClassifierTests: XCTestCase {
+struct TextClassifierTests {
 
-  static let bundle = Bundle(for: TextClassifierTests.self)
+  private final class BundleToken {}
+
+  static let bundle = Bundle(for: BundleToken.self)
 
   static let bertModelPath = bundle.path(
     forResource: "bert_text_classifier",
@@ -50,58 +53,50 @@ final class TextClassifierTests: XCTestCase {
   ]
 
   func assertEqualErrorDescriptions(
-    _ error: Error, expectedLocalizedDescription: String
+    _ error: Error,
+    expectedLocalizedDescription: String,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) {
-    XCTAssertEqual(
-      error.localizedDescription,
-      expectedLocalizedDescription)
+    #expect(
+      error.localizedDescription == expectedLocalizedDescription,
+      sourceLocation: sourceLocation
+    )
   }
 
   func assertCategoriesAreEqual(
     category: ResultCategory,
     expectedCategory: ResultCategory,
-    indexInCategoryList: Int
+    indexInCategoryList: Int,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) {
-    XCTAssertEqual(
-      category.index,
-      expectedCategory.index,
-      String(
-        format: """
-          category[%d].index and expectedCategory[%d].index are not equal.
-          """, indexInCategoryList))
-    XCTAssertEqual(
-      category.score,
-      expectedCategory.score,
-      accuracy: 1e-2,
-      String(
-        format: """
-          category[%d].score and expectedCategory[%d].score are not equal.
-          """, indexInCategoryList))
-    XCTAssertEqual(
-      category.categoryName,
-      expectedCategory.categoryName,
-      String(
-        format: """
-          category[%d].categoryName and expectedCategory[%d].categoryName are \
-          not equal.
-          """, indexInCategoryList))
-    XCTAssertEqual(
-      category.displayName,
-      expectedCategory.displayName,
-      String(
-        format: """
-          category[%d].displayName and expectedCategory[%d].displayName are \
-          not equal.
-          """, indexInCategoryList))
+    #expect(
+      category.index == expectedCategory.index,
+      "category[\(indexInCategoryList)].index and expectedCategory[\(indexInCategoryList)].index are not equal.",
+      sourceLocation: sourceLocation
+    )
+    #expect(
+      category.score.isApproximatelyEqual(to: expectedCategory.score, absoluteTolerance: 1e-2),
+      "category[\(indexInCategoryList)].score and expectedCategory[\(indexInCategoryList)].score are not equal.",
+      sourceLocation: sourceLocation
+    )
+    #expect(
+      category.categoryName == expectedCategory.categoryName,
+      "category[\(indexInCategoryList)].categoryName and expectedCategory[\(indexInCategoryList)].categoryName are not equal.",
+      sourceLocation: sourceLocation
+    )
+    #expect(
+      category.displayName == expectedCategory.displayName,
+      "category[\(indexInCategoryList)].displayName and expectedCategory[\(indexInCategoryList)].displayName are not equal.",
+      sourceLocation: sourceLocation
+    )
   }
 
   func assertEqualCategoryArrays(
     categoryArray: [ResultCategory],
-    expectedCategoryArray: [ResultCategory]
+    expectedCategoryArray: [ResultCategory],
+    sourceLocation: SourceLocation = #_sourceLocation
   ) {
-    XCTAssertEqual(
-      categoryArray.count,
-      expectedCategoryArray.count)
+    #expect(categoryArray.count == expectedCategoryArray.count, sourceLocation: sourceLocation)
 
     for (index, (category, expectedCategory)) in zip(categoryArray, expectedCategoryArray)
       .enumerated()
@@ -109,21 +104,30 @@ final class TextClassifierTests: XCTestCase {
       assertCategoriesAreEqual(
         category: category,
         expectedCategory: expectedCategory,
-        indexInCategoryList: index)
+        indexInCategoryList: index,
+        sourceLocation: sourceLocation)
     }
   }
 
   func assertTextClassifierResultHasOneHead(
-    _ textClassifierResult: TextClassifierResult
+    _ textClassifierResult: TextClassifierResult,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) {
-    XCTAssertEqual(textClassifierResult.classificationResult.classifications.count, 1)
-    XCTAssertEqual(textClassifierResult.classificationResult.classifications[0].headIndex, 0)
+    #expect(
+      textClassifierResult.classificationResult.classifications.count == 1,
+      sourceLocation: sourceLocation
+    )
+    #expect(
+      textClassifierResult.classificationResult.classifications[0].headIndex == 0,
+      sourceLocation: sourceLocation
+    )
   }
 
   func textClassifierOptionsWithModelPath(
-    _ modelPath: String?
+    _ modelPath: String?,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> TextClassifierOptions {
-    let modelPath = try XCTUnwrap(modelPath)
+    let modelPath = try #require(modelPath, sourceLocation: sourceLocation)
 
     var textClassifierOptions = TextClassifierOptions()
     textClassifierOptions.baseOptions.modelAssetPath = modelPath
@@ -133,48 +137,53 @@ final class TextClassifierTests: XCTestCase {
 
   func assertCreateTextClassifierThrowsError(
     textClassifierOptions: TextClassifierOptions,
-    expectedErrorDescription: String
-  ) {
-    XCTAssertThrowsError(try TextClassifier(options: textClassifierOptions)) { error in
-      assertEqualErrorDescriptions(
-        error,
-        expectedLocalizedDescription: expectedErrorDescription)
+    expectedErrorDescription: String,
+    sourceLocation: SourceLocation = #_sourceLocation
+  ) throws {
+    let error = try #require(throws: TasksError.self, sourceLocation: sourceLocation) {
+      _ = try TextClassifier(options: textClassifierOptions)
     }
+    assertEqualErrorDescriptions(
+      error,
+      expectedLocalizedDescription: expectedErrorDescription,
+      sourceLocation: sourceLocation)
   }
 
   func assertResultsForClassify(
     text: String,
     using textClassifier: TextClassifier,
-    equals expectedCategories: [ResultCategory]
+    equals expectedCategories: [ResultCategory],
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws {
     let textClassifierResult = try textClassifier.classify(text: text)
-    assertTextClassifierResultHasOneHead(textClassifierResult)
+    assertTextClassifierResultHasOneHead(textClassifierResult, sourceLocation: sourceLocation)
     assertEqualCategoryArrays(
       categoryArray:
         textClassifierResult.classificationResult.classifications[0].categories,
-      expectedCategoryArray: expectedCategories)
+      expectedCategoryArray: expectedCategories,
+      sourceLocation: sourceLocation)
   }
 
-  func testCreateTextClassifierWithInvalidMaxResultsFails() throws {
+  @Test func `create text classifier with invalid max results fails`() throws {
     var textClassifierOptions =
       try textClassifierOptionsWithModelPath(TextClassifierTests.bertModelPath)
     textClassifierOptions.maxResults = 0
 
-    assertCreateTextClassifierThrowsError(
+    try assertCreateTextClassifierThrowsError(
       textClassifierOptions: textClassifierOptions,
       expectedErrorDescription: """
         Invalid `max_results` option: value must be != 0.
         """)
   }
 
-  func testCreateTextClassifierWithCategoryAllowlistAndDenylistFails() throws {
+  @Test func `create text classifier with category allowlist and denylist fails`() throws {
 
     var textClassifierOptions =
       try textClassifierOptionsWithModelPath(TextClassifierTests.bertModelPath)
     textClassifierOptions.categoryAllowlist = ["positive"]
     textClassifierOptions.categoryDenylist = ["positive"]
 
-    assertCreateTextClassifierThrowsError(
+    try assertCreateTextClassifierThrowsError(
       textClassifierOptions: textClassifierOptions,
       expectedErrorDescription: """
         `category_allowlist` and `category_denylist` are \
@@ -182,9 +191,9 @@ final class TextClassifierTests: XCTestCase {
         """)
   }
 
-  func testClassifyWithBertSucceeds() throws {
+  @Test func `classify with bert succeeds`() throws {
 
-    let modelPath = try XCTUnwrap(TextClassifierTests.bertModelPath)
+    let modelPath = try #require(TextClassifierTests.bertModelPath)
     let textClassifier = try TextClassifier(modelPath: modelPath)
 
     try assertResultsForClassify(
@@ -193,7 +202,7 @@ final class TextClassifierTests: XCTestCase {
       equals: TextClassifierTests.bertNegativeTextResults)
   }
 
-  func testClassifyWithMaxResultsSucceeds() throws {
+  @Test func `classify with max results succeeds`() throws {
     var textClassifierOptions =
       try textClassifierOptionsWithModelPath(TextClassifierTests.bertModelPath)
     textClassifierOptions.maxResults = 1
@@ -206,7 +215,7 @@ final class TextClassifierTests: XCTestCase {
       equals: TextClassifierTests.bertNegativeTextResultsForEdgeTestCases)
   }
 
-  func testClassifyWithCategoryAllowlistSucceeds() throws {
+  @Test func `classify with category allowlist succeeds`() throws {
     var textClassifierOptions =
       try textClassifierOptionsWithModelPath(TextClassifierTests.bertModelPath)
     textClassifierOptions.categoryAllowlist = ["negative"]
@@ -219,7 +228,7 @@ final class TextClassifierTests: XCTestCase {
       equals: TextClassifierTests.bertNegativeTextResultsForEdgeTestCases)
   }
 
-  func testClassifyWithCategoryDenylistSucceeds() throws {
+  @Test func `classify with category denylist succeeds`() throws {
     var textClassifierOptions =
       try textClassifierOptionsWithModelPath(TextClassifierTests.bertModelPath)
     textClassifierOptions.categoryDenylist = ["positive"]
@@ -232,7 +241,7 @@ final class TextClassifierTests: XCTestCase {
       equals: TextClassifierTests.bertNegativeTextResultsForEdgeTestCases)
   }
 
-  func testClassifyWithScoreThresholdSucceeds() throws {
+  @Test func `classify with score threshold succeeds`() throws {
     var textClassifierOptions =
       try textClassifierOptionsWithModelPath(TextClassifierTests.bertModelPath)
     textClassifierOptions.scoreThreshold = 0.5

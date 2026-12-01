@@ -17,86 +17,106 @@ import Foundation
 import MediaPipeTasksComponents
 import MediaPipeTasksCore
 import MediaPipeTasksHolisticLandmarker
+import MediaPipeTasksTestCommon
 import MediaPipeTasksVisionCore
+import RealModule
+import Testing
 import UIKit
-import XCTest
 import third_party_mediapipe_tasks_c_vision_core_image
 import third_party_mediapipe_tasks_c_vision_holistic_landmarker_holistic_landmarker_lib
 
-final class HolisticLandmarkerSwiftTests: XCTestCase {
-  private static func resource(_ name: String, _ ext: String) throws -> String {
-    let b = Bundle(for: HolisticLandmarkerSwiftTests.self)
-    return try XCTUnwrap(b.path(forResource: name, ofType: ext))
+private final class BundleToken {}
+
+struct HolisticLandmarkerSwiftTests {
+  private static func resource(
+    _ name: String, _ ext: String, sourceLocation: SourceLocation = #_sourceLocation
+  ) throws -> String {
+    let b = Bundle(for: BundleToken.self)
+    return try #require(b.path(forResource: name, ofType: ext), sourceLocation: sourceLocation)
   }
 
-  private static func loadImage(_ name: String, orientation: UIImage.Orientation = .up) throws
-    -> MPImage
-  {
-    let uiImage = try XCTUnwrap(UIImage(contentsOfFile: try resource(name, "jpg")))
+  private static func loadImage(
+    _ name: String,
+    orientation: UIImage.Orientation = .up,
+    sourceLocation: SourceLocation = #_sourceLocation
+  ) throws -> MPImage {
+    let imagePath = try resource(name, "jpg", sourceLocation: sourceLocation)
+    let uiImage = try #require(UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
     return try MPImage(uiImage: uiImage, orientation: orientation)
   }
 
   private func assertInvalidArg(
-    file: StaticString = #filePath, line: UInt = #line, _ body: () throws -> some Any
+    sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> some Any
   ) {
-    XCTAssertThrowsError(try body(), file: file, line: line) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument, file: file, line: line)
+    let error = #expect(throws: TasksError.self, sourceLocation: sourceLocation) {
+      try body()
     }
+    #expect(error?.code == .invalidArgument, sourceLocation: sourceLocation)
   }
 
   private static func assertHolisticLandmarks(
-    _ r: HolisticLandmarkerResult, file: StaticString = #filePath, line: UInt = #line
+    _ r: HolisticLandmarkerResult, sourceLocation: SourceLocation = #_sourceLocation
   ) throws {
     let counts = [
       r.faceLandmarks.count, r.poseLandmarks.count, r.poseWorldLandmarks.count,
       r.leftHandLandmarks.count, r.leftHandWorldLandmarks.count,
       r.rightHandLandmarks.count, r.rightHandWorldLandmarks.count,
     ]
-    XCTAssertEqual(counts, [478, 33, 33, 21, 21, 21, 21], file: file, line: line)
-    let pose = try XCTUnwrap(r.poseLandmarks.first, file: file, line: line)
-    let face = try XCTUnwrap(r.faceLandmarks.first, file: file, line: line)
-    XCTAssertEqual(pose.x, 0.51091, accuracy: 0.03, file: file, line: line)
-    XCTAssertEqual(pose.y, 0.15435, accuracy: 0.03, file: file, line: line)
-    XCTAssertEqual(face.x, 0.51220, accuracy: 0.03, file: file, line: line)
-    XCTAssertEqual(face.y, 0.18113, accuracy: 0.03, file: file, line: line)
+    #expect(counts == [478, 33, 33, 21, 21, 21, 21], sourceLocation: sourceLocation)
+    let pose = try #require(r.poseLandmarks.first, sourceLocation: sourceLocation)
+    let face = try #require(r.faceLandmarks.first, sourceLocation: sourceLocation)
+    #expect(
+      pose.x.isApproximatelyEqual(to: 0.51091, absoluteTolerance: 0.03),
+      sourceLocation: sourceLocation)
+    #expect(
+      pose.y.isApproximatelyEqual(to: 0.15435, absoluteTolerance: 0.03),
+      sourceLocation: sourceLocation)
+    #expect(
+      face.x.isApproximatelyEqual(to: 0.51220, absoluteTolerance: 0.03),
+      sourceLocation: sourceLocation)
+    #expect(
+      face.y.isApproximatelyEqual(to: 0.18113, absoluteTolerance: 0.03),
+      sourceLocation: sourceLocation)
   }
 
-  func testOptionsValueSemanticsAndValidation() throws {
+  @Test func `options value semantics and validation`() throws {
     let o = HolisticLandmarkerOptions()
-    XCTAssertEqual(o.runningMode, .image)
-    XCTAssertFalse(o.outputFaceBlendshapes || o.outputPoseSegmentationMasks)
+    #expect(o.runningMode == .image)
+    #expect(o.outputFaceBlendshapes == false && o.outputPoseSegmentationMasks == false)
     let fConf = [
       o.minFaceDetectionConfidence, o.minFaceSuppressionThreshold, o.minFacePresenceConfidence,
     ]
     let pConf = [
       o.minPoseDetectionConfidence, o.minPoseSuppressionThreshold, o.minPosePresenceConfidence,
     ]
-    XCTAssertEqual(
-      fConf + pConf + [o.minHandLandmarksConfidence], [0.5, 0.3, 0.5, 0.5, 0.3, 0.5, 0.5])
-    XCTAssertNil(o.liveStreamResultHandler)
+    #expect(
+      fConf + pConf + [o.minHandLandmarksConfidence] == [0.5, 0.3, 0.5, 0.5, 0.3, 0.5, 0.5])
+    #expect(o.liveStreamResultHandler == nil)
 
     var copy = o
     copy.runningMode = .video
     copy.minFaceSuppressionThreshold = 0.4
     copy.outputFaceBlendshapes = true
     copy.outputPoseSegmentationMasks = true
-    XCTAssertEqual(o.runningMode, .image)
+    #expect(o.runningMode == .image)
     try copy.withCOptions { cOpts in
-      XCTAssertEqual(cOpts.running_mode, MP_RUNNING_MODE_VIDEO)
-      XCTAssertTrue(cOpts.output_face_blendshapes && cOpts.output_pose_segmentation_masks)
-      XCTAssertEqual(cOpts.min_face_suppression_threshold, 0.4, accuracy: 1e-6)
+      #expect(cOpts.running_mode == MP_RUNNING_MODE_VIDEO)
+      #expect(cOpts.output_face_blendshapes == true && cOpts.output_pose_segmentation_masks == true)
+      #expect(
+        cOpts.min_face_suppression_threshold.isApproximatelyEqual(to: 0.4, absoluteTolerance: 1e-6))
     }
 
     let manual = HolisticLandmarkerResult(
       faceLandmarks: [], poseLandmarks: [NormalizedLandmark(x: 0.2, y: 0.4, z: 0.1)],
       poseWorldLandmarks: [], leftHandLandmarks: [], leftHandWorldLandmarks: [],
       rightHandLandmarks: [], rightHandWorldLandmarks: [], timestampInMilliseconds: 99)
-    XCTAssertEqual(manual, manual)
+    #expect(manual == manual)
 
-    XCTAssertThrowsError(try HolisticLandmarker(options: o)) {
-      XCTAssertEqual(($0 as? TasksError)?.code, .invalidArgument)
-      XCTAssertEqual(($0 as NSError).domain, TasksError.errorDomain)
+    let emptyOptionsError = try #require(throws: TasksError.self) {
+      try HolisticLandmarker(options: o)
     }
+    #expect(emptyOptionsError.code == .invalidArgument)
+    #expect((emptyOptionsError as NSError).domain == TasksError.errorDomain)
     let path = try Self.resource("holistic_landmarker", "task")
     let base = BaseOptions(modelAssetPath: path)
     let badLive = HolisticLandmarkerOptions(baseOptions: base, runningMode: .liveStream)
@@ -105,7 +125,7 @@ final class HolisticLandmarkerSwiftTests: XCTestCase {
     assertInvalidArg { try HolisticLandmarker(options: badImg) }
   }
 
-  func testImageVideoLiveStreamAndOrientationErrors() throws {
+  @Test func `image video live stream and orientation errors`() async throws {
     let path = try Self.resource("holistic_landmarker", "task")
     let image = try Self.loadImage("male_full_height_hands")
     let landmarker = try HolisticLandmarker(modelPath: path)
@@ -121,11 +141,11 @@ final class HolisticLandmarkerSwiftTests: XCTestCase {
 
     let res0 = try landmarker.detect(image: image)
     try Self.assertHolisticLandmarks(res0)
-    XCTAssertTrue(res0.faceBlendshapes == nil && res0.poseSegmentationMask == nil)
+    #expect(res0.faceBlendshapes == nil && res0.poseSegmentationMask == nil)
 
     let empty = try HolisticLandmarker(modelPath: path).detect(image: try Self.loadImage("cat"))
-    XCTAssertTrue(
-      empty.faceLandmarks.isEmpty && empty.faceBlendshapes == nil
+    #expect(
+      empty.faceLandmarks.isEmpty == true && empty.faceBlendshapes == nil
         && empty.poseSegmentationMask == nil)
 
     let buf = try Data(contentsOf: URL(fileURLWithPath: path))
@@ -135,10 +155,10 @@ final class HolisticLandmarkerSwiftTests: XCTestCase {
         outputPoseSegmentationMasks: true))
     let fullRes = try full.detect(image: image)
     try Self.assertHolisticLandmarks(fullRes)
-    XCTAssertEqual(fullRes.faceBlendshapes?.categories.count, 52)
-    XCTAssertEqual(fullRes.faceBlendshapes?.categories.first?.categoryName, "_neutral")
-    let mask = try XCTUnwrap(fullRes.poseSegmentationMask)
-    XCTAssertTrue(
+    #expect(fullRes.faceBlendshapes?.categories.count == 52)
+    #expect(fullRes.faceBlendshapes?.categories.first?.categoryName == "_neutral")
+    let mask = try #require(fullRes.poseSegmentationMask)
+    #expect(
       mask.width == Int(image.width) && mask.height == Int(image.height)
         && mask.dataType == .float32)
 
@@ -147,29 +167,25 @@ final class HolisticLandmarkerSwiftTests: XCTestCase {
     assertInvalidArg { try video.detect(videoFrame: image, timestampInMilliseconds: -1) }
     for ts in [0, 33] {
       let r = try video.detect(videoFrame: image, timestampInMilliseconds: ts)
-      XCTAssertEqual(r.timestampInMilliseconds, ts)
+      #expect(r.timestampInMilliseconds == ts)
       try Self.assertHolisticLandmarks(r)
     }
     assertInvalidArg { try video.detect(videoFrame: image, timestampInMilliseconds: 10) }
 
-    let delivered = expectation(description: "live stream result")
+    let collector = LiveStreamCollector<LiveStreamEvent<HolisticLandmarkerResult>>()
     let live = try HolisticLandmarker(
       options: .init(
         baseOptions: .init(modelAssetPath: path), runningMode: .liveStream,
         liveStreamResultHandler: { outcome, ts in
-          XCTAssertEqual(ts, 10)
-          do {
-            let liveRes = try outcome.get()
-            XCTAssertEqual(liveRes.timestampInMilliseconds, 10)
-            try Self.assertHolisticLandmarks(liveRes)
-          } catch {
-            XCTFail("Unexpected live stream error: \(error)")
-          }
-          delivered.fulfill()
+          collector.record(outcome, timestampInMilliseconds: ts)
         }))
     assertInvalidArg { try live.detectAsync(image: image, timestampInMilliseconds: -1) }
     try live.detectAsync(image: image, timestampInMilliseconds: 10)
     assertInvalidArg { try live.detectAsync(image: image, timestampInMilliseconds: 5) }
-    wait(for: [delivered], timeout: 10.0)
+    let event = try await collector.next(timeout: .seconds(10))
+    #expect(event.timestampInMilliseconds == 10)
+    let liveRes = try event.outcome.get()
+    #expect(liveRes.timestampInMilliseconds == 10)
+    try Self.assertHolisticLandmarks(liveRes)
   }
 }

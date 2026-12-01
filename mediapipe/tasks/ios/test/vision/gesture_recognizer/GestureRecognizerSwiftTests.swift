@@ -15,26 +15,13 @@
 import CoreGraphics
 import Foundation
 import MediaPipeTasksGestureRecognizer
+import MediaPipeTasksTestCommon
 import Testing
 import UIKit
 import third_party_mediapipe_tasks_c_components_containers_category
 import third_party_mediapipe_tasks_c_vision_gesture_recognizer_gesture_recognizer_result
 
 private final class BundleToken {}
-
-private final class LiveStreamCollector: @unchecked Sendable {
-  private let lock = NSLock()
-  private let sem = DispatchSemaphore(value: 0)
-  private var stored: (Result<GestureRecognizerResult, any Error>, Int)?
-
-  func record(_ outcome: Result<GestureRecognizerResult, any Error>, timestamp: Int) {
-    lock.withLock { if stored == nil { stored = (outcome, timestamp) } }
-    sem.signal()
-  }
-
-  func wait() -> Bool { sem.wait(timeout: .now() + 5.0) == .success }
-  var firstEvent: (Result<GestureRecognizerResult, any Error>, Int)? { lock.withLock { stored } }
-}
 
 private enum Fixture {
   static let modelName = "gesture_recognizer"
@@ -247,21 +234,20 @@ struct GestureRecognizerSwiftTests {
   }
 
   @Test func `recognizeAsync in liveStream mode delivers result and rejects non-monotonic timestamps`()
-    throws
+    async throws
   {
     let thumb = try loadImage("thumb_up")
-    let collector = LiveStreamCollector()
+    let collector = LiveStreamCollector<LiveStreamEvent<GestureRecognizerResult>>()
     let live = try makeRecognizer(mode: .liveStream) { res, ts in
-      collector.record(res, timestamp: ts)
+      collector.record(res, timestampInMilliseconds: ts)
     }
     try live.recognizeAsync(image: thumb, timestampInMilliseconds: 100)
     #expect(throws: TasksError.self) {
       try live.recognizeAsync(image: thumb, timestampInMilliseconds: 50)
     }
-    #expect(collector.wait() == true)
-    let event = try #require(collector.firstEvent)
-    let liveResult = try event.0.get()
-    #expect(event.1 == 100)
+    let event = try await collector.next(timeout: .seconds(10))
+    let liveResult = try event.outcome.get()
+    #expect(event.timestampInMilliseconds == 100)
     #expect(liveResult.timestampInMilliseconds == 100)
     try expectSingleHand(liveResult, label: "Thumb_Up")
   }

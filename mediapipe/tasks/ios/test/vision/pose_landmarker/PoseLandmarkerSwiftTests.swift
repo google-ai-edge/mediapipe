@@ -15,6 +15,8 @@
 import CoreGraphics
 import Foundation
 import MediaPipeTasksPoseLandmarker
+import MediaPipeTasksTestCommon
+import RealModule
 import Testing
 import UIKit
 
@@ -44,13 +46,23 @@ struct PoseLandmarkerSwiftTests {
     #expect(result.worldLandmarks.count == 1, sourceLocation: sourceLocation)
     #expect(pose.count == 33, sourceLocation: sourceLocation)
     #expect(worldPose.count == 33, sourceLocation: sourceLocation)
-    #expect(abs(nose.x - 0.4649) < 0.1, sourceLocation: sourceLocation)
-    #expect(abs(nose.y - 0.4228) < 0.1, sourceLocation: sourceLocation)
-    #expect(abs(nose.z - (-0.1500)) < 0.1, sourceLocation: sourceLocation)
+    #expect(
+      nose.x.isApproximatelyEqual(to: 0.4649, absoluteTolerance: 0.1),
+      sourceLocation: sourceLocation)
+    #expect(
+      nose.y.isApproximatelyEqual(to: 0.4228, absoluteTolerance: 0.1),
+      sourceLocation: sourceLocation)
+    #expect(
+      nose.z.isApproximatelyEqual(to: -0.1500, absoluteTolerance: 0.1),
+      sourceLocation: sourceLocation)
     #expect(nose.visibility != nil, sourceLocation: sourceLocation)
     #expect(nose.presence != nil, sourceLocation: sourceLocation)
-    #expect(abs(worldNose.x - (-0.0852)) < 0.1, sourceLocation: sourceLocation)
-    #expect(abs(worldNose.y - (-0.6153)) < 0.1, sourceLocation: sourceLocation)
+    #expect(
+      worldNose.x.isApproximatelyEqual(to: -0.0852, absoluteTolerance: 0.1),
+      sourceLocation: sourceLocation)
+    #expect(
+      worldNose.y.isApproximatelyEqual(to: -0.6153, absoluteTolerance: 0.1),
+      sourceLocation: sourceLocation)
   }
 
   @Test
@@ -122,7 +134,7 @@ struct PoseLandmarkerSwiftTests {
   }
 
   @Test
-  func `detect video and live stream modes`() throws {
+  func `detect video and live stream modes`() async throws {
     let base = BaseOptions(modelAssetPath: try Self.resourcePath("pose_landmarker.task"))
     let poseImage = try Self.loadMPImage("pose.jpg")
     let videoLandmarker = try PoseLandmarker(
@@ -142,30 +154,22 @@ struct PoseLandmarkerSwiftTests {
       _ = try videoLandmarker.detect(videoFrame: poseImage, timestampInMilliseconds: 33)
     }
 
-    let semaphore = DispatchSemaphore(value: 0)
-    let lock = NSLock()
-    nonisolated(unsafe) var delivered: (Result<PoseLandmarkerResult, any Error>, Int)?
+    let collector = LiveStreamCollector<LiveStreamEvent<PoseLandmarkerResult>>()
     let streamLandmarker = try PoseLandmarker(
       options: PoseLandmarkerOptions(
         baseOptions: base, runningMode: .liveStream, outputSegmentationMasks: true,
         liveStreamResultHandler: { outcome, ts in
-          lock.withLock {
-            if delivered == nil {
-              delivered = (outcome, ts)
-              semaphore.signal()
-            }
-          }
+          collector.record(outcome, timestampInMilliseconds: ts)
         }))
     #expect(throws: TasksError.self) { _ = try streamLandmarker.detect(image: poseImage) }
     #expect(throws: TasksError.self) {
       try streamLandmarker.detectAsync(image: poseImage, timestampInMilliseconds: -1)
     }
     try streamLandmarker.detectAsync(image: poseImage, timestampInMilliseconds: 42)
-    #expect(semaphore.wait(timeout: .now() + .seconds(10)) == .success)
-    let (outcome, callbackTs) = try #require(lock.withLock { delivered })
-    let streamResult = try outcome.get()
+    let event = try await collector.next(timeout: .seconds(10))
+    let streamResult = try event.outcome.get()
     try Self.assertPoseMatchesExpected(streamResult)
     #expect(streamResult.segmentationMasks?.count == 1)
-    #expect(callbackTs == 42)
+    #expect(event.timestampInMilliseconds == 42)
   }
 }

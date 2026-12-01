@@ -14,12 +14,15 @@
 
 import Foundation
 import MediaPipeTasksTextEmbedder
-import XCTest
+import RealModule
+import Testing
 
 /// Unit tests for `TextEmbedder` across MobileBERT, Gecko, and EmbeddingGemma models.
-final class TextEmbedderTests: XCTestCase {
+struct TextEmbedderTests {
 
-  static let bundle = Bundle(for: TextEmbedderTests.self)
+  private final class BundleToken {}
+
+  static let bundle = Bundle(for: BundleToken.self)
 
   static let bertModelPath = bundle.path(
     forResource: "mobilebert_embedding_with_metadata",
@@ -35,62 +38,66 @@ final class TextEmbedderTests: XCTestCase {
 
   static let cosineSimilarityThreshold: Double = 0.95
 
-  func assertEqualErrorDescriptions(
-    _ error: Error, expectedLocalizedDescription: String
-  ) {
-    XCTAssertEqual(
-      error.localizedDescription,
-      expectedLocalizedDescription)
-  }
-
   func assertTextEmbedderResultHasOneEmbedding(
-    _ textEmbedderResult: TextEmbedderResult
+    _ textEmbedderResult: TextEmbedderResult,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) {
-    XCTAssertEqual(textEmbedderResult.embeddingResult.embeddings.count, 1)
+    #expect(
+      textEmbedderResult.embeddingResult.embeddings.count == 1,
+      sourceLocation: sourceLocation
+    )
   }
 
   func assertEmbeddingIsFloat(
-    _ embedding: Embedding
+    _ embedding: Embedding,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) {
-    XCTAssertNil(embedding.quantizedEmbedding)
-    XCTAssertNotNil(embedding.floatEmbedding)
+    #expect(embedding.quantizedEmbedding == nil, sourceLocation: sourceLocation)
+    #expect(embedding.floatEmbedding != nil, sourceLocation: sourceLocation)
   }
 
   func assertEmbedding(
     _ floatEmbedding: [Float],
     hasCount embeddingCount: Int,
-    hasFirstValue firstValue: Float
+    hasFirstValue firstValue: Float,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) {
-    XCTAssertEqual(floatEmbedding.count, embeddingCount)
-    XCTAssertEqual(
-      floatEmbedding[0],
-      firstValue,
-      accuracy:
-        TextEmbedderTests.floatDiffTolerance)
+    #expect(floatEmbedding.count == embeddingCount, sourceLocation: sourceLocation)
+    #expect(
+      floatEmbedding[0].isApproximatelyEqual(
+        to: firstValue,
+        absoluteTolerance: TextEmbedderTests.floatDiffTolerance),
+      sourceLocation: sourceLocation
+    )
   }
 
   func assertFloatEmbeddingResultsForEmbed(
     text: String,
     using textEmbedder: TextEmbedder,
     hasCount embeddingCount: Int,
-    hasFirstValue firstValue: Float
+    hasFirstValue firstValue: Float,
+    sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> Embedding {
     let textEmbedderResult = try textEmbedder.embed(text: text)
-    assertTextEmbedderResultHasOneEmbedding(textEmbedderResult)
-    assertEmbeddingIsFloat(textEmbedderResult.embeddingResult.embeddings[0])
-    let floatEmbedding = try XCTUnwrap(
-      textEmbedderResult.embeddingResult.embeddings[0].floatEmbedding)
+    assertTextEmbedderResultHasOneEmbedding(textEmbedderResult, sourceLocation: sourceLocation)
+    assertEmbeddingIsFloat(
+      textEmbedderResult.embeddingResult.embeddings[0],
+      sourceLocation: sourceLocation)
+    let floatEmbedding = try #require(
+      textEmbedderResult.embeddingResult.embeddings[0].floatEmbedding,
+      sourceLocation: sourceLocation)
     assertEmbedding(
       floatEmbedding,
       hasCount: embeddingCount,
-      hasFirstValue: firstValue)
+      hasFirstValue: firstValue,
+      sourceLocation: sourceLocation)
 
     return textEmbedderResult.embeddingResult.embeddings[0]
   }
 
-  func testEmbedWithBertSucceeds() throws {
+  @Test func `embed with bert succeeds`() throws {
 
-    let modelPath = try XCTUnwrap(TextEmbedderTests.bertModelPath)
+    let modelPath = try #require(TextEmbedderTests.bertModelPath)
     let textEmbedder = try TextEmbedder(modelPath: modelPath)
 
     let embedding1 = try assertFloatEmbeddingResultsForEmbed(
@@ -109,12 +116,11 @@ final class TextEmbedderTests: XCTestCase {
       embedding1: embedding1,
       embedding2: embedding2)
 
-    XCTAssertGreaterThanOrEqual(
-      cosineSimilarity, TextEmbedderTests.cosineSimilarityThreshold)
+    #expect(cosineSimilarity >= TextEmbedderTests.cosineSimilarityThreshold)
   }
 
-  func testEmbedWithGeckoSucceeds() throws {
-    let modelPath = try XCTUnwrap(
+  @Test func `embed with gecko succeeds`() throws {
+    let modelPath = try #require(
       TextEmbedderTests.bundle.path(forResource: "gecko", ofType: "task"))
     let textEmbedder = try TextEmbedder(modelPath: modelPath)
 
@@ -127,11 +133,11 @@ final class TextEmbedderTests: XCTestCase {
       textFormatContext: textFormatContext)
 
     assertTextEmbedderResultHasOneEmbedding(result)
-    XCTAssertEqual(result.embeddingResult.embeddings[0].floatEmbedding?.count, 768)
+    #expect(result.embeddingResult.embeddings[0].floatEmbedding?.count == 768)
   }
 
-  func testEmbedWithEmbeddingGemmaSucceeds() throws {
-    let modelPath = try XCTUnwrap(
+  @Test func `embed with embedding gemma succeeds`() throws {
+    let modelPath = try #require(
       TextEmbedderTests.bundle.path(forResource: "embedding_gemma", ofType: "task"))
     let textEmbedder = try TextEmbedder(modelPath: modelPath)
 
@@ -144,41 +150,44 @@ final class TextEmbedderTests: XCTestCase {
       textFormatContext: textFormatContext)
 
     assertTextEmbedderResultHasOneEmbedding(result1)
-    XCTAssertEqual(result1.embeddingResult.embeddings[0].floatEmbedding?.count, 768)
+    #expect(result1.embeddingResult.embeddings[0].floatEmbedding?.count == 768)
 
     let result2 = try textEmbedder.embed(
       text: TextEmbedderTests.text2,
       textFormatContext: textFormatContext)
 
     assertTextEmbedderResultHasOneEmbedding(result2)
-    XCTAssertEqual(result2.embeddingResult.embeddings[0].floatEmbedding?.count, 768)
+    #expect(result2.embeddingResult.embeddings[0].floatEmbedding?.count == 768)
 
     let cosineSimilarity = try TextEmbedder.cosineSimilarity(
       embedding1: result1.embeddingResult.embeddings[0],
       embedding2: result2.embeddingResult.embeddings[0])
 
-    XCTAssertEqual(cosineSimilarity, 0.52, accuracy: 0.05)
+    #expect(cosineSimilarity.isApproximatelyEqual(to: 0.52, absoluteTolerance: 0.05))
   }
 
-  func testEmbedWithL2NormalizeAndQuantizeOptionsSucceeds() throws {
-    let modelPath = try XCTUnwrap(TextEmbedderTests.bertModelPath)
+  @Test func `embed with L2 normalize and quantize options succeeds`() throws {
+    let modelPath = try #require(TextEmbedderTests.bertModelPath)
 
     var normalizedOptions = TextEmbedderOptions()
     normalizedOptions.baseOptions.modelAssetPath = modelPath
     normalizedOptions.l2Normalize = true
     let normalizedEmbedder = try TextEmbedder(options: normalizedOptions)
     let normalizedResult = try normalizedEmbedder.embed(text: TextEmbedderTests.text1)
-    let normalizedValues = try XCTUnwrap(
+    let normalizedValues = try #require(
       normalizedResult.embeddingResult.embeddings.first?.floatEmbedding)
     let normSquared = normalizedValues.reduce(Float.zero) { $0 + $1 * $1 }
-    XCTAssertEqual(normSquared, 1.0, accuracy: TextEmbedderTests.floatDiffTolerance)
+    #expect(
+      normSquared.isApproximatelyEqual(
+        to: 1.0, absoluteTolerance: TextEmbedderTests.floatDiffTolerance)
+    )
 
     var quantizedOptions = normalizedOptions
     quantizedOptions.quantize = true
     let quantizedEmbedder = try TextEmbedder(options: quantizedOptions)
     let quantizedResult = try quantizedEmbedder.embed(text: TextEmbedderTests.text1)
-    let quantizedEmbedding = try XCTUnwrap(quantizedResult.embeddingResult.embeddings.first)
-    XCTAssertNil(quantizedEmbedding.floatEmbedding)
-    XCTAssertEqual(quantizedEmbedding.quantizedEmbedding?.count, 512)
+    let quantizedEmbedding = try #require(quantizedResult.embeddingResult.embeddings.first)
+    #expect(quantizedEmbedding.floatEmbedding == nil)
+    #expect(quantizedEmbedding.quantizedEmbedding?.count == 512)
   }
 }
