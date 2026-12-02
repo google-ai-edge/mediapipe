@@ -14,7 +14,7 @@
 
 # Placeholder for internal Python strict library compatibility macro.
 
-# Placeholder for internal Python strict library and test compatibility macro.
+# Placeholder: load py_library
 
 package(default_visibility = ["//visibility:public"])
 

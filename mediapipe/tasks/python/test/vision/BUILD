@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Placeholder for internal Python strict contrib test macro and library compatibility macro.
+# Placeholder: load py_library
 # Placeholder: load py_test
 
 licenses(["notice"])
