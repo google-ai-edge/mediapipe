@@ -12,144 +12,144 @@ def wasm_files():
 
     http_file(
         name = "com_google_mediapipe_tasks_web_vision_wasm_vision_wasm_module_internal_wasm",
-        sha256 = "2eae9617921dca98a8f5243fa901629997b4f7e217ec500abbe3560793c75b46",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/vision/wasm/vision_wasm_module_internal.wasm?generation=1796163517692230"],
+        sha256 = "3c0131e1f38899fe6bff75802f3dfbc20deeb593c2e31f65ff2231b30119d360",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/vision/wasm/vision_wasm_module_internal.wasm?generation=1796231817340729"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_vision_wasm_vision_wasm_module_internal_js",
-        sha256 = "58a6a7e1c6ef2eccec6d127a6ec4ef440f2baa1613612649cacaa9ac3a007fae",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/vision/wasm/vision_wasm_module_internal.js?generation=1796163518354312"],
+        sha256 = "ae9b7df294580e0d3d470425d86d10ce11c367f241f42b5e3c0ff0a646219b67",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/vision/wasm/vision_wasm_module_internal.js?generation=1796231818345601"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_vision_wasm_vision_wasm_internal_wasm",
-        sha256 = "58d90e053d07a18466e92c71274d765e65626d32988605a0b0bcca62ac569bb1",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/vision/wasm/vision_wasm_internal.wasm?generation=1796163519424212"],
+        sha256 = "76b82fd4e4a64b3184cb49c675bf3fbdc0ac779364d51bfaff0ea7e5b6520d56",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/vision/wasm/vision_wasm_internal.wasm?generation=1796231819675932"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_vision_wasm_vision_wasm_internal_js",
-        sha256 = "e594d99b56d5a5b9731f0455143d7d4c6d572a0affa52c5d63216589a040e21f",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/vision/wasm/vision_wasm_internal.js?generation=1796163520091876"],
+        sha256 = "4397a6aa43fbaee9df21b0e3170200e5340d76370adf31375f753ffca22433f9",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/vision/wasm/vision_wasm_internal.js?generation=1796231820670603"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_text_wasm_text_wasm_module_internal_wasm",
-        sha256 = "14ad30aff9cf84b409ce49120ec4b9a4c3c6c8227cc4cdfc3ec47172f7e7a382",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/text/wasm/text_wasm_module_internal.wasm?generation=1796163521329261"],
+        sha256 = "1435a8989fbb899cac102648942ccaece93a8b56025f3ac7c3e659b39e318829",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/text/wasm/text_wasm_module_internal.wasm?generation=1796231825035269"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_text_wasm_text_wasm_module_internal_js",
-        sha256 = "662e0f967c5d08292f6565219bf1ef8bb57a77022416738fef6107264a7fe7dd",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/text/wasm/text_wasm_module_internal.js?generation=1796163521978342"],
+        sha256 = "3aec93b44c6bdccddbb92613da4783497ba380a15090c8bea85be58acb63c2ea",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/text/wasm/text_wasm_module_internal.js?generation=1796231825984786"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_text_wasm_text_wasm_internal_wasm",
-        sha256 = "3b7c1b9a975953da2f15b4fdd3e42807a60373b172d59d42fa9e1ed62e924acc",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/text/wasm/text_wasm_internal.wasm?generation=1796163523177325"],
+        sha256 = "b444673c7702ac08bbef67cc6a851832b03b6b4282d10ae958c3ac4a2543e9b9",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/text/wasm/text_wasm_internal.wasm?generation=1796231828698962"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_text_wasm_text_wasm_internal_js",
-        sha256 = "1c1a9e6466746357ff3b56ee8995667b15059c51e4e431b9308e5f483bd4d606",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/text/wasm/text_wasm_internal.js?generation=1796163523826910"],
+        sha256 = "215eb71c1dd624126a616a3536276541147c7d50314941e3ef5f9d8b327b978d",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/text/wasm/text_wasm_internal.js?generation=1796231829627070"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_retrieval_wasm_retrieval_wasm_module_internal_wasm",
-        sha256 = "416334c01af59e85ab1f7bfddc4ecbcb58e4f6d8199db67aca411e811cda5844",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/retrieval/wasm/retrieval_wasm_module_internal.wasm?generation=1796163525914257"],
+        sha256 = "6b3fe69841fc6ce3440edcae7bce1f84a43350bcc8cdd7cf6dfd5f7e6788ee2f",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/retrieval/wasm/retrieval_wasm_module_internal.wasm?generation=1796231831657107"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_retrieval_wasm_retrieval_wasm_module_internal_js",
-        sha256 = "bd4748108e95e3149eeb0ecc053bfe4f652d0f2b3890374188e72f373f5ce14e",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/retrieval/wasm/retrieval_wasm_module_internal.js?generation=1796163526581515"],
+        sha256 = "9dd306a58ce9b9f3b7b6115559e9465620f24f6bf204f62036f0def2aed86bc9",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/retrieval/wasm/retrieval_wasm_module_internal.js?generation=1796231832596789"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_retrieval_wasm_retrieval_wasm_internal_wasm",
-        sha256 = "75fc8ae2991f8acbb4318f83f9ccc277716cf2f4b594880e181fa6125dbb7b4f",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/retrieval/wasm/retrieval_wasm_internal.wasm?generation=1796163527873345"],
+        sha256 = "8dd1630793fe5e2c1c8598e2f2c3a34ac08a0892146891c5173c59fb19d1f665",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/retrieval/wasm/retrieval_wasm_internal.wasm?generation=1796231834726709"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_retrieval_wasm_retrieval_wasm_internal_js",
-        sha256 = "b6fb057ccb714ff8943dc5aebaa22fa96ab614f33aa0787ce621297d4d6cd8a2",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/retrieval/wasm/retrieval_wasm_internal.js?generation=1796163528537077"],
+        sha256 = "191e35fa7baed9038124e09220bb930fc5cd36cb8ea28477bb604a2c5d5dbed7",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/retrieval/wasm/retrieval_wasm_internal.js?generation=1796231835654118"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_genai_wasm_genai_wasm_module_internal_wasm",
-        sha256 = "d6e64868b145db6e2095771234e4273fddc270d4ea58ed59f27f3bbb74215f2e",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/genai/wasm/genai_wasm_module_internal.wasm?generation=1796163529889352"],
+        sha256 = "0bd2d59869f33787893c47525aed168d3cb6c9ab6bb8b3b35636f235b85d4439",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/genai/wasm/genai_wasm_module_internal.wasm?generation=1796231942099870"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_genai_wasm_genai_wasm_module_internal_js",
-        sha256 = "044268b454d1386f63c6c7ea7926cf1b106c82e3190313eac11c3ad6c6afa67a",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/genai/wasm/genai_wasm_module_internal.js?generation=1796163530638591"],
+        sha256 = "8232e41bfc4f7c52f326cf24b77e728758fe530862bb9751fd5c72325ced3c89",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/genai/wasm/genai_wasm_module_internal.js?generation=1796231943124937"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_genai_wasm_genai_wasm_internal_wasm",
-        sha256 = "b0f16d312f209773c79e8688436f59c4726b2341661afe2b9784ca92594114d2",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/genai/wasm/genai_wasm_internal.wasm?generation=1796163531993521"],
+        sha256 = "2a5153ed8068744195cb4a80e8cdefa10d61fb52c83dcc3b3f27558f6487581b",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/genai/wasm/genai_wasm_internal.wasm?generation=1796232004314747"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_genai_wasm_genai_wasm_internal_js",
-        sha256 = "a3f7fbd51dbe9c6c57e1b2582b89c87bc362722b8eb2e163303c6bb96bb67df4",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/genai/wasm/genai_wasm_internal.js?generation=1796163532637544"],
+        sha256 = "f862ad16468d9ae192ebbd888ea395a11665e89bf2835f23a6e3c6e1e788a1b0",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/genai/wasm/genai_wasm_internal.js?generation=1796232006086637"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_decision_wasm_decision_wasm_module_internal_wasm",
-        sha256 = "581b8ab02817685c5fb432773d6aa7fd4daa179d35865c85dfe9c34384e0c5f0",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/decision/wasm/decision_wasm_module_internal.wasm?generation=1796163533980601"],
+        sha256 = "094ef525d5aee3696633bec0c2ee99ba486f382605289a8be5c407dd26675ff2",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/decision/wasm/decision_wasm_module_internal.wasm?generation=1796232008767439"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_decision_wasm_decision_wasm_module_internal_js",
-        sha256 = "e90e1a9a6fbcbabc61ee67bf2753eee378a0a71858eaeaadbbdf8a1ade8b6ac6",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/decision/wasm/decision_wasm_module_internal.js?generation=1796163534613608"],
+        sha256 = "d683cecd871387682e23f3133c03f086a307670432c7c23f31a78a838552110d",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/decision/wasm/decision_wasm_module_internal.js?generation=1796232055127851"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_decision_wasm_decision_wasm_internal_wasm",
-        sha256 = "f984ebfb0bdfd6e3ce1692e2cd15428809832a52d5b98d8e014fb2a405a60c6c",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/decision/wasm/decision_wasm_internal.wasm?generation=1796163536130369"],
+        sha256 = "789c004eb57564f7eca036814e61bd7b2290ec86af729f911cadc78d5db2db17",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/decision/wasm/decision_wasm_internal.wasm?generation=1796232058758138"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_decision_wasm_decision_wasm_internal_js",
-        sha256 = "59246a844740e5e3044c52afa27dfc0b1b2f23b8dc68ffda36daf9d2258c4df4",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/decision/wasm/decision_wasm_internal.js?generation=1796163536789667"],
+        sha256 = "2600a69713b6f088cdb7449cbcc38a0ec98f6f9c864da8f6e7c02cb6dde78692",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/decision/wasm/decision_wasm_internal.js?generation=1796232059696705"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_audio_wasm_audio_wasm_module_internal_wasm",
-        sha256 = "6da382deec4083ffe6e0f3a5f9451bba9f1bb79c713970c0d8ceccd461b05972",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/audio/wasm/audio_wasm_module_internal.wasm?generation=1796163538033881"],
+        sha256 = "275504f8b88c346c2e86e7a7d9eec8f28416d43ef11e9248d05be04eabf5f446",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/audio/wasm/audio_wasm_module_internal.wasm?generation=1796232062195858"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_audio_wasm_audio_wasm_module_internal_js",
-        sha256 = "ada1de278bfd8ebd5f62789fd3d9a35c921120f3e697403d7ec4d72a4609fd21",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/audio/wasm/audio_wasm_module_internal.js?generation=1796163538672748"],
+        sha256 = "ca9f4457784b8cb31f21b7c74316e0a6b4597d051e38fdaf1259e07cdc00788f",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/audio/wasm/audio_wasm_module_internal.js?generation=1796232063092635"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_audio_wasm_audio_wasm_internal_wasm",
-        sha256 = "6591816db85895fc034b4cac1a4895f9eb10a83261d45a72b52e9e861e74d28e",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/audio/wasm/audio_wasm_internal.wasm?generation=1796163541102180"],
+        sha256 = "f9010b68c7f64c2b147f24c0553279224c7e40da5f0ad0507a458213b5f0a62f",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/audio/wasm/audio_wasm_internal.wasm?generation=1796232065514885"],
     )
 
     http_file(
         name = "com_google_mediapipe_tasks_web_audio_wasm_audio_wasm_internal_js",
-        sha256 = "2afcbf9ef0c2a83f1f64b1c741358d21f31c8e917e5dd1e82f80d38b3207fe55",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/audio/wasm/audio_wasm_internal.js?generation=1796163541726641"],
+        sha256 = "987f46ccf23364381b016fc81a0c9e1cc32a28181f73702329b31b8c0058dac9",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/wasm/tasks/web/audio/wasm/audio_wasm_internal.js?generation=1796232066481345"],
     )
