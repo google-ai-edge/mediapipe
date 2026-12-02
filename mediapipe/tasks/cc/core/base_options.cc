@@ -286,6 +286,19 @@ proto::BaseOptions ConvertBaseOptionsToProto(BaseOptions* base_options,
              gpu->backend() == ProtoGpu::WEBGPU)) {
           gpu->set_precision(ProtoGpu::FP32);
         }
+        // TODO: Remove once the LiteRT WebGPU delegate works with
+        // a GPU environment created from EGL options, or once libmediapipe.so
+        // links an OpenCL-capable accelerator on Linux (AUTOMATIC must then be
+        // left to the accelerator). On desktop Linux Python, libmediapipe.so
+        // only links ml_drift_webgpu_accelerator, so AUTOMATIC already
+        // resolves to WebGPU. Say so explicitly: the LiteRT inference runner
+        // must not share its EGL context with LiteRT when the backend is
+        // WebGPU.
+        if (base_options->host_environment ==
+                HostEnvironment::HOST_ENVIRONMENT_PYTHON &&
+            gpu->backend() == ProtoGpu::AUTOMATIC) {
+          gpu->set_backend(ProtoGpu::WEBGPU);
+        }
 #endif
       } else {
         base_options_proto.mutable_acceleration()

@@ -347,7 +347,22 @@ absl::StatusOr<litert::Environment> InitializeLiteRtEnvironment(
 #endif  // defined(__EMSCRIPTEN__)
 
 #if MEDIAPIPE_OPENGL_ES_VERSION >= MEDIAPIPE_OPENGL_ES_31
-  if (gl_context != nullptr) {
+  bool share_egl_context = gl_context != nullptr;
+#if defined(__linux__) && !defined(__ANDROID__)
+  // TODO: Remove once the LiteRT WebGPU delegate works with a GPU
+  // environment created from EGL options. The EGL options make LiteRT create
+  // its GPU environment up front. The WebGPU delegate then creates its own
+  // device without adding it to the environment options, and allocating
+  // managed WebGPU tensor buffers fails ("Failed to create custom tensor
+  // buffer"). WebGPU cannot share GL buffers anyway, so let the delegate create
+  // the GPU environment, as LiteRT-LM does.
+  if (options.has_gpu() &&
+      options.gpu().backend() ==
+          InferenceCalculatorOptions::Delegate::LiteRt::Gpu::WEBGPU) {
+    share_egl_context = false;
+  }
+#endif  // defined(__linux__) && !defined(__ANDROID__)
+  if (share_egl_context) {
     // We expect EGL context and display to outlive the LiteRT environment.
     environment_options.push_back(litert::EnvironmentOptions::Option{
         /*.tag=*/litert::EnvironmentOptions::Tag::kEglContext,

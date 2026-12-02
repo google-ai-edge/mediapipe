@@ -132,6 +132,35 @@ TEST(BaseOptionsTest, LiteRtGpuDefaultsToFp32OnDesktopLinuxPython) {
             mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu::FP16);
 }
 
+TEST(BaseOptionsTest, LiteRtGpuBackendIsWebGpuOnDesktopLinuxPython) {
+  using ProtoGpu = mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu;
+  BaseOptions base_options;
+  base_options.delegate = BaseOptions::Delegate::GPU;
+
+  // Non-Python callers keep the AUTOMATIC backend.
+  proto::BaseOptions proto =
+      ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
+  ASSERT_TRUE(proto.acceleration().litert().has_gpu());
+  EXPECT_EQ(proto.acceleration().litert().gpu().backend(), ProtoGpu::AUTOMATIC);
+
+  // Desktop Linux Python only links the WebGPU accelerator, so AUTOMATIC is
+  // made explicit there.
+  base_options.host_environment = HostEnvironment::HOST_ENVIRONMENT_PYTHON;
+  proto = ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
+#if defined(__linux__) && !defined(__ANDROID__)
+  EXPECT_EQ(proto.acceleration().litert().gpu().backend(), ProtoGpu::WEBGPU);
+#else
+  EXPECT_EQ(proto.acceleration().litert().gpu().backend(), ProtoGpu::AUTOMATIC);
+#endif
+
+  // An explicitly requested backend is always respected.
+  BaseOptions::GpuOptions opencl_gpu_options;
+  opencl_gpu_options.backend = BaseOptions::GpuOptions::Backend::OPENCL;
+  base_options.delegate_options = opencl_gpu_options;
+  proto = ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
+  EXPECT_EQ(proto.acceleration().litert().gpu().backend(), ProtoGpu::OPENCL);
+}
+
 TEST(DelegateOptionsTest, SucceedCpuOptions) {
   BaseOptions base_options;
   base_options.delegate = BaseOptions::Delegate::CPU;
