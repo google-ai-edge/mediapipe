@@ -85,10 +85,16 @@ struct MpAudioTranscriberResult {
 // To obtain a detailed error, `error_msg` must be a non-null pointer to a
 // `char*`, which will be populated with a newly-allocated error message upon
 // failure. It is the caller's responsibility to free the error message with
-// `MpErrorFree()`.
+// `MpErrorFree()`. This holds for every function below that takes `error_msg`.
 MP_EXPORT MpStatus
 MpAudioTranscriberCreate(const struct MpAudioTranscriberOptions* options,
                          MpAudioTranscriberPtr* transcriber, char** error_msg);
+
+// Validates the non-model fields of `options` (sample rate, model
+// architecture) without opening or loading model files. Returns `kMpOk` if
+// valid.
+MP_EXPORT MpStatus MpAudioTranscriberValidateOptions(
+    const struct MpAudioTranscriberOptions* options, char** error_msg);
 
 // Transcribes a chunk of mono PCM float audio samples in [-1.0, 1.0].
 // If successful, returns `kMpOk` and populates `*result`.
