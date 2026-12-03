@@ -230,7 +230,7 @@ TEST_F(TaskRunnerTest, WrongTimestampOrderInSyncCalls) {
                                        .task_name = kTaskName,
                                        .task_running_mode = kRunningMode}));
   MP_ASSERT_OK_AND_ASSIGN(
-      auto results,
+      [[maybe_unused]] auto results,
       runner->Process({{"in", MakePacket<int>(1).At(Timestamp(1))}}));
   // Sends a packet with an earlier timestamp, which is not allowed.
   auto status_or_results =

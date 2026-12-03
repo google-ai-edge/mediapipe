@@ -53,7 +53,7 @@ TEST(RegexTokenizerTest, TestTokenize) {
 }
 
 TEST(RegexTokenizerTest, TestTokenizeFromFileBuffer) {
-  std::string buffer = LoadBinaryContent(kTestRegexVocabPath);
+  [[maybe_unused]] std::string buffer = LoadBinaryContent(kTestRegexVocabPath);
   auto tokenizer = CreateRegexTokenizer(kRegex, kTestRegexVocabPath);
   auto results = tokenizer->Tokenize("good    morning, i'm your teacher.\n");
   EXPECT_THAT(results.subwords,
@@ -61,7 +61,7 @@ TEST(RegexTokenizerTest, TestTokenizeFromFileBuffer) {
 }
 
 TEST(RegexTokenizerTest, TestLookupId) {
-  std::string buffer = LoadBinaryContent(kTestRegexVocabPath);
+  [[maybe_unused]] std::string buffer = LoadBinaryContent(kTestRegexVocabPath);
   auto tokenizer = CreateRegexTokenizer(kRegex, kTestRegexVocabPath);
   std::vector<std::string> subwords = {"good", "morning", "i'm", "your",
                                        "teacher"};
@@ -74,7 +74,7 @@ TEST(RegexTokenizerTest, TestLookupId) {
 }
 
 TEST(RegexTokenizerTest, TestLookupWord) {
-  std::string buffer = LoadBinaryContent(kTestRegexVocabPath);
+  [[maybe_unused]] std::string buffer = LoadBinaryContent(kTestRegexVocabPath);
   auto tokenizer = CreateRegexTokenizer(kRegex, kTestRegexVocabPath);
   std::vector<int> ids = {52, 1972, 146, 129, 1750};
   std::vector<std::string> subwords = {"good", "morning", "i'm", "your",
@@ -91,7 +91,7 @@ TEST(RegexTokenizerTest, TestGetSpecialTokens) {
   // <PAD> 0
   // <START> 1
   // <UNKNOWN> 2
-  std::string buffer = LoadBinaryContent(kTestRegexVocabPath);
+  [[maybe_unused]] std::string buffer = LoadBinaryContent(kTestRegexVocabPath);
   auto tokenizer = CreateRegexTokenizer(kRegex, kTestRegexVocabPath);
 
   int start_token;

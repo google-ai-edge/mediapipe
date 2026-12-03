@@ -243,7 +243,7 @@ TEST_P(PoseLandmarkerGraphTest, Succeeds) {
             kGoldenMaskSimilarity);
 
   // For visual comparison of segmentation mask output.
-  MP_ASSERT_OK_AND_ASSIGN(auto output_path,
+  MP_ASSERT_OK_AND_ASSIGN([[maybe_unused]] auto output_path,
                           SavePngTestOutput(segmentation_mask_image_frame,
                                             "segmentation_mask_output"));
 }
