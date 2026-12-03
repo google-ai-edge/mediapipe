@@ -22,4 +22,15 @@ package com.google.mediapipe.tasks.core;
 public interface JniConfigContract {
   /** Returns the JNI library name for Vision tasks. */
   String getVisionJniLib();
+
+  /**
+   * Returns the JNI library name for Audio tasks (e.g. AudioTranscriber, TextToSpeech).
+   *
+   * <p>Client {@link JniConfig} implementations that bundle {@code *_no_native} audio targets into
+   * a unified shared library must override this method; otherwise native loading falls back to
+   * {@code "mediapipe_tasks_audio_jni"} and fails at runtime with {@link UnsatisfiedLinkError}.
+   */
+  default String getAudioJniLib() {
+    return "mediapipe_tasks_audio_jni";
+  }
 }

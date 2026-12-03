@@ -16,12 +16,12 @@
 
 package com.google.mediapipe.tasks.audio.texttospeech
 
+import com.google.mediapipe.tasks.core.JniConfig
+
 /** Internal JNI bindings and native library loader for MediaPipe TextToSpeech. */
 internal object MediaPipeTtsJni {
-  private const val JNI_LIB_NAME = "mediapipe_tasks_audio_jni"
-
   init {
-    System.loadLibrary(JNI_LIB_NAME)
+    System.loadLibrary(JniConfig.INSTANCE.audioJniLib)
   }
 
   external fun nativeCreate(

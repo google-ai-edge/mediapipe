@@ -99,20 +99,31 @@ mediapipe_jni_binary(
 )
 
 android_library(
-    name = "audiotranscriber",
+    name = "audiotranscriber_no_native",
     srcs = [
         "audiotranscriber/AudioTranscriber.java",
         "audiotranscriber/AudioTranscriberResult.java",
     ],
+    exports_manifest = 1,
     manifest = "audiotranscriber/AndroidManifest.xml",
     visibility = ["//visibility:public"],
     deps = [
-        ":libmediapipe_tasks_audio_jni_lib",
         "//mediapipe/tasks/cc/core/proto:base_options_java_proto_lite",
-        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core",
+        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:core_java",
+        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:jni_config_stub",
         "//third_party:autovalue",
         "@maven//:androidx_annotation_annotation",
         "@maven//:com_google_guava_guava",
+    ],
+)
+
+android_library(
+    name = "audiotranscriber",
+    visibility = ["//visibility:public"],
+    exports = [
+        ":audiotranscriber_no_native",
+        ":libmediapipe_tasks_audio_jni_lib",
+        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:jni_config_default",
     ],
 )
 
@@ -139,6 +150,7 @@ android_library(
         "//mediapipe/tasks/java/com/google/mediapipe/tasks/components/containers:audiodata",
         "//mediapipe/tasks/java/com/google/mediapipe/tasks/components/containers:classificationresult",
         "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:core_java",
+        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:jni_config_default",
         "//third_party:autovalue",
         "@maven//:androidx_annotation_annotation",
         "@maven//:com_google_guava_guava",

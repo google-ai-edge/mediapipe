@@ -27,6 +27,11 @@ public final class JniConfig {
     public String getVisionJniLib() {
       return "mediapipe_tasks_jni";
     }
+
+    @Override
+    public String getAudioJniLib() {
+      return "mediapipe_tasks_audio_jni";
+    }
   }
 
   private JniConfig() {}

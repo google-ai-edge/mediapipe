@@ -19,6 +19,7 @@ import androidx.annotation.WorkerThread;
 import com.google.auto.value.AutoValue;
 import com.google.mediapipe.tasks.core.BaseOptions;
 import com.google.mediapipe.tasks.core.BaseOptionsUtils;
+import com.google.mediapipe.tasks.core.JniConfig;
 import com.google.mediapipe.tasks.core.TaskOptions;
 import com.google.mediapipe.tasks.core.proto.BaseOptionsProto;
 import java.util.Optional;
@@ -35,12 +36,13 @@ public final class AudioTranscriber implements AutoCloseable {
   private boolean isClosed = false;
 
   static {
+    String jniLib = JniConfig.INSTANCE.getAudioJniLib();
     try {
-      System.loadLibrary("mediapipe_tasks_audio_jni");
+      System.loadLibrary(jniLib);
     } catch (UnsatisfiedLinkError e) {
       // Library might have been loaded manually (e.g. in tests)
       // or unavailable. If unavailable, native methods will fail later.
-      System.err.println("Failed to load mediapipe_tasks_audio_jni: " + e.getMessage());
+      System.err.println("Failed to load " + jniLib + ": " + e.getMessage());
     }
   }
 

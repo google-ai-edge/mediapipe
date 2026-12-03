@@ -30,9 +30,15 @@ kt_android_library(
         "//mediapipe/tasks/cc/core/proto:acceleration_java_proto_lite",
         "//mediapipe/tasks/cc/core/proto:base_options_java_proto_lite",
         "//mediapipe/tasks/cc/core/proto:external_file_java_proto_lite",
-        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core",
+        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:core_java",
+        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:jni_config_stub",
         "@maven//:org_jetbrains_kotlinx_kotlinx_coroutines_android",
     ],
+)
+
+alias(
+    name = "texttospeech_no_native",
+    actual = ":texttospeech_kt",
 )
 
 android_library(
