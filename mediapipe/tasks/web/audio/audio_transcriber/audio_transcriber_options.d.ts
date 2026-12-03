@@ -19,7 +19,7 @@ import {TaskRunnerOptions} from '../../../../tasks/web/core/task_runner_options'
 /**
  * Model architecture family for AudioTranscriber.
  */
-export type AudioTranscriberModelArchitecture = 'AUTO' | 'OMNI' | 'TINY_GEMMA';
+export type AudioTranscriberModelArchitecture = 'AUTO' | 'OMNI';
 
 /**
  * Options to configure the MediaPipe AudioTranscriber Task on the Web.
@@ -37,8 +37,8 @@ export declare interface AudioTranscriberOptions extends TaskRunnerOptions {
   enableInterimResults?: boolean;
 
   /**
-   * Model architecture backend family ('AUTO', 'OMNI', or 'TINY_GEMMA', or
-   * numeric code 0=AUTO, 1=OMNI, 2=TINY_GEMMA). Defaults to 'AUTO'.
+   * Model architecture backend family (`'AUTO'` or `'OMNI'`, or numeric code
+   * `0=AUTO`, `1=OMNI`; defaults to `'AUTO'`).
    */
   modelArchitecture?: AudioTranscriberModelArchitecture | number;
 

@@ -54,6 +54,9 @@ const CPU_DELEGATE_TYPE = -1;
  */
 const GPU_DELEGATE_TYPE = 0;
 
+/** `FS` path where `TaskRunner` stages `options.baseOptions`. */
+const MODEL_PATH = '/model.litertlm';
+
 /**
  * The Wasm module for AudioTranscriber with custom C++ Embind bindings.
  */
@@ -80,6 +83,11 @@ declare interface AudioTranscriberWasmModule {
   ): Promise<AudioTranscriberResult>;
 
   prewarmAudioTranscriber(transcriberPtr: number): Promise<boolean>;
+
+  validateAudioTranscriberOptions?(
+    sampleRateHz: number,
+    modelArchitecture: number,
+  ): void;
 }
 
 function parseModelArchitecture(
@@ -91,14 +99,37 @@ function parseModelArchitecture(
   switch (arch) {
     case 'OMNI':
       return 1;
-    case 'TINY_GEMMA':
-      return 2;
     case 'AUTO':
     case undefined:
       return 0;
     default:
       throw new Error(`Unsupported model architecture: ${arch}`);
   }
+}
+
+async function resolveDelegate(
+  wasmModule: WasmModule,
+  requested: 'CPU' | 'GPU' | undefined,
+): Promise<number> {
+  if (requested === 'CPU') {
+    removeWebGpuDevice(wasmModule);
+    return CPU_DELEGATE_TYPE;
+  }
+  const hasWebGpu = await provideWebGpuDevice(wasmModule);
+  if (requested === 'GPU') {
+    if (!hasWebGpu) {
+      throw new Error(
+        'GPU delegate was requested for AudioTranscriber, but WebGPU is not ' +
+          'available in this environment.',
+      );
+    }
+    return GPU_DELEGATE_TYPE;
+  }
+  if (hasWebGpu) {
+    return GPU_DELEGATE_TYPE;
+  }
+  removeWebGpuDevice(wasmModule);
+  return CPU_DELEGATE_TYPE;
 }
 
 const recycledWasmModules: WasmModule[] = [];
@@ -109,13 +140,14 @@ const recycledWasmModules: WasmModule[] = [];
  */
 export class AudioTranscriber extends TaskRunner {
   protected override baseOptions: BaseOptionsProto = new BaseOptionsProto();
-  private delegateType = GPU_DELEGATE_TYPE;
+  private delegateType = CPU_DELEGATE_TYPE;
   private sampleRateHz = 16000;
   private enableInterimResults = false;
   private modelArchitecture = 0;
   private prompt = '';
   private transcriberPtr = 0;
   private isClosed = false;
+  private activeWork = 0;
   private loggerTimestamp = 0;
   private invocationQueue: Promise<unknown> = Promise.resolve();
 
@@ -207,34 +239,39 @@ export class AudioTranscriber extends TaskRunner {
     return 'AudioTranscriber';
   }
 
-  private logInvocation<T>(run: () => Promise<T>): Promise<T> {
-    const next = this.invocationQueue.then(() => {
-      const timestamp = this.loggerTimestamp++;
-      if (this.logger) {
-        if (this.delegateType === CPU_DELEGATE_TYPE) {
-          this.logger.recordCpuInputArrival(timestamp);
-        } else {
-          this.logger.recordGpuInputArrival(timestamp);
+  private enqueue<T>(run: () => Promise<T>): Promise<T> {
+    this.activeWork++;
+    const next = this.invocationQueue.then(async () => {
+      try {
+        if (this.isClosed || this.transcriberPtr === 0) {
+          throw new Error('AudioTranscriber is already closed.');
         }
+        return await run();
+      } finally {
+        this.activeWork--;
       }
-      return Promise.resolve()
-        .then(run)
-        .then(
-          (result) => {
-            this.logger?.recordInvocationEnd(timestamp);
-            return result;
-          },
-          (error: unknown) => {
-            this.logger?.recordInvocationEnd(timestamp);
-            throw error;
-          },
-        );
     });
     this.invocationQueue = next.then(
       () => {},
       () => {},
     );
     return next;
+  }
+
+  private logInvocation<T>(run: () => Promise<T>): Promise<T> {
+    return this.enqueue(async () => {
+      const timestamp = this.loggerTimestamp++;
+      if (this.delegateType === CPU_DELEGATE_TYPE) {
+        this.logger?.recordCpuInputArrival(timestamp);
+      } else {
+        this.logger?.recordGpuInputArrival(timestamp);
+      }
+      try {
+        return await run();
+      } finally {
+        this.logger?.recordInvocationEnd(timestamp);
+      }
+    });
   }
 
   /**
@@ -245,64 +282,118 @@ export class AudioTranscriber extends TaskRunner {
    * @param options The options for the AudioTranscriber.
    */
   override async setOptions(options: AudioTranscriberOptions): Promise<void> {
-    if (this.transcriberPtr !== 0) {
+    if (this.isClosed) {
+      throw new Error('AudioTranscriber is already closed.');
+    }
+    if (this.transcriberPtr !== 0 || this.activeWork > 0) {
       throw new Error(
         'AudioTranscriber does not support updating options after initialization.',
       );
     }
-    if (options.baseOptions?.delegate === 'CPU') {
-      this.delegateType = CPU_DELEGATE_TYPE;
-    } else {
-      this.delegateType = GPU_DELEGATE_TYPE;
-    }
-    if (options.sampleRateHz !== undefined) {
-      this.sampleRateHz = options.sampleRateHz;
-    }
-    if (options.enableInterimResults !== undefined) {
-      this.enableInterimResults = options.enableInterimResults;
-    }
-    if (options.modelArchitecture !== undefined) {
-      this.modelArchitecture = parseModelArchitecture(
-        options.modelArchitecture,
+    if (
+      options.sampleRateHz !== undefined &&
+      (!Number.isInteger(options.sampleRateHz) || options.sampleRateHz < 0)
+    ) {
+      throw new Error(
+        `sampleRateHz must be a non-negative integer, got: ${options.sampleRateHz}`,
       );
     }
-    if (options.prompt !== undefined) {
-      this.prompt = options.prompt;
+    if (
+      options.baseOptions?.modelAssetPath &&
+      options.baseOptions?.modelAssetBuffer
+    ) {
+      throw new Error(
+        'Cannot set both baseOptions.modelAssetPath and baseOptions.modelAssetBuffer.',
+      );
     }
 
-    if (this.delegateType === CPU_DELEGATE_TYPE) {
-      removeWebGpuDevice(this.graphRunner.wasmModule);
-    } else {
-      await provideWebGpuDevice(this.graphRunner.wasmModule);
-    }
+    const sampleRateHz = options.sampleRateHz || 16000;
+    const enableInterimResults = options.enableInterimResults ?? false;
+    const modelArchitecture = parseModelArchitecture(options.modelArchitecture);
+    const prompt = options.prompt ?? '';
 
     const wasmModule = this.graphRunner
       .wasmModule as unknown as AudioTranscriberWasmModule;
-
-    const loadModel =
-      !!options.baseOptions &&
-      (!!options.baseOptions.modelAssetPath ||
-        !!options.baseOptions.modelAssetBuffer);
-
-    // The native AudioTranscriber only loads models from a file path, so the
-    // model is written to the Wasm virtual filesystem (as for TextSummarizer
-    // and UniversalEmbedder) rather than passed as an in-memory buffer.
-    await this.applyOptions(
-      options,
-      /* loadTfliteModel= */ loadModel,
-      /* isLiteRtLmModel= */ true,
+    wasmModule.validateAudioTranscriberOptions?.(
+      sampleRateHz,
+      modelArchitecture,
     );
 
-    const modelPath = '/model.litertlm';
-    this.transcriberPtr = await wasmModule.createAudioTranscriber(
-      modelPath,
-      this.delegateType,
-      this.sampleRateHz,
-      this.enableInterimResults,
-      this.modelArchitecture,
-      this.prompt,
+    this.sampleRateHz = sampleRateHz;
+    this.enableInterimResults = enableInterimResults;
+    this.modelArchitecture = modelArchitecture;
+    this.prompt = prompt;
+
+    this.activeWork++;
+    const initPromise = this.initializeEngine(wasmModule, options);
+    this.invocationQueue = initPromise.then(
+      () => {},
+      () => {},
     );
-    this.logger?.logSessionStart();
+    await initPromise;
+  }
+
+  private async initializeEngine(
+    wasmModule: AudioTranscriberWasmModule,
+    options: AudioTranscriberOptions,
+  ): Promise<void> {
+    let ptr = 0;
+    try {
+      this.delegateType = await resolveDelegate(
+        this.graphRunner.wasmModule,
+        options.baseOptions?.delegate,
+      );
+      if (this.isClosed) {
+        throw new Error('AudioTranscriber is already closed.');
+      }
+
+      const loadModel =
+        !!options.baseOptions &&
+        (!!options.baseOptions.modelAssetPath ||
+          !!options.baseOptions.modelAssetBuffer);
+
+      // The native AudioTranscriber only loads models from a file path, so
+      // the model is written to the Wasm virtual filesystem rather than passed
+      // as an in-memory buffer.
+      await this.applyOptions(
+        options,
+        /* loadTfliteModel= */ loadModel,
+        /* isLiteRtLmModel= */ true,
+      );
+      if (this.isClosed) {
+        throw new Error('AudioTranscriber is already closed.');
+      }
+
+      ptr = await wasmModule.createAudioTranscriber(
+        MODEL_PATH,
+        this.delegateType,
+        this.sampleRateHz,
+        this.enableInterimResults,
+        this.modelArchitecture,
+        this.prompt,
+      );
+      if (this.isClosed) {
+        if (ptr !== 0) {
+          wasmModule.deleteAudioTranscriber(ptr);
+          ptr = 0;
+        }
+        throw new Error('AudioTranscriber is already closed.');
+      }
+      this.logger?.logSessionStart();
+      this.transcriberPtr = ptr;
+    } catch (e) {
+      if (ptr !== 0) {
+        try {
+          wasmModule.deleteAudioTranscriber(ptr);
+        } catch {
+          // Ignore cleanup failure when aborting failed initialization.
+        }
+      }
+      this.unlinkModelFile();
+      throw e;
+    } finally {
+      this.activeWork--;
+    }
   }
 
   protected override refreshGraph(): void {
@@ -322,7 +413,7 @@ export class AudioTranscriber extends TaskRunner {
     audioSamples: Float32Array | number[],
     endOfStream = true,
   ): Promise<AudioTranscriberResult> {
-    if (this.transcriberPtr === 0) {
+    if (this.isClosed || this.transcriberPtr === 0) {
       throw new Error('AudioTranscriber is already closed.');
     }
     const wasmModule = this.graphRunner
@@ -357,7 +448,7 @@ export class AudioTranscriber extends TaskRunner {
    * @return Finalized transcription segments.
    */
   finishStream(): Promise<AudioTranscriberResult> {
-    if (this.transcriberPtr === 0) {
+    if (this.isClosed || this.transcriberPtr === 0) {
       throw new Error('AudioTranscriber is already closed.');
     }
     const wasmModule = this.graphRunner
@@ -373,7 +464,7 @@ export class AudioTranscriber extends TaskRunner {
    * @export
    */
   async prewarm(): Promise<void> {
-    if (this.transcriberPtr === 0) {
+    if (this.isClosed || this.transcriberPtr === 0) {
       throw new Error('AudioTranscriber is already closed.');
     }
     const wasmModule = this.graphRunner
@@ -393,15 +484,40 @@ export class AudioTranscriber extends TaskRunner {
     this.isClosed = true;
     const rawWasm = this.graphRunner.wasmModule;
     const wasmModule = rawWasm as unknown as AudioTranscriberWasmModule;
-    if (this.transcriberPtr !== 0) {
+    const ptr = this.transcriberPtr;
+    this.transcriberPtr = 0;
+    const finalizeClose = () => {
       try {
-        wasmModule.deleteAudioTranscriber(this.transcriberPtr);
-      } catch {}
-      this.transcriberPtr = 0;
+        if (ptr !== 0) {
+          try {
+            wasmModule.deleteAudioTranscriber(ptr);
+          } catch {
+            // Ignore teardown errors so model unlink and module recycling run.
+          }
+        }
+      } finally {
+        this.unlinkModelFile();
+        super.close();
+        if (rawWasm && !recycledWasmModules.includes(rawWasm)) {
+          recycledWasmModules.push(rawWasm);
+        }
+      }
+    };
+    if (this.activeWork === 0) {
+      finalizeClose();
+    } else {
+      this.invocationQueue = this.invocationQueue.then(
+        finalizeClose,
+        finalizeClose,
+      );
     }
-    super.close();
-    if (rawWasm && !recycledWasmModules.includes(rawWasm)) {
-      recycledWasmModules.push(rawWasm);
+  }
+
+  private unlinkModelFile(): void {
+    try {
+      this.graphRunner.wasmModule.FS_unlink(MODEL_PATH);
+    } catch {
+      // Ignore if not staged.
     }
   }
 }
