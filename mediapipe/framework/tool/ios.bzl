@@ -16,6 +16,7 @@
 
 MPP_TASK_MINIMUM_OS_VERSION = "15.0"
 MPP_TASK_SWIFT_TEST_MINIMUM_OS_VERSION = "17.0"
+MPP_TASK_MINIMUM_MACOS_VERSION = "14.0"
 
 # When the static framework is built with bazel, the all header files are moved
 # to the "Headers" directory with no header path prefixes. This auxiliary rule
