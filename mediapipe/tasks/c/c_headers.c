@@ -45,6 +45,8 @@
 #include "mediapipe/tasks/c/decision/decision_maker/decision_maker.h"
 #include "mediapipe/tasks/c/metadata/flatbuffer_api.h"
 #include "mediapipe/tasks/c/retrieval/semantic_retriever/semantic_retriever.h"
+#include "mediapipe/tasks/c/retrieval/semantic_retriever/sqlite_vector_store.h"
+#include "mediapipe/tasks/c/retrieval/semantic_retriever/text_chunker.h"
 #include "mediapipe/tasks/c/retrieval/universal_embedder/universal_embedder.h"
 #include "mediapipe/tasks/c/text/language_detector/language_detector.h"
 #include "mediapipe/tasks/c/text/text_classifier/text_classifier.h"

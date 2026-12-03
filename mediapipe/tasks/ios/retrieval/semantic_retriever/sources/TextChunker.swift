@@ -14,7 +14,7 @@
 
 import Foundation
 internal import third_party_mediapipe_tasks_c_core_mp_status
-internal import third_party_mediapipe_tasks_c_retrieval_semantic_retriever_semantic_retriever
+internal import third_party_mediapipe_tasks_c_retrieval_semantic_retriever_text_chunker
 
 #if !MEDIAPIPE_SINGLE_MODULE
   import MediaPipeTasksComponents
@@ -93,8 +93,10 @@ public struct DefaultTextChunker: Sendable, Equatable, Hashable {
         )
       }
     case .word:
-      guard resolvedWordThreshold > 0, Int32(exactly: resolvedWordThreshold) != nil else {
-        throw TasksError.invalidArgument("Word threshold must be positive.")
+      guard resolvedWordThreshold > 0, resolvedWordThreshold < Int(Int32.max) else {
+        throw TasksError.invalidArgument(
+          "Word threshold must be positive and less than \(Int32.max)."
+        )
       }
       guard resolvedChunkSize <= resolvedWordThreshold,
         chunkOverlap >= 0, Int32(exactly: chunkOverlap) != nil

@@ -17,14 +17,80 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 licenses(["notice"])
 
+SQLITE_VECTOR_STORE_DEPS = [
+    "@com_google_absl//absl/container:flat_hash_map",
+    "@com_google_absl//absl/status",
+    "@com_google_absl//absl/status:status_macros",
+    "@com_google_absl//absl/status:statusor",
+    "@com_google_absl//absl/strings",
+    "@com_google_absl//absl/types:span",
+    "//mediapipe/tasks/c/core:mp_status",
+    "//mediapipe/tasks/c/core:mp_status_converter",
+    "//mediapipe/tasks/cc/retrieval/semantic_retriever:memory_store",
+    "//mediapipe/tasks/cc/retrieval/semantic_retriever:sqlite_memory_store",
+    "//mediapipe/tasks/cc/retrieval/semantic_retriever/proto:memory_cc_proto",
+]
+
+# Lightweight C-only target exposing `sqlite_vector_store.h` as a Clang module
+# without pulling in text/image embedder graphs, OpenCV, or TFLite runtimes.
+cc_library(
+    name = "sqlite_vector_store",
+    hdrs = ["sqlite_vector_store.h"],
+    visibility = ["//mediapipe/tasks:internal"],
+    deps = [
+        ":sqlite_vector_store_lib",
+        "//mediapipe/tasks/c/core:mp_status",
+    ],
+)
+
+cc_library(
+    name = "sqlite_vector_store_lib",
+    srcs = ["sqlite_vector_store.cc"],
+    hdrs = [
+        "sqlite_vector_store.h",
+        "sqlite_vector_store_internal.h",
+    ],
+    deps = SQLITE_VECTOR_STORE_DEPS,
+    alwayslink = True,
+)
+
+TEXT_CHUNKER_DEPS = [
+    "@com_google_absl//absl/status",
+    "@com_google_absl//absl/strings",
+    "//mediapipe/tasks/c/core:mp_status",
+    "//mediapipe/tasks/c/core:mp_status_converter",
+    "//mediapipe/tasks/cc/text/utils:genai_utils",
+]
+
+# Lightweight C-only target exposing `text_chunker.h` as a Clang module without
+# pulling in SQLite, text/image embedder graphs, OpenCV, or TFLite runtimes.
+cc_library(
+    name = "text_chunker",
+    hdrs = ["text_chunker.h"],
+    visibility = ["//mediapipe/tasks:internal"],
+    deps = [
+        ":text_chunker_lib",
+        "//mediapipe/tasks/c/core:mp_status",
+    ],
+)
+
+cc_library(
+    name = "text_chunker_lib",
+    srcs = ["text_chunker.cc"],
+    hdrs = ["text_chunker.h"],
+    deps = TEXT_CHUNKER_DEPS,
+    alwayslink = True,
+)
+
 SEMANTIC_RETRIEVER_DEPS = [
+    ":sqlite_vector_store_lib",
+    ":text_chunker_lib",
     "@com_google_absl//absl/container:flat_hash_map",
     "@com_google_absl//absl/log:absl_check",
     "@com_google_absl//absl/status",
     "@com_google_absl//absl/status:status_macros",
     "@com_google_absl//absl/status:statusor",
     "@com_google_absl//absl/strings",
-    "@com_google_absl//absl/types:span",
     "//mediapipe/tasks/c/core:base_options",
     "//mediapipe/tasks/c/core:base_options_converter",
     "//mediapipe/tasks/c/core:mp_status",
@@ -34,11 +100,9 @@ SEMANTIC_RETRIEVER_DEPS = [
     "//mediapipe/tasks/c/text/text_embedder:text_embedder_c_lib",
     "//mediapipe/tasks/c/vision/image_embedder:image_embedder_c_lib",
     "//mediapipe/tasks/cc/text/text_embedder",
-    "//mediapipe/tasks/cc/text/utils:genai_utils",
     "//mediapipe/tasks/cc/vision/image_embedder",
     "//mediapipe/tasks/cc/core:embedding_provider",
     "//mediapipe/tasks/cc/retrieval/semantic_retriever",
-    "//mediapipe/tasks/cc/retrieval/semantic_retriever:memory_store",
     "//mediapipe/tasks/cc/retrieval/semantic_retriever:sqlite_memory_store",
     "//mediapipe/tasks/cc/retrieval/semantic_retriever:text_chunker",
     "//mediapipe/tasks/cc/retrieval/semantic_retriever/proto:memory_cc_proto",
@@ -52,6 +116,8 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":semantic_retriever_lib",
+        ":sqlite_vector_store",
+        ":text_chunker",
         "//mediapipe/tasks/c/core:base_options",
         "//mediapipe/tasks/c/core:mp_status",
         "//mediapipe/tasks/c/retrieval/universal_embedder",

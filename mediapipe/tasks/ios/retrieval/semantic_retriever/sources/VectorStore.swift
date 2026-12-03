@@ -14,7 +14,7 @@
 
 import Foundation
 internal import third_party_mediapipe_tasks_c_core_mp_status
-internal import third_party_mediapipe_tasks_c_retrieval_semantic_retriever_semantic_retriever
+internal import third_party_mediapipe_tasks_c_retrieval_semantic_retriever_sqlite_vector_store
 
 #if !MEDIAPIPE_SINGLE_MODULE
   import MediaPipeTasksComponents
