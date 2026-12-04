@@ -12,13 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <stdlib.h>
-
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "absl/log/absl_log.h"       // from @com_google_absl
 #include "absl/status/status.h"      // from @com_google_absl
 #include "absl/strings/str_split.h"  // from @com_google_absl
 #include "mediapipe/calculators/video/opencv_video_encoder_calculator.pb.h"
@@ -60,24 +57,8 @@ constexpr char kVideoTag[] = "VIDEO";
 //   }
 // }
 //
-// OpenCV's VideoWriter doesn't encode audio. If an input side packet with tag
-// "AUDIO_FILE_PATH" is specified, the calculator will call FFmpeg binary to
-// attach the audio file to the video as the last step in Close().
-//
-// Example config:
-// node {
-//   calculator: "OpenCvVideoEncoderCalculator"
-//   input_stream: "VIDEO:video"
-//   input_stream: "VIDEO_PRESTREAM:video_header"
-//   input_side_packet: "OUTPUT_FILE_PATH:output_file_path"
-//   input_side_packet: "AUDIO_FILE_PATH:audio_path"
-//   node_options {
-//     [type.googleapis.com/mediapipe.OpenCvVideoEncoderCalculatorOptions]: {
-//        codec: "avc1"
-//        video_format: "mp4"
-//     }
-//   }
-// }
+// OpenCV's VideoWriter does not encode audio, and AUDIO_FILE_PATH is not
+// supported.
 //
 class OpenCvVideoEncoderCalculator : public CalculatorBase {
  public:
@@ -109,6 +90,12 @@ absl::Status OpenCvVideoEncoderCalculator::GetContract(CalculatorContract* cc) {
 }
 
 absl::Status OpenCvVideoEncoderCalculator::Open(CalculatorContext* cc) {
+  if (cc->InputSidePackets().HasTag(kAudioFilePathTag)) {
+    return mediapipe::InvalidArgumentErrorBuilder(MEDIAPIPE_LOC)
+           << "OpenCvVideoEncoderCalculator does not support attaching audio "
+              "tracks. Please remove input_side_packet: \"AUDIO_FILE_PATH\" "
+              "from the node config.";
+  }
   OpenCvVideoEncoderCalculatorOptions options =
       cc->Options<OpenCvVideoEncoderCalculatorOptions>();
   RET_CHECK(options.has_codec() && options.codec().length() == 4)
@@ -181,34 +168,6 @@ absl::Status OpenCvVideoEncoderCalculator::Process(CalculatorContext* cc) {
 absl::Status OpenCvVideoEncoderCalculator::Close(CalculatorContext* cc) {
   if (writer_ && writer_->isOpened()) {
     writer_->release();
-  }
-  if (cc->InputSidePackets().HasTag(kAudioFilePathTag)) {
-#ifdef HAVE_FFMPEG
-    const std::string& audio_file_path =
-        cc->InputSidePackets().Tag(kAudioFilePathTag).Get<std::string>();
-    if (audio_file_path.empty()) {
-      ABSL_LOG(WARNING)
-          << "OpenCvVideoEncoderCalculator isn't able to attach the "
-             "audio tracks to the generated video because the audio "
-             "file path is not specified.";
-    } else {
-      // A temp output file is needed because FFmpeg can't do in-place editing.
-      const std::string temp_file_path = std::tmpnam(nullptr);
-      system(absl::StrCat("mv ", output_file_path_, " ", temp_file_path,
-                          "&& ffmpeg -nostats -loglevel 0 -i ", temp_file_path,
-                          " -i ", audio_file_path,
-                          "  -c copy -map 0:v:0 -map 1:a:0 ", output_file_path_,
-                          "&& rm ", temp_file_path)
-                 .c_str());
-    }
-
-#else
-    return mediapipe::InvalidArgumentErrorBuilder(MEDIAPIPE_LOC)
-           << "OpenCVVideoEncoderCalculator can't attach the audio tracks to "
-              "the video because FFmpeg is not installed. Please remove "
-              "input_side_packet: \"AUDIO_FILE_PATH\" from the node "
-              "config.";
-#endif
   }
   return absl::OkStatus();
 }

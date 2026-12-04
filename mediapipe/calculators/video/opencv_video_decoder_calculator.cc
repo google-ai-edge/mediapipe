@@ -12,7 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <stdlib.h>
+#include <memory>
+#include <string>
 
 #include "absl/log/absl_log.h"   // from @com_google_absl
 #include "absl/status/status.h"  // from @com_google_absl
@@ -23,6 +24,7 @@
 #include "mediapipe/framework/formats/video_stream_header.h"
 #include "mediapipe/framework/port/opencv_imgproc_inc.h"
 #include "mediapipe/framework/port/opencv_video_inc.h"
+#include "mediapipe/framework/port/source_location.h"
 #include "mediapipe/framework/port/status_builder.h"
 #include "mediapipe/framework/tool/status_util.h"
 
@@ -77,20 +79,8 @@ ImageFormat::Format GetImageFormat(int num_channels) {
 //   output_stream: "VIDEO_PRESTREAM:video_header"
 // }
 //
-// OpenCV's VideoCapture doesn't decode audio tracks. If the audio tracks need
-// to be saved, specify an output side packet with tag "SAVED_AUDIO_PATH".
-// The calculator will call FFmpeg binary to save audio tracks as an aac file.
-// If the audio tracks can't be extracted by FFmpeg, the output side packet
-// will contain an empty string.
-//
-// Example config:
-// node {
-//   calculator: "OpenCvVideoDecoderCalculator"
-//   input_side_packet: "INPUT_FILE_PATH:input_file_path"
-//   output_side_packet: "SAVED_AUDIO_PATH:audio_path"
-//   output_stream: "VIDEO:video_frames"
-//   output_stream: "VIDEO_PRESTREAM:video_header"
-// }
+// OpenCV's VideoCapture does not decode audio tracks, and SAVED_AUDIO_PATH is
+// not supported.
 //
 class OpenCvVideoDecoderCalculator : public CalculatorBase {
  public:
@@ -107,6 +97,12 @@ class OpenCvVideoDecoderCalculator : public CalculatorBase {
   }
 
   absl::Status Open(CalculatorContext* cc) override {
+    if (cc->OutputSidePackets().HasTag(kSavedAudioPathTag)) {
+      return mediapipe::InvalidArgumentErrorBuilder(MEDIAPIPE_LOC)
+             << "OpenCvVideoDecoderCalculator does not support saving audio "
+                "tracks. Please remove output_side_packet: "
+                "\"SAVED_AUDIO_PATH\" from the node config.";
+    }
     const std::string& input_file_path =
         cc->InputSidePackets().Tag(kInputFilePathTag).Get<std::string>();
     cap_ = std::make_unique<cv::VideoCapture>(input_file_path);
@@ -158,35 +154,6 @@ class OpenCvVideoDecoderCalculator : public CalculatorBase {
     // Rewind to the very first frame.
     cap_->set(cv::CAP_PROP_POS_AVI_RATIO, 0);
 
-    if (cc->OutputSidePackets().HasTag(kSavedAudioPathTag)) {
-#ifdef HAVE_FFMPEG
-      std::string saved_audio_path = std::tmpnam(nullptr);
-      std::string ffmpeg_command =
-          absl::StrCat("ffmpeg -nostats -loglevel 0 -i ", input_file_path,
-                       " -vn -f adts ", saved_audio_path);
-      system(ffmpeg_command.c_str());
-      int status_code = system(absl::StrCat("ls ", saved_audio_path).c_str());
-      if (status_code == 0) {
-        cc->OutputSidePackets()
-            .Tag(kSavedAudioPathTag)
-            .Set(MakePacket<std::string>(saved_audio_path));
-      } else {
-        ABSL_LOG(WARNING) << "FFmpeg can't extract audio from "
-                          << input_file_path
-                          << " by executing the following command: "
-                          << ffmpeg_command;
-        cc->OutputSidePackets()
-            .Tag(kSavedAudioPathTag)
-            .Set(MakePacket<std::string>(std::string()));
-      }
-#else
-      return mediapipe::InvalidArgumentErrorBuilder(MEDIAPIPE_LOC)
-             << "OpenCVVideoDecoderCalculator can't save the audio file "
-                "because FFmpeg is not installed. Please remove "
-                "output_side_packet: \"SAVED_AUDIO_PATH\" from the node "
-                "config.";
-#endif
-    }
     return absl::OkStatus();
   }
 

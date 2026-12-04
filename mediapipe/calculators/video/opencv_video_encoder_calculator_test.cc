@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <map>
+#include <string>
+
+#include "absl/status/status.h"  // from @com_google_absl
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/formats/deleting_file.h"
@@ -31,6 +35,9 @@
 namespace mediapipe {
 
 namespace {
+
+using ::absl_testing::StatusIs;
+using ::testing::HasSubstr;
 
 constexpr char kTestPackageRoot[] = "mediapipe/calculators/video";
 
@@ -217,6 +224,44 @@ TEST(OpenCvVideoEncoderCalculatorTest, TestMkvVp8Video) {
   EXPECT_EQ(video_header.duration,
             static_cast<int>(std::round(cap.get(cv::CAP_PROP_FRAME_COUNT) /
                                         cap.get(cv::CAP_PROP_FPS))));
+}
+
+TEST(OpenCvVideoEncoderCalculatorTest,
+     ReturnsErrorWhenAudioFilePathIsRequested) {
+  CalculatorGraphConfig config =
+      ParseTextProtoOrDie<CalculatorGraphConfig>(R"pb(
+        input_stream: "video"
+        node {
+          calculator: "OpenCvVideoEncoderCalculator"
+          input_stream: "VIDEO:video"
+          input_side_packet: "OUTPUT_FILE_PATH:output_file_path"
+          input_side_packet: "AUDIO_FILE_PATH:audio_path"
+          node_options {
+            [type.googleapis.com/
+             mediapipe.OpenCvVideoEncoderCalculatorOptions]: {
+              codec: "MJPG"
+              video_format: "avi"
+              fps: 30.0
+              width: 64
+              height: 64
+            }
+          }
+        }
+      )pb");
+  std::map<std::string, Packet> input_side_packets;
+  input_side_packets["output_file_path"] =
+      MakePacket<std::string>(file::JoinPath(testing::TempDir(), "unused.avi"));
+  input_side_packets["audio_path"] =
+      MakePacket<std::string>(file::JoinPath(testing::TempDir(), "unused.aac"));
+  CalculatorGraph graph;
+  MP_ASSERT_OK(graph.Initialize(config, input_side_packets));
+  absl::Status status = graph.StartRun({});
+  if (status.ok()) {
+    MP_ASSERT_OK(graph.CloseAllInputStreams());
+    status = graph.WaitUntilDone();
+  }
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument,
+                               HasSubstr("AUDIO_FILE_PATH")));
 }
 
 }  // namespace
