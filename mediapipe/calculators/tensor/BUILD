@@ -752,6 +752,8 @@ cc_library(
         ],
         "//conditions:default": [],
     }) + select({
+        "//conditions:default": [],
+    }) + select({
         "//mediapipe/gpu:disable_gpu": [],
         "//conditions:default": [
             "//mediapipe/gpu:gl_calculator_helper",

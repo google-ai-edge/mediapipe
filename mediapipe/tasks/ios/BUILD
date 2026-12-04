@@ -143,6 +143,8 @@ MEDIAPIPE_TASKS_COMMON_DEPS = TENSORFLOW_LITE_C_DEPS + [
     "//mediapipe/gpu:metal_shared_resources",
 ]
 
+MEDIAPIPE_TASKS_RRA_PLATFORM_DEPS = []
+
 objc_library(
     name = "MediaPipeTaskGraphs",
     deps = CALCULATORS_AND_GRAPHS,
@@ -152,6 +154,7 @@ objc_library(
 mediapipe_static_xcframework(
     name = "MediaPipeTaskGraphs_library",
     bundle_name = "MediaPipeTaskGraphs_library",
+    macos = None,
     strip_rust_metadata = True,
     deps = [":MediaPipeTaskGraphs"],
 )
@@ -175,5 +178,5 @@ mediapipe_dynamic_xcframework(
     ],
     deps = MEDIAPIPE_TASKS_COMMON_DEPS + [
         ":MediaPipeTaskGraphs",
-    ],
+    ] + MEDIAPIPE_TASKS_RRA_PLATFORM_DEPS,
 )

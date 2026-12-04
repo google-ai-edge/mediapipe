@@ -15,6 +15,7 @@ load(
 )
 load(
     "//mediapipe/framework/tool:ios.bzl",
+    "MPP_TASK_MINIMUM_MACOS_VERSION",
     "MPP_TASK_MINIMUM_OS_VERSION",
 )
 
@@ -98,10 +99,18 @@ def mediapipe_symbol_rename_map(
       unzip -q "$$z" -d "$$WORK_DIR/in_$$idx"
     done
     : > "$$WORK_DIR/raw_syms.txt"
-    for archive in $$(find "$$WORK_DIR" -path "$$WORK_DIR/in_*" -type f \\
-        \\( -name "*.a" -o -path "*.framework/*" \\) \\
-        ! -path "*.swiftmodule/*" ! -name "*.swift*" ! -name "*.abi.json" \\
-        ! -name "*.plist" ! -name "*.h" ! -name "*.modulemap" ! -name "*.xcprivacy"); do
+    BINARIES=$$(
+      find "$$WORK_DIR" -path "$$WORK_DIR/in_*" -type f -name "*.a"
+      find "$$WORK_DIR" -path "$$WORK_DIR/in_*" -type d -name "*.framework" | while read -r fw; do
+        base="$$(basename "$$fw" .framework)"
+        if [ -f "$$fw/Versions/A/$$base" ]; then
+          echo "$$fw/Versions/A/$$base"
+        elif [ -f "$$fw/$$base" ] && [ ! -L "$$fw/$$base" ]; then
+          echo "$$fw/$$base"
+        fi
+      done
+    )
+    for archive in $$BINARIES; do
       "$$NM_BIN" --arch=arm64 --defined-only -g "$$archive" \\
         2>/dev/null >> "$$WORK_DIR/raw_syms.txt" || true
     done
@@ -186,10 +195,17 @@ def mediapipe_static_xcframework(
             ],
             "device": ["arm64"],
         }
-    if "minimum_os_versions" not in kwargs:
-        kwargs["minimum_os_versions"] = {
-            "ios": MPP_TASK_MINIMUM_OS_VERSION,
+    if "macos" not in kwargs:
+        kwargs["macos"] = {
+            "device": ["arm64"],
         }
+    elif kwargs["macos"] == None:
+        kwargs.pop("macos")
+    min_os_versions = dict(kwargs.get("minimum_os_versions") or {})
+    min_os_versions.setdefault("ios", MPP_TASK_MINIMUM_OS_VERSION)
+    if "macos" in kwargs:
+        min_os_versions.setdefault("macos", MPP_TASK_MINIMUM_MACOS_VERSION)
+    kwargs["minimum_os_versions"] = min_os_versions
 
     if not symbol_rename_map:
         apple_static_xcframework(
@@ -215,16 +231,24 @@ def mediapipe_static_xcframework(
     """.format(symbol_rename_map = symbol_rename_map) + _LLVM_TOOLS_SETUP_SH + """
     mkdir -p "$$OUT_DIR"
     unzip -q $(execpath :{raw_name}) -d "$$OUT_DIR"
-    for archive in $$(find "$$OUT_DIR" -type f \\
-        \\( -name "*.a" -o -path "*.framework/*" \\) \\
-        ! -path "*.swiftmodule/*" ! -name "*.swift*" ! -name "*.abi.json" \\
-        ! -name "*.plist" ! -name "*.h" ! -name "*.modulemap" ! -name "*.xcprivacy"); do
+    BINARIES=$$(
+      find "$$OUT_DIR" -type f -name "*.a"
+      find "$$OUT_DIR" -type d -name "*.framework" | while read -r fw; do
+        base="$$(basename "$$fw" .framework)"
+        if [ -f "$$fw/Versions/A/$$base" ]; then
+          echo "$$fw/Versions/A/$$base"
+        elif [ -f "$$fw/$$base" ] && [ ! -L "$$fw/$$base" ]; then
+          echo "$$fw/$$base"
+        fi
+      done
+    )
+    for archive in $$BINARIES; do
       "$$OBJCOPY_BIN" --redefine-syms="$$RENAME_MAP" \\
         "$$archive" "$$archive.renamed"
       mv "$$archive.renamed" "$$archive"
     done
     pushd "$$OUT_DIR" > /dev/null
-    zip -qr output.zip *
+    zip -qr -y output.zip *
     popd > /dev/null
     mv "$$OUT_DIR/output.zip" $@
     rm -rf "$$WORK_DIR"
@@ -338,10 +362,17 @@ def mediapipe_dynamic_xcframework(name, **kwargs):
             ],
             "device": ["arm64"],
         }
-    if "minimum_os_versions" not in kwargs:
-        kwargs["minimum_os_versions"] = {
-            "ios": MPP_TASK_MINIMUM_OS_VERSION,
+    if "macos" not in kwargs:
+        kwargs["macos"] = {
+            "device": ["arm64"],
         }
+    elif kwargs["macos"] == None:
+        kwargs.pop("macos")
+    min_os_versions = dict(kwargs.get("minimum_os_versions") or {})
+    min_os_versions.setdefault("ios", MPP_TASK_MINIMUM_OS_VERSION)
+    if "macos" in kwargs:
+        min_os_versions.setdefault("macos", MPP_TASK_MINIMUM_MACOS_VERSION)
+    kwargs["minimum_os_versions"] = min_os_versions
 
     apple_xcframework(
         name = name,
