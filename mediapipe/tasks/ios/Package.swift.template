@@ -1,11 +1,12 @@
-// swift-tools-version: 5.8
+// swift-tools-version: 5.9
 
 import PackageDescription
 
 let package = Package(
     name: "MediaPipeTasks",
     platforms: [
-        .iOS(.v15)
+        .iOS(.v15),
+        .macOS(.v14),
     ],
     products: [
         .library(
@@ -102,7 +103,11 @@ let package = Package(
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("CoreVideo"),
+                .linkedFramework("ImageIO"),
+                .linkedFramework("Metal"),
                 .linkedFramework("QuartzCore"),
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
+                .linkedFramework("UIKit", .when(platforms: [.iOS])),
             ]
         ),
     ]
