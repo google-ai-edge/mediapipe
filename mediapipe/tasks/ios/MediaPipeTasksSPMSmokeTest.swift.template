@@ -12,6 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import CoreGraphics
 // Intentionally uses XCTest (macro-free) so bare `xcrun swiftc` in
 // `MediaPipeTasksSwiftInterfaceCheck` and Xcode 15+ `verify_spm_package.sh`
 // work without `TestingMacros` plugin plumbing.
@@ -22,6 +23,10 @@ import MediaPipeTasksText
 import MediaPipeTasksAudio
 import MediaPipeTasksRetrieval
 import MediaPipeTasksDecision
+
+#if canImport(AppKit) && !targetEnvironment(macCatalyst)
+  import AppKit
+#endif
 
 final class MediaPipeTasksSPMSmokeTest: XCTestCase {
 
@@ -51,6 +56,35 @@ final class MediaPipeTasksSPMSmokeTest: XCTestCase {
     let image = try MPImage(rgbaData: [255, 0, 0, 255], width: 1, height: 1)
     XCTAssertEqual(image.width, 1)
     XCTAssertEqual(image.height, 1)
+
+    let bitmapInfo =
+      CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue
+    guard
+      let context = CGContext(
+        data: nil,
+        width: 1,
+        height: 1,
+        bitsPerComponent: 8,
+        bytesPerRow: 4,
+        space: CGColorSpaceCreateDeviceRGB(),
+        bitmapInfo: bitmapInfo
+      ),
+      let cgImage = context.makeImage()
+    else {
+      XCTFail("Failed to create 1x1 CGImage for smoke test.")
+      return
+    }
+    let cgMPImage = try MPImage(cgImage: cgImage)
+    XCTAssertEqual(cgMPImage.width, 1)
+    XCTAssertEqual(cgMPImage.height, 1)
+
+    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+      let nsImage = NSImage(cgImage: cgImage, size: NSSize(width: 1, height: 1))
+      let nsMPImage = try MPImage(nsImage: nsImage)
+      XCTAssertNotNil(nsMPImage.image)
+      XCTAssertEqual(nsMPImage.width, 1)
+      XCTAssertEqual(nsMPImage.height, 1)
+    #endif
   }
 
   private func verifyTaskInit<T>(

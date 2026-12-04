@@ -19,9 +19,9 @@ import MediaPipeTasksCore
 import MediaPipeTasksFaceDetector
 import MediaPipeTasksTestCommon
 import MediaPipeTasksVisionCore
+import MediaPipeTasksVisionTestUtils
 import RealModule
 import Testing
-import UIKit
 import third_party_mediapipe_tasks_c_components_containers_detection_result
 import third_party_mediapipe_tasks_c_components_containers_rect
 import third_party_mediapipe_tasks_c_vision_core_image
@@ -55,14 +55,13 @@ struct FaceDetectorSwiftTests {
   }
 
   private static func loadImage(
-    _ name: String, orientation: UIImage.Orientation = .up,
+    _ name: String, orientation: MPImageOrientation = .up,
     sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
     let bundle = Bundle(for: BundleToken.self)
     let path = try #require(
       bundle.path(forResource: name, ofType: "jpg"), sourceLocation: sourceLocation)
-    let uiImage = try #require(UIImage(contentsOfFile: path), sourceLocation: sourceLocation)
-    return try MPImage(uiImage: uiImage, orientation: orientation)
+    return try TestImageLoader.loadMPImage(atPath: path, orientation: orientation)
   }
 
   private func assertPortraitDetections(

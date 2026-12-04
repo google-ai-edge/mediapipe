@@ -19,9 +19,9 @@ import MediaPipeTasksCore
 import MediaPipeTasksHandLandmarker
 import MediaPipeTasksTestCommon
 import MediaPipeTasksVisionCore
+import MediaPipeTasksVisionTestUtils
 import RealModule
 import Testing
-import UIKit
 
 private final class BundleToken {}
 
@@ -42,12 +42,11 @@ struct HandLandmarkerSwiftTests {
 
   private func loadImage(
     _ name: String = "thumb_up",
-    orientation: UIImage.Orientation? = nil,
+    orientation: MPImageOrientation = .up,
     sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
     let imagePath = try resourcePath(name, sourceLocation: sourceLocation)
-    let uiImage = try #require(UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
-    return try MPImage(uiImage: uiImage, orientation: orientation)
+    return try TestImageLoader.loadMPImage(atPath: imagePath, orientation: orientation)
   }
 
   private func makeOptions(

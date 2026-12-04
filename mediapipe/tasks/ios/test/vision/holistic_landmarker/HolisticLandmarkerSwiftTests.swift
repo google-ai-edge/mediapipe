@@ -19,9 +19,9 @@ import MediaPipeTasksCore
 import MediaPipeTasksHolisticLandmarker
 import MediaPipeTasksTestCommon
 import MediaPipeTasksVisionCore
+import MediaPipeTasksVisionTestUtils
 import RealModule
 import Testing
-import UIKit
 import third_party_mediapipe_tasks_c_vision_core_image
 import third_party_mediapipe_tasks_c_vision_holistic_landmarker_holistic_landmarker_lib
 
@@ -37,12 +37,11 @@ struct HolisticLandmarkerSwiftTests {
 
   private static func loadImage(
     _ name: String,
-    orientation: UIImage.Orientation = .up,
+    orientation: MPImageOrientation = .up,
     sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
     let imagePath = try resource(name, "jpg", sourceLocation: sourceLocation)
-    let uiImage = try #require(UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
-    return try MPImage(uiImage: uiImage, orientation: orientation)
+    return try TestImageLoader.loadMPImage(atPath: imagePath, orientation: orientation)
   }
 
   private func assertInvalidArg(

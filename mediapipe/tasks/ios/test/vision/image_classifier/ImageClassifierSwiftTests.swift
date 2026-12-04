@@ -16,9 +16,9 @@ import CoreGraphics
 import Foundation
 import MediaPipeTasksImageClassifier
 import MediaPipeTasksTestCommon
+import MediaPipeTasksVisionTestUtils
 import RealModule
 import Testing
-import UIKit
 
 private final class BundleToken {}
 
@@ -36,9 +36,9 @@ struct ImageClassifierSwiftTests {
     try #require(Bundle(for: BundleToken.self).path(forResource: name, ofType: ext))
   }
 
-  private func loadImage(_ name: String, orientation: UIImage.Orientation = .up) throws -> MPImage {
-    let uiImage = try #require(UIImage(contentsOfFile: try resourcePath(name, ext: "jpg")))
-    return try MPImage(uiImage: uiImage, orientation: orientation)
+  private func loadImage(_ name: String, orientation: MPImageOrientation = .up) throws -> MPImage {
+    return try TestImageLoader.loadMPImage(
+      atPath: try resourcePath(name, ext: "jpg"), orientation: orientation)
   }
 
   private func makeClassifier(

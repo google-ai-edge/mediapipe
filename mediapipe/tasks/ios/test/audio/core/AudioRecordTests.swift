@@ -51,15 +51,38 @@ struct AudioRecordTests {
     #expect(try record.readBuffer(offset: 0, length: 4).elements == [0.0, 0.0, 0.0, 0.0])
   }
 
-  @Test
-  func `startRecording throws when microphone permission is not granted`() throws {
-    let record = try AudioRecord(audioDataFormat: Self.stereoFormat, bufferLength: 4)
-    guard AVAudioSession.sharedInstance().recordPermission != .granted else { return }
+  #if os(iOS)
+    @Test
+    func `startRecording throws when microphone permission is not granted`() throws {
+      let record = try AudioRecord(audioDataFormat: Self.stereoFormat, bufferLength: 4)
+      guard AVAudioSession.sharedInstance().recordPermission != .granted else { return }
 
-    #expect(throws: TasksError.self) {
-      try record.startRecording()
+      #expect(throws: TasksError.self) {
+        try record.startRecording()
+      }
     }
-  }
+  #elseif os(macOS)
+    @Test
+    func `startRecording throws when microphone permission is not authorized on macOS`() throws {
+      let record = try AudioRecord(audioDataFormat: Self.stereoFormat, bufferLength: 4)
+      let status = AVCaptureDevice.authorizationStatus(for: .audio)
+      guard status != .authorized else { return }
+
+      let error = try #require(throws: TasksError.self) {
+        try record.startRecording()
+      }
+      switch status {
+      case .denied, .restricted:
+        #expect(error.code == .audioRecordPermissionDenied)
+      case .notDetermined:
+        #expect(error.code == .audioRecordPermissionUndetermined)
+      case .authorized:
+        break
+      @unknown default:
+        #expect(error.code == .audioRecordPermissionUndetermined)
+      }
+    }
+  #endif
 
   @Test
   func `read and AudioData load throw when recording is not active`() throws {

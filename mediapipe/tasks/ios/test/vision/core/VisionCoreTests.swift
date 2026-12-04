@@ -18,7 +18,6 @@ import Foundation
 import MediaPipeTasksCore
 import MediaPipeTasksVisionCore
 import Testing
-import UIKit
 import third_party_mediapipe_tasks_c_components_containers_rect
 import third_party_mediapipe_tasks_c_core_mp_status
 import third_party_mediapipe_tasks_c_vision_core_image
@@ -209,7 +208,7 @@ struct VisionCoreTests {
     }
     #expect(overflowError.code == .invalidArgument)
 
-    for mirrored: UIImage.Orientation in [
+    for mirrored: MPImageOrientation in [
       .upMirrored, .downMirrored, .leftMirrored, .rightMirrored,
     ] {
       #expect(throws: TasksError.self) {

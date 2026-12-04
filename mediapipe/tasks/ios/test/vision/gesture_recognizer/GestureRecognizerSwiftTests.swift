@@ -16,8 +16,8 @@ import CoreGraphics
 import Foundation
 import MediaPipeTasksGestureRecognizer
 import MediaPipeTasksTestCommon
+import MediaPipeTasksVisionTestUtils
 import Testing
-import UIKit
 import third_party_mediapipe_tasks_c_components_containers_category
 import third_party_mediapipe_tasks_c_vision_gesture_recognizer_gesture_recognizer_result
 
@@ -38,12 +38,11 @@ struct GestureRecognizerSwiftTests {
   }
 
   private func loadImage(
-    _ name: String, orientation: UIImage.Orientation = .up,
+    _ name: String, orientation: MPImageOrientation = .up,
     sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
     let path = try resourcePath(name, ext: "jpg", sourceLocation: sourceLocation)
-    let uiImage = try #require(UIImage(contentsOfFile: path), sourceLocation: sourceLocation)
-    return try MPImage(uiImage: uiImage, orientation: orientation)
+    return try TestImageLoader.loadMPImage(atPath: path, orientation: orientation)
   }
 
   private func makeRecognizer(

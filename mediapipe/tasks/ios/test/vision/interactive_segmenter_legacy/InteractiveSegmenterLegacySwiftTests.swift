@@ -15,9 +15,9 @@
 import CoreGraphics
 import Foundation
 import MediaPipeTasksInteractiveSegmenterLegacy
+import MediaPipeTasksVisionTestUtils
 import RealModule
 import Testing
-import UIKit
 import third_party_mediapipe_tasks_c_vision_interactive_segmenter_legacy_interactive_segmenter_legacy_lib
 
 private final class BundleToken {}
@@ -57,12 +57,10 @@ struct InteractiveSegmenterLegacySwiftTests {
   }
 
   private func makeImage(
-    orientation: UIImage.Orientation = .up, sourceLocation: SourceLocation = #_sourceLocation
+    orientation: MPImageOrientation = .up, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
     let imagePath = try path(TestFixture.imageName, "jpg", sourceLocation: sourceLocation)
-    let uiImage = try #require(
-      UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
-    return try MPImage(uiImage: uiImage, orientation: orientation)
+    return try TestImageLoader.loadMPImage(atPath: imagePath, orientation: orientation)
   }
 
   private func pixelIndex(of point: CGPoint, in mask: MPMask) -> Int {

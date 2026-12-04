@@ -15,8 +15,8 @@
 import Foundation
 import MediaPipeTasksImageSegmenter
 import MediaPipeTasksTestCommon
+import MediaPipeTasksVisionTestUtils
 import Testing
-import UIKit
 import third_party_mediapipe_tasks_c_core_mp_status
 import third_party_mediapipe_tasks_c_vision_core_image
 import third_party_mediapipe_tasks_c_vision_image_segmenter_image_segmenter_result
@@ -42,8 +42,7 @@ struct ImageSegmenterSwiftTests {
     _ name: String, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
     let imagePath = try path(name, "jpg", sourceLocation: sourceLocation)
-    let uiImage = try #require(UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
-    return try MPImage(uiImage: uiImage)
+    return try TestImageLoader.loadMPImage(atPath: imagePath)
   }
 
   private func options(

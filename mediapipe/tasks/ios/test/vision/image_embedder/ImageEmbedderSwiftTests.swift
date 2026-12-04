@@ -16,9 +16,9 @@ import CoreGraphics
 import Foundation
 import MediaPipeTasksImageEmbedder
 import MediaPipeTasksTestCommon
+import MediaPipeTasksVisionTestUtils
 import RealModule
 import Testing
-import UIKit
 
 private final class BundleToken {}
 
@@ -37,10 +37,9 @@ struct ImageEmbedderSwiftTests {
   }
 
   private func loadImage(
-    _ name: String, orientation: UIImage.Orientation? = nil
+    _ name: String, orientation: MPImageOrientation = .up
   ) throws -> MPImage {
-    let uiImage = try #require(UIImage(contentsOfFile: try path(name, "jpg")))
-    return try MPImage(uiImage: uiImage, orientation: orientation)
+    try TestImageLoader.loadMPImage(atPath: try path(name, "jpg"), orientation: orientation)
   }
 
   private func expectError(

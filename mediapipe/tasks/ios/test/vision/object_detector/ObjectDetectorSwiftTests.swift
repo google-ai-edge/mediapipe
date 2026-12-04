@@ -19,9 +19,9 @@ import MediaPipeTasksCore
 import MediaPipeTasksObjectDetector
 import MediaPipeTasksTestCommon
 import MediaPipeTasksVisionCore
+import MediaPipeTasksVisionTestUtils
 import RealModule
 import Testing
-import UIKit
 
 struct ObjectDetectorSwiftTests {
   private final class BundleToken {}
@@ -46,13 +46,12 @@ struct ObjectDetectorSwiftTests {
 
   private func loadImage(
     name: String = TestFixture.imageName,
-    orientation: UIImage.Orientation? = nil,
+    orientation: MPImageOrientation = .up,
     sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
     let path = try resourcePath(
       name: name, ext: TestFixture.imageExtension, sourceLocation: sourceLocation)
-    let uiImage = try #require(UIImage(contentsOfFile: path), sourceLocation: sourceLocation)
-    return try MPImage(uiImage: uiImage, orientation: orientation)
+    return try TestImageLoader.loadMPImage(atPath: path, orientation: orientation)
   }
 
   private func assertBox(

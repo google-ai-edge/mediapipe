@@ -15,9 +15,9 @@
 import Foundation
 import MediaPipeTasksFaceLandmarker
 import MediaPipeTasksTestCommon
+import MediaPipeTasksVisionTestUtils
 import RealModule
 import Testing
-import UIKit
 import third_party_mediapipe_tasks_c_components_containers_matrix
 import third_party_mediapipe_tasks_c_vision_face_landmarker_face_landmarker_lib
 
@@ -42,8 +42,7 @@ struct FaceLandmarkerSwiftTests {
     _ name: String, sourceLocation: SourceLocation = #_sourceLocation
   ) throws -> MPImage {
     let imagePath = try path(name, "jpg", sourceLocation: sourceLocation)
-    let uiImage = try #require(UIImage(contentsOfFile: imagePath), sourceLocation: sourceLocation)
-    return try MPImage(uiImage: uiImage)
+    return try TestImageLoader.loadMPImage(atPath: imagePath)
   }
 
   private func options(

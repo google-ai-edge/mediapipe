@@ -16,9 +16,9 @@ import CoreGraphics
 import Foundation
 import MediaPipeTasksPoseLandmarker
 import MediaPipeTasksTestCommon
+import MediaPipeTasksVisionTestUtils
 import RealModule
 import Testing
-import UIKit
 
 private final class BundleToken {}
 
@@ -31,8 +31,7 @@ struct PoseLandmarkerSwiftTests {
   }
 
   private static func loadMPImage(_ fileName: String) throws -> MPImage {
-    let uiImage = try #require(UIImage(contentsOfFile: try resourcePath(fileName)))
-    return try MPImage(uiImage: uiImage)
+    try TestImageLoader.loadMPImage(atPath: try resourcePath(fileName))
   }
 
   private static func assertPoseMatchesExpected(
