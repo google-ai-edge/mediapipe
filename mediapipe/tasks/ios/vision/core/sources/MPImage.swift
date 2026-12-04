@@ -17,17 +17,31 @@ import CoreGraphics
 import CoreMedia
 import CoreVideo
 import Foundation
-import UIKit
+import ImageIO
 package import third_party_mediapipe_tasks_c_core_mp_status
 package import third_party_mediapipe_tasks_c_vision_core_image
+
+#if canImport(UIKit)
+  import UIKit
+#elseif canImport(AppKit)
+  import AppKit
+#endif
 
 #if !MEDIAPIPE_SINGLE_MODULE
   import MediaPipeTasksCore
 #endif
 
+#if canImport(UIKit)
+  /// Display orientation of an `MPImage`.
+  public typealias MPImageOrientation = UIImage.Orientation
+#else
+  /// Display orientation of an `MPImage`.
+  public typealias MPImageOrientation = CGImagePropertyOrientation
+#endif
+
 /// Underlying source representation of an `MPImage`.
 @frozen public enum MPImageSourceType: Int, Sendable, Equatable, Hashable, CaseIterable {
-  /// Backed by a `UIImage` or raw RGBA/float pixel buffer.
+  /// Backed by a `CGImage`, `UIImage`/`NSImage`, or raw RGBA/float pixel buffer.
   case image = 0
 
   /// Backed by a `CVPixelBuffer`.
@@ -40,13 +54,21 @@ package import third_party_mediapipe_tasks_c_vision_core_image
 /// Input image container for on-device MediaPipe Vision Tasks inference.
 ///
 /// `MPImage` is `@unchecked Sendable` because all stored properties are `let` constants and its
-/// wrapped `UIImage`, `CVPixelBuffer`, and `CMSampleBuffer` instances are accessed strictly as
-/// read-only pixel sources during C `MpImage` conversion.
+/// wrapped `CGImage`, `UIImage`, `CVPixelBuffer`, and `CMSampleBuffer` instances are accessed
+/// strictly as read-only pixel sources during C `MpImage` conversion. For `NSImage`, an immutable
+/// `CGImage` pixel snapshot is captured eagerly at initialization for off-thread C conversion;
+/// callers must not mutate the retained `NSImage` concurrently.
 public final class MPImage: @unchecked Sendable {
   private enum PixelStorage {
     case rgba([UInt8])
     case float32([Float])
-    case uiImage(UIImage)
+    case cgImage(CGImage)
+    #if canImport(UIKit)
+      case uiImage(UIImage)
+    #endif
+    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+      case nsImage(NSImage, CGImage)
+    #endif
     case pixelBuffer(CVPixelBuffer)
     case sampleBuffer(CMSampleBuffer)
   }
@@ -77,13 +99,44 @@ public final class MPImage: @unchecked Sendable {
   }
 
   /// Display orientation of the image.
-  public let orientation: UIImage.Orientation
+  public let orientation: MPImageOrientation
 
-  /// The underlying `UIImage` when `imageSourceType == .image`, or `nil` otherwise.
-  public var image: UIImage? {
-    guard case .uiImage(let uiImage) = storage else { return nil }
-    return uiImage
+  /// The underlying `CGImage` when backed by a `CGImage`, `UIImage`, or `NSImage`, or `nil`
+  /// otherwise.
+  public var cgImage: CGImage? {
+    switch storage {
+    case .cgImage(let cgImage):
+      return cgImage
+    #if canImport(UIKit)
+      case .uiImage(let uiImage):
+        return uiImage.cgImage
+    #endif
+    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+      case .nsImage(_, let cgImage):
+        return cgImage
+    #endif
+    case .rgba, .float32, .pixelBuffer, .sampleBuffer:
+      return nil
+    }
   }
+
+  #if canImport(UIKit)
+    /// The underlying `UIImage` when initialized via `init(uiImage:orientation:)`, or `nil`
+    /// otherwise.
+    public var image: UIImage? {
+      guard case .uiImage(let uiImage) = storage else { return nil }
+      return uiImage
+    }
+  #endif
+
+  #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+    /// The underlying `NSImage` when initialized via `init(nsImage:orientation:)`, or `nil`
+    /// otherwise.
+    public var image: NSImage? {
+      guard case .nsImage(let nsImage, _) = storage else { return nil }
+      return nsImage
+    }
+  #endif
 
   /// The underlying `CVPixelBuffer` when `imageSourceType == .pixelBuffer`, or `nil` otherwise.
   public var pixelBuffer: CVPixelBuffer? {
@@ -98,20 +151,48 @@ public final class MPImage: @unchecked Sendable {
     return buffer
   }
 
-  /// Creates an image from `uiImage`, defaulting `orientation` to `uiImage.imageOrientation`.
-  public init(uiImage: UIImage, orientation: UIImage.Orientation? = nil) throws {
-    guard uiImage.cgImage != nil else {
-      throw TasksError.invalidArgument("UIImage must have a valid underlying CGImage.")
-    }
-    self.storage = .uiImage(uiImage)
+  /// Creates an image from `cgImage` with the given `orientation`.
+  public init(cgImage: CGImage, orientation: MPImageOrientation = .up) throws {
+    try Self.validateRGBADimensions(width: cgImage.width, height: cgImage.height, label: "CGImage")
+    self.storage = .cgImage(cgImage)
     self.imageSourceType = .image
-    self.orientation = orientation ?? uiImage.imageOrientation
-    self.width = uiImage.size.width * uiImage.scale
-    self.height = uiImage.size.height * uiImage.scale
+    self.orientation = orientation
+    self.width = CGFloat(cgImage.width)
+    self.height = CGFloat(cgImage.height)
   }
 
+  #if canImport(UIKit)
+    /// Creates an image from `uiImage`, defaulting `orientation` to `uiImage.imageOrientation`.
+    public init(uiImage: UIImage, orientation: UIImage.Orientation? = nil) throws {
+      guard uiImage.cgImage != nil else {
+        throw TasksError.invalidArgument("UIImage must have a valid underlying CGImage.")
+      }
+      self.storage = .uiImage(uiImage)
+      self.imageSourceType = .image
+      self.orientation = orientation ?? uiImage.imageOrientation
+      self.width = uiImage.size.width * uiImage.scale
+      self.height = uiImage.size.height * uiImage.scale
+    }
+  #endif
+
+  #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+    /// Creates an image from `nsImage` with the given `orientation`.
+    public init(nsImage: NSImage, orientation: CGImagePropertyOrientation = .up) throws {
+      guard let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+        throw TasksError.invalidArgument("NSImage must have a valid underlying CGImage.")
+      }
+      try Self.validateRGBADimensions(
+        width: cgImage.width, height: cgImage.height, label: "NSImage")
+      self.storage = .nsImage(nsImage, cgImage)
+      self.imageSourceType = .image
+      self.orientation = orientation
+      self.width = CGFloat(cgImage.width)
+      self.height = CGFloat(cgImage.height)
+    }
+  #endif
+
   /// Creates an image from a `32BGRA` or `OneComponent32Float` pixel buffer.
-  public init(pixelBuffer: CVPixelBuffer, orientation: UIImage.Orientation = .up) throws {
+  public init(pixelBuffer: CVPixelBuffer, orientation: MPImageOrientation = .up) throws {
     let format = CVPixelBufferGetPixelFormatType(pixelBuffer)
     guard
       format == kCVPixelFormatType_32BGRA
@@ -129,7 +210,7 @@ public final class MPImage: @unchecked Sendable {
   }
 
   /// Creates an image from a sample buffer containing a `CVImageBuffer`.
-  public init(sampleBuffer: CMSampleBuffer, orientation: UIImage.Orientation = .up) throws {
+  public init(sampleBuffer: CMSampleBuffer, orientation: MPImageOrientation = .up) throws {
     guard CMSampleBufferIsValid(sampleBuffer),
       let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
     else {
@@ -195,11 +276,19 @@ public final class MPImage: @unchecked Sendable {
       return try Self.createCImageFromRGBA(bytes: bytes, width: Int(width), height: Int(height))
     case .float32(let floats):
       return try Self.createCImageFromFloats(floats: floats, width: Int(width), height: Int(height))
-    case .uiImage(let uiImage):
-      guard let cgImage = uiImage.cgImage else {
-        throw TasksError.invalidArgument("UIImage does not contain a convertible CGImage.")
-      }
+    case .cgImage(let cgImage):
       return try Self.createCImage(from: cgImage)
+    #if canImport(UIKit)
+      case .uiImage(let uiImage):
+        guard let cgImage = uiImage.cgImage else {
+          throw TasksError.invalidArgument("UIImage does not contain a convertible CGImage.")
+        }
+        return try Self.createCImage(from: cgImage)
+    #endif
+    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+      case .nsImage(_, let cgImage):
+        return try Self.createCImage(from: cgImage)
+    #endif
     case .pixelBuffer(let pixelBuffer):
       return try Self.createCImage(from: pixelBuffer)
     case .sampleBuffer(let sampleBuffer):
@@ -207,6 +296,19 @@ public final class MPImage: @unchecked Sendable {
         throw TasksError.invalidArgument("CMSampleBuffer does not contain a CVImageBuffer.")
       }
       return try Self.createCImage(from: imageBuffer)
+    }
+  }
+
+  private static func validateRGBADimensions(width: Int, height: Int, label: String) throws {
+    let (pixelCount, pixelOverflow) = width.multipliedReportingOverflow(by: height)
+    let (byteCount, byteOverflow) = pixelCount.multipliedReportingOverflow(by: 4)
+    guard
+      width > 0, height > 0, !pixelOverflow, !byteOverflow,
+      Int32(exactly: byteCount) != nil
+    else {
+      throw TasksError.invalidArgument(
+        "\(label) dimensions (\(width)x\(height)) must be positive and fit in an Int32 RGBA buffer."
+      )
     }
   }
 

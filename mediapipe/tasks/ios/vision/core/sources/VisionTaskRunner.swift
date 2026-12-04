@@ -14,7 +14,6 @@
 
 import CoreGraphics
 import Foundation
-import UIKit
 package import third_party_mediapipe_tasks_c_components_containers_rect
 package import third_party_mediapipe_tasks_c_core_mp_status
 package import third_party_mediapipe_tasks_c_vision_core_image
@@ -88,13 +87,13 @@ package struct VisionTaskRunner: Sendable {
   /// Validates `options` and composes `orientation` with `options` into `MpImageProcessingOptions`.
   package func resolveImageProcessingOptions(
     _ options: ImageProcessingOptions? = nil,
-    for orientation: UIImage.Orientation
+    for orientation: MPImageOrientation
   ) throws -> MpImageProcessingOptions {
     try options?.validate()
     let extraRotation = options?.rotationDegrees ?? 0
     if !normRectAllowed, orientation != .up || extraRotation != 0 {
       throw TasksError.invalidArgument(
-        "Unsupported UIImage.Orientation or rotationDegrees; this task only supports .up with 0°."
+        "Unsupported MPImageOrientation or rotationDegrees; this task only supports .up with 0°."
       )
     }
     if !normRectAllowed || !roiAllowed, options?.regionOfInterest != nil {
@@ -109,11 +108,11 @@ package struct VisionTaskRunner: Sendable {
     case .left: orientationDegrees = OrientationRotationDegrees.left
     case .upMirrored, .downMirrored, .leftMirrored, .rightMirrored:
       throw TasksError.invalidArgument(
-        "Mirrored UIImage.Orientation (\(orientation.rawValue)) is not supported."
+        "Mirrored MPImageOrientation (\(orientation.rawValue)) is not supported."
       )
     @unknown default:
       throw TasksError.invalidArgument(
-        "Unsupported UIImage.Orientation (\(orientation.rawValue))."
+        "Unsupported MPImageOrientation (\(orientation.rawValue))."
       )
     }
 

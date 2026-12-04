@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import CoreGraphics
-import UIKit
 package import third_party_mediapipe_tasks_c_core_base_options
 package import third_party_mediapipe_tasks_c_core_mp_status
 package import third_party_mediapipe_tasks_c_vision_core_image
@@ -163,7 +162,7 @@ public final class InteractiveSegmenter {
   /// coordinate space.
   package static func mapNormalizedPoint(
     _ location: CGPoint,
-    for orientation: UIImage.Orientation
+    for orientation: MPImageOrientation
   ) -> CGPoint {
     let x = location.x
     let y = location.y

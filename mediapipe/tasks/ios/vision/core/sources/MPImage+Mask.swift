@@ -14,7 +14,6 @@
 
 import Accelerate
 import CoreVideo
-import UIKit
 package import third_party_mediapipe_tasks_c_core_mp_status
 package import third_party_mediapipe_tasks_c_vision_core_image
 
@@ -25,7 +24,7 @@ package import third_party_mediapipe_tasks_c_vision_core_image
 extension MPImage {
   /// Creates a `OneComponent32Float` `CVPixelBuffer`-backed `MPImage` from a C `MpImagePtr` mask
   /// in `VEC32F1` or `SRGBA` format (extracting channel 0 normalized to `0.0...1.0`).
-  package convenience init(cMaskImage: MpImagePtr, orientation: UIImage.Orientation) throws {
+  package convenience init(cMaskImage: MpImagePtr, orientation: MPImageOrientation) throws {
     let width = Int(MpImageGetWidth(cMaskImage))
     let height = Int(MpImageGetHeight(cMaskImage))
     let (pixelCount, pixelOverflow) = width.multipliedReportingOverflow(by: height)

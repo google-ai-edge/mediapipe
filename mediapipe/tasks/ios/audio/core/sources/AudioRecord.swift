@@ -22,19 +22,23 @@ import Foundation
 /// Continuously records microphone samples into a thread-safe circular buffer.
 ///
 /// - Note: `AudioRecord` is `@unchecked Sendable` because `AVAudioEngine` does not conform to
-///   `Sendable`, and mutable ring-buffer state (`floatRingBuffer` and `globalError`) shared between
+///   `Sendable`. Mutable ring-buffer state (`floatRingBuffer` and `globalError`) shared between
 ///   the realtime `AVAudioNodeTapBlock` callback and reader threads is synchronized via
-///   `lock.withLock`. `AVAudioEngine` lifecycle methods (`startRecording()`, `stop()`) are kept
-///   outside `lock` because `AVAudioNode.removeTap(onBus:)` and `AVAudioEngine.stop()` wait for
-///   in-flight tap callbacks that acquire `lock`.
+///   `lock.withLock`. `AVAudioEngine` and `isTapInstalled` lifecycle transitions
+///   (`startRecording()`, `stop()`, and the running check in `read(offset:length:)`) are
+///   serialized via a separate `engineLock` that is never acquired inside the realtime tap
+///   callback, avoiding deadlocks when `removeTap(onBus:)` or `stop()` waits for in-flight
+///   callbacks.
 public final class AudioRecord: @unchecked Sendable {
   /// Maximum supported audio channel count (`2`).
   public static let maximumChannelCount = 2
 
+  private let engineLock = NSLock()
   private let lock = NSLock()
   private let floatRingBuffer: FloatRingBuffer
   private var globalError: Error?
   private let audioEngine = AVAudioEngine()
+  private var isTapInstalled = false
 
   /// Audio format specifying the channel count and sample rate of recorded samples.
   public let audioDataFormat: AudioDataFormat
@@ -67,60 +71,87 @@ public final class AudioRecord: @unchecked Sendable {
 
   /// Starts tapping microphone samples using `AVAudioEngine`.
   public func startRecording() throws {
-    guard !audioEngine.isRunning else {
-      throw TasksError(
-        code: .audioRecordNotTappingMic,
-        message:
-          "Recording of microphone samples is already in progress. You can stop recording "
-          + "using `stop()`."
-      )
-    }
-
-    #if os(iOS)
-      switch AVAudioSession.sharedInstance().recordPermission {
-      case .denied:
+    try engineLock.withLock {
+      guard !audioEngine.isRunning else {
         throw TasksError(
-          code: .audioRecordPermissionDenied,
-          message: "Record permission was denied by the user."
-        )
-      case .undetermined:
-        throw TasksError(
-          code: .audioRecordPermissionUndetermined,
+          code: .audioRecordNotTappingMic,
           message:
-            "Record permissions are undetermined. Use AVAudioSession's "
-            + "requestRecordPermission() to request audio record permission from the user."
-        )
-      case .granted:
-        break
-      @unknown default:
-        throw TasksError(
-          code: .audioRecordPermissionUndetermined,
-          message: "Record permission state is unknown."
+            "Recording of microphone samples is already in progress. You can stop recording "
+            + "using `stop()`."
         )
       }
-    #endif
 
-    try startTappingMicrophone()
+      #if os(iOS)
+        switch AVAudioSession.sharedInstance().recordPermission {
+        case .denied:
+          throw TasksError(
+            code: .audioRecordPermissionDenied,
+            message: "Record permission was denied by the user."
+          )
+        case .undetermined:
+          throw TasksError(
+            code: .audioRecordPermissionUndetermined,
+            message:
+              "Record permissions are undetermined. Use AVAudioSession's "
+              + "requestRecordPermission() to request audio record permission from the user."
+          )
+        case .granted:
+          break
+        @unknown default:
+          throw TasksError(
+            code: .audioRecordPermissionUndetermined,
+            message: "Record permission state is unknown."
+          )
+        }
+      #elseif os(macOS)
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .denied, .restricted:
+          throw TasksError(
+            code: .audioRecordPermissionDenied,
+            message: "Record permission was denied by the user."
+          )
+        case .notDetermined:
+          throw TasksError(
+            code: .audioRecordPermissionUndetermined,
+            message:
+              "Record permissions are undetermined. Use AVCaptureDevice.requestAccess(for: .audio) "
+              + "to request audio record permission from the user."
+          )
+        case .authorized:
+          break
+        @unknown default:
+          throw TasksError(
+            code: .audioRecordPermissionUndetermined,
+            message: "Record permission state is unknown."
+          )
+        }
+      #endif
+
+      try startTappingMicrophone()
+    }
   }
 
   /// Stops recording audio and clears buffered samples.
   public func stop() throws {
-    stopAndResetAudioEngine()
-    lock.withLock {
-      floatRingBuffer.clear()
-      globalError = nil
+    try engineLock.withLock { () throws in
+      stopAndResetAudioEngine()
+      lock.withLock {
+        floatRingBuffer.clear()
+        globalError = nil
+      }
+      #if os(iOS)
+        try AVAudioSession.sharedInstance().setActive(
+          false,
+          options: .notifyOthersOnDeactivation
+        )
+      #endif
     }
-    #if os(iOS)
-      try AVAudioSession.sharedInstance().setActive(
-        false,
-        options: .notifyOthersOnDeactivation
-      )
-    #endif
   }
 
   /// Reads `length` samples starting at `offset` from the oldest sample.
   public func read(offset: Int, length: Int) throws -> FloatBuffer {
-    guard audioEngine.isRunning else {
+    let isRunning = engineLock.withLock { audioEngine.isRunning }
+    guard isRunning else {
       throw TasksError(
         code: .audioRecordNotTappingMic,
         message:
@@ -157,43 +188,63 @@ public final class AudioRecord: @unchecked Sendable {
       try session.setActive(true, options: .notifyOthersOnDeactivation)
     #endif
 
-    let inputNode = audioEngine.inputNode
-    let inputFormat = inputNode.outputFormat(forBus: 0)
+    do {
+      let inputNode = audioEngine.inputNode
+      let inputFormat = inputNode.outputFormat(forBus: 0)
+      guard inputFormat.channelCount > 0, inputFormat.sampleRate > 0 else {
+        throw TasksError.internalError("No audio input device available with a valid format.")
+      }
 
-    guard
-      let recordingFormat = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32,
-        sampleRate: audioDataFormat.sampleRate,
-        channels: AVAudioChannelCount(audioDataFormat.channelCount),
-        interleaved: true
-      ),
-      let converter = AVAudioConverter(from: inputFormat, to: recordingFormat)
-    else {
-      throw TasksError.internalError("Failed to configure AVAudioConverter for microphone tap.")
-    }
+      guard
+        let recordingFormat = AVAudioFormat(
+          commonFormat: .pcmFormatFloat32,
+          sampleRate: audioDataFormat.sampleRate,
+          channels: AVAudioChannelCount(audioDataFormat.channelCount),
+          interleaved: true
+        ),
+        let converter = AVAudioConverter(from: inputFormat, to: recordingFormat)
+      else {
+        throw TasksError.internalError("Failed to configure AVAudioConverter for microphone tap.")
+      }
 
-    inputNode.installTap(
-      onBus: 0,
-      bufferSize: AVAudioFrameCount(bufferLength),
-      format: inputFormat
-    ) { [weak self] pcmBuffer, _ in
-      guard let self else { return }
-      do {
-        let converted = try Self.convert(pcmBuffer: pcmBuffer, using: converter)
-        try self.loadAudioPCMBuffer(converted)
-      } catch {
-        self.lock.withLock {
-          self.globalError = error
+      inputNode.installTap(
+        onBus: 0,
+        bufferSize: AVAudioFrameCount(bufferLength),
+        format: inputFormat
+      ) { [weak self] pcmBuffer, _ in
+        guard let self else { return }
+        do {
+          let converted = try Self.convert(pcmBuffer: pcmBuffer, using: converter)
+          try self.loadAudioPCMBuffer(converted)
+        } catch {
+          self.lock.withLock {
+            self.globalError = error
+          }
         }
       }
-    }
 
-    audioEngine.prepare()
-    try audioEngine.start()
+      isTapInstalled = true
+
+      audioEngine.prepare()
+      try audioEngine.start()
+    } catch {
+      stopAndResetAudioEngine()
+      #if os(iOS)
+        // Best-effort deactivation so cleanup does not mask the original setup error.
+        do {
+          try session.setActive(false, options: .notifyOthersOnDeactivation)
+        } catch {}
+      #endif
+      throw error
+    }
   }
 
   private func stopAndResetAudioEngine() {
-    audioEngine.inputNode.removeTap(onBus: 0)
+    guard isTapInstalled || audioEngine.isRunning else { return }
+    if isTapInstalled {
+      audioEngine.inputNode.removeTap(onBus: 0)
+      isTapInstalled = false
+    }
     audioEngine.stop()
     audioEngine.reset()
   }
