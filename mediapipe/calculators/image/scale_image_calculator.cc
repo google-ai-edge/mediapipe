@@ -647,9 +647,16 @@ absl::Status ScaleImageCalculator::Process(CalculatorContext* cc) {
           << "ScaleImageCalculator only supports scaling on YUVImages. To crop "
              "images, the output format must be SRGB.";
 
+      if (output_width_ <= 0 || output_height_ <= 0) {
+        return absl::InvalidArgumentError(
+            "Output YUV image dimensions must be positive.");
+      }
+
       // Scale the YUVImage and output without converting the color space.
-      const int y_size = output_width_ * output_height_;
-      const int uv_size = output_width_ * output_height_ / 4;
+      const int uv_width = (output_width_ + 1) / 2;
+      const int uv_height = (output_height_ + 1) / 2;
+      const size_t y_size = static_cast<size_t>(output_width_) * output_height_;
+      const size_t uv_size = static_cast<size_t>(uv_width) * uv_height;
       const size_t total_size = y_size + uv_size * 2;
       std::unique_ptr<uint8_t[]> yuv_data(new uint8_t[total_size]);
       absl::Span<uint8_t> yuv_span(yuv_data.get(), total_size);
@@ -661,15 +668,14 @@ absl::Status ScaleImageCalculator::Process(CalculatorContext* cc) {
                        yuv_image->data(1), yuv_image->stride(1),
                        yuv_image->data(2), yuv_image->stride(2),
                        yuv_image->width(), yuv_image->height(), y.data(),
-                       output_width_, u.data(), output_width_ / 2, v.data(),
-                       output_width_ / 2, output_width_, output_height_,
-                       libyuv::kFilterBox));
+                       output_width_, u.data(), uv_width, v.data(), uv_width,
+                       output_width_, output_height_, libyuv::kFilterBox));
       auto output_image = std::make_unique<YUVImage>();
       output_image->Initialize(
           libyuv::FOURCC_I420,
           [data = std::move(yuv_data)]() mutable { data.reset(); }, y,
-          output_width_, u, output_width_ / 2, v, output_width_ / 2,
-          output_width_, output_height_);
+          output_width_, u, uv_width, v, uv_width, output_width_,
+          output_height_);
       output_image->set_matrix_coefficients(yuv_image->matrix_coefficients());
       cc->GetCounter("Outputs Scaled")->Increment();
       if (yuv_image->width() >= output_width_ &&

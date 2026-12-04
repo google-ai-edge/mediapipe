@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 
@@ -12,6 +13,7 @@
 #include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/formats/yuv_image.h"
 #include "mediapipe/framework/packet.h"
+#include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
 #include "mediapipe/framework/port/parse_text_proto.h"
 #include "mediapipe/framework/port/status_matchers.h"
@@ -21,6 +23,7 @@ namespace mediapipe {
 namespace {
 
 using ::absl_testing::StatusIs;
+using ::testing::Each;
 using ::testing::HasSubstr;
 
 mediapipe::ImageFrame GetInputFrame(
@@ -378,6 +381,102 @@ TEST(ScaleImageCalculatorTest, YuvScalingPreservesMatrixCoefficients) {
   EXPECT_EQ(scaled.height(), 8);
   EXPECT_EQ(scaled.matrix_coefficients(),
             YUVImage::COLOR_MATRIX_COEFFICIENTS_BT709);
+}
+
+TEST(ScaleImageCalculatorTest, YuvScalingOddTargetDimensions) {
+  struct TargetCase {
+    int target_width;
+    int target_height;
+    int expected_uv_width;
+    int expected_uv_height;
+  };
+  constexpr std::array<TargetCase, 3> kCases = {{
+      {15, 15, 8, 8},
+      {15, 16, 8, 8},
+      {16, 15, 8, 8},
+  }};
+
+  for (const TargetCase& test_case : kCases) {
+    SCOPED_TRACE(
+        absl::StrCat(test_case.target_width, "x", test_case.target_height));
+    mediapipe::CalculatorGraphConfig::Node calculator_node =
+        ParseTextProtoOrDie<mediapipe::CalculatorGraphConfig::Node>(
+            absl::StrCat(
+                R"pb(
+                  calculator: "ScaleImageCalculator"
+                  input_stream: "input_frames"
+                  output_stream: "scaled_frames"
+                  options {
+                    [mediapipe.ScaleImageCalculatorOptions.ext] {
+                      input_format: YCBCR420P
+                      output_format: YCBCR420P
+                      preserve_aspect_ratio: false
+                      scale_to_multiple_of: 1
+                      min_aspect_ratio: "0/1"
+                      max_aspect_ratio: "0/1"
+                )pb",
+                " target_width: ", test_case.target_width,
+                " target_height: ", test_case.target_height, " } } "));
+
+    mediapipe::CalculatorRunner runner(calculator_node);
+    runner.MutableInputs()->Index(0).packets.push_back(
+        mediapipe::MakePacket<YUVImage>(
+            MakeSolidYuvImage(16, 16,
+                              YUVImage::COLOR_MATRIX_COEFFICIENTS_BT709))
+            .At(mediapipe::Timestamp(1)));
+    MP_ASSERT_OK(runner.Run());
+
+    const auto& output_packets = runner.Outputs().Index(0).packets;
+    ASSERT_EQ(output_packets.size(), 1);
+    const YUVImage& scaled = output_packets[0].Get<YUVImage>();
+    EXPECT_EQ(scaled.width(), test_case.target_width);
+    EXPECT_EQ(scaled.height(), test_case.target_height);
+    EXPECT_EQ(scaled.stride(0), test_case.target_width);
+    EXPECT_EQ(scaled.stride(1), test_case.expected_uv_width);
+    EXPECT_EQ(scaled.stride(2), test_case.expected_uv_width);
+    const size_t expected_y_size =
+        static_cast<size_t>(test_case.target_width) * test_case.target_height;
+    const size_t expected_uv_size =
+        static_cast<size_t>(test_case.expected_uv_width) *
+        test_case.expected_uv_height;
+    EXPECT_EQ(scaled.data_span(0).size(), expected_y_size);
+    EXPECT_EQ(scaled.data_span(1).size(), expected_uv_size);
+    EXPECT_EQ(scaled.data_span(2).size(), expected_uv_size);
+    EXPECT_THAT(scaled.data_span(0), Each(100));
+    EXPECT_THAT(scaled.data_span(1), Each(60));
+    EXPECT_THAT(scaled.data_span(2), Each(200));
+  }
+}
+
+TEST(ScaleImageCalculatorTest, YuvScalingZeroRoundedOutputDimensionsFails) {
+  mediapipe::CalculatorGraphConfig::Node calculator_node =
+      ParseTextProtoOrDie<mediapipe::CalculatorGraphConfig::Node>(R"pb(
+        calculator: "ScaleImageCalculator"
+        input_stream: "input_frames"
+        output_stream: "scaled_frames"
+        options {
+          [mediapipe.ScaleImageCalculatorOptions.ext] {
+            input_format: YCBCR420P
+            output_format: YCBCR420P
+            target_width: 1
+            target_height: 16
+            preserve_aspect_ratio: false
+            scale_to_multiple_of: 2
+            min_aspect_ratio: "0/1"
+            max_aspect_ratio: "0/1"
+          }
+        }
+      )pb");
+
+  mediapipe::CalculatorRunner runner(calculator_node);
+  runner.MutableInputs()->Index(0).packets.push_back(
+      mediapipe::MakePacket<YUVImage>(
+          MakeSolidYuvImage(16, 16, YUVImage::COLOR_MATRIX_COEFFICIENTS_BT709))
+          .At(mediapipe::Timestamp(1)));
+  EXPECT_THAT(
+      runner.Run(),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("Output YUV image dimensions must be positive")));
 }
 
 }  // namespace
