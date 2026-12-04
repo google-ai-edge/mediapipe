@@ -1,6 +1,7 @@
 #include "mediapipe/tasks/c/vision/core/image.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <utility>
@@ -10,6 +11,7 @@
 #include "absl/strings/string_view.h"  // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/formats/image.h"
+#include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/port/gtest.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
 #include "mediapipe/tasks/c/vision/core/image_frame_util.h"
@@ -18,6 +20,9 @@
 namespace {
 
 using ::mediapipe::Image;
+using ::mediapipe::ImageFrame;
+using ::mediapipe::tasks::vision::core::CreateEmptyGpuMpImage;
+using ::mediapipe::tasks::vision::core::GetValue;
 using ::mediapipe::tasks::vision::core::ScopedMpImage;
 
 constexpr char kTestDataDirectory[] = "/mediapipe/tasks/testdata/vision/";
@@ -368,6 +373,138 @@ TEST(ImageTest, ImageFormatRoundtrip) {
     EXPECT_EQ(MpImageGetFormat(image.get()), data.format);
     EXPECT_EQ(MpImageGetByteDepth(image.get()), data.byte_depth);
     EXPECT_EQ(MpImageGetChannels(image.get()), data.channels);
+  }
+}
+
+TEST(ImageTest, DataAccessRejectsMismatchedChannelSizeWithoutAbort) {
+  // Non-contiguous SRGB image (width=10, 30 bytes/row padded to 32 bytes/row).
+  // Previously MpImageDataFloat32 called ImageFrame::CopyToBuffer(float*) and
+  // aborted with ABSL_CHECK_EQ(4, ChannelSize()) (4 vs. 1).
+  const std::vector<uint8_t> srgb_pixels(10 * 4 * 3, 42);
+  MpImagePtr srgb_ptr = nullptr;
+  ASSERT_EQ(MpImageCreateFromUint8Data(kMpImageFormatSrgb, 10, 4,
+                                       srgb_pixels.data(), srgb_pixels.size(),
+                                       &srgb_ptr, /*error_msg=*/nullptr),
+            kMpOk);
+  auto srgb_image = ScopedMpImage{srgb_ptr};
+  ASSERT_FALSE(MpImageIsContiguous(srgb_image.get()));
+
+  const float* float_ptr = nullptr;
+  char* error_msg = nullptr;
+  EXPECT_EQ(MpImageDataFloat32(srgb_image.get(), &float_ptr, &error_msg),
+            kMpInvalidArgument);
+  EXPECT_EQ(float_ptr, nullptr);
+  ASSERT_NE(error_msg, nullptr);
+  std::free(error_msg);
+
+  const uint16_t* uint16_ptr = nullptr;
+  EXPECT_EQ(MpImageDataUint16(srgb_image.get(), &uint16_ptr, nullptr),
+            kMpInvalidArgument);
+  EXPECT_EQ(uint16_ptr, nullptr);
+
+  // Subsequent valid uint8 access still works and returns exact pixels.
+  const uint8_t* uint8_ptr = nullptr;
+  ASSERT_EQ(MpImageDataUint8(srgb_image.get(), &uint8_ptr, nullptr), kMpOk);
+  ASSERT_NE(uint8_ptr, nullptr);
+  EXPECT_EQ(uint8_ptr[0], 42);
+
+  // Contiguous SRGBA image (4 bytes/pixel, channel size 1) must also reject
+  // MpImageDataFloat32 instead of reinterpreting uint8 bytes as floats.
+  const std::vector<uint8_t> srgba_pixels(4 * 2 * 4, 200);
+  MpImagePtr srgba_ptr = nullptr;
+  ASSERT_EQ(MpImageCreateFromUint8Data(kMpImageFormatSrgba, 4, 2,
+                                       srgba_pixels.data(), srgba_pixels.size(),
+                                       &srgba_ptr, /*error_msg=*/nullptr),
+            kMpOk);
+  auto srgba_image = ScopedMpImage{srgba_ptr};
+  EXPECT_EQ(MpImageDataFloat32(srgba_image.get(), &float_ptr, nullptr),
+            kMpInvalidArgument);
+
+  // Non-contiguous VEC32F1 image (width=3, 12 bytes/row padded to 16 bytes/row)
+  // must reject uint8/uint16 access and succeed for float32 access.
+  const std::vector<float> float_pixels = {0.0f,  0.25f, 0.5f,
+                                           0.75f, 0.9f,  1.0f};
+  MpImagePtr float_img_ptr = nullptr;
+  ASSERT_EQ(MpImageCreateFromFloatData(kMpImageFormatVec32F1, 3, 2,
+                                       float_pixels.data(), float_pixels.size(),
+                                       &float_img_ptr, /*error_msg=*/nullptr),
+            kMpOk);
+  auto float_image = ScopedMpImage{float_img_ptr};
+  ASSERT_FALSE(MpImageIsContiguous(float_image.get()));
+
+  EXPECT_EQ(MpImageDataUint8(float_image.get(), &uint8_ptr, nullptr),
+            kMpInvalidArgument);
+  EXPECT_EQ(MpImageDataUint16(float_image.get(), &uint16_ptr, nullptr),
+            kMpInvalidArgument);
+
+  ASSERT_EQ(MpImageDataFloat32(float_image.get(), &float_ptr, nullptr), kMpOk);
+  ASSERT_NE(float_ptr, nullptr);
+  EXPECT_EQ(std::vector<float>(float_ptr, float_ptr + float_pixels.size()),
+            float_pixels);
+
+  // MpImageGetValue* also rejects mismatched channel sizes via GetValue<T>.
+  int pos[] = {0, 0, 0};
+  uint16_t uint16_val = 0;
+  float float_val = 0.0f;
+  uint8_t uint8_val = 0;
+  EXPECT_EQ(MpImageGetValueUint16(srgb_image.get(), pos, 3, &uint16_val,
+                                  /*error_msg=*/nullptr),
+            kMpInvalidArgument);
+  EXPECT_EQ(MpImageGetValueFloat32(srgb_image.get(), pos, 3, &float_val,
+                                   /*error_msg=*/nullptr),
+            kMpInvalidArgument);
+  int pos_2d[] = {0, 0};
+  EXPECT_EQ(MpImageGetValueUint8(float_image.get(), pos_2d, 2, &uint8_val,
+                                 /*error_msg=*/nullptr),
+            kMpInvalidArgument);
+}
+
+TEST(ImageTest, NullAndEmptyImagesHandledSafely) {
+  ScopedMpImage empty_gpu_image = CreateEmptyGpuMpImage();
+  ScopedMpImage empty_cpu_image(
+      new MpImageInternal{.image = Image(std::make_shared<ImageFrame>()),
+                          .cached_contiguous_data = {}});
+
+  const MpImagePtr cases[] = {nullptr, empty_gpu_image.get(),
+                              empty_cpu_image.get()};
+  for (MpImagePtr image : cases) {
+    EXPECT_TRUE(MpImageIsEmpty(image));
+    EXPECT_FALSE(MpImageIsContiguous(image));
+    EXPECT_FALSE(MpImageIsAligned(image, 16));
+    EXPECT_EQ(MpImageGetWidth(image), 0);
+    EXPECT_EQ(MpImageGetHeight(image), 0);
+    EXPECT_EQ(MpImageGetWidthStep(image), 0);
+    EXPECT_EQ(MpImageGetChannels(image), 0);
+    EXPECT_EQ(MpImageGetByteDepth(image), 0);
+    EXPECT_EQ(MpImageGetFormat(image), kMpImageFormatUnknown);
+
+    const uint8_t* uint8_ptr = nullptr;
+    const uint16_t* uint16_ptr = nullptr;
+    const float* float_ptr = nullptr;
+    EXPECT_EQ(MpImageDataUint8(image, &uint8_ptr, /*error_msg=*/nullptr),
+              kMpInvalidArgument);
+    EXPECT_EQ(uint8_ptr, nullptr);
+    EXPECT_EQ(MpImageDataUint16(image, &uint16_ptr, /*error_msg=*/nullptr),
+              kMpInvalidArgument);
+    EXPECT_EQ(uint16_ptr, nullptr);
+    EXPECT_EQ(MpImageDataFloat32(image, &float_ptr, /*error_msg=*/nullptr),
+              kMpInvalidArgument);
+    EXPECT_EQ(float_ptr, nullptr);
+
+    int pos[] = {0, 0, 0};
+    uint8_t uint8_val = 0;
+    uint16_t uint16_val = 0;
+    float float_val = 0.0f;
+    EXPECT_EQ(
+        MpImageGetValueUint8(image, pos, 3, &uint8_val, /*error_msg=*/nullptr),
+        kMpInvalidArgument);
+    EXPECT_EQ(MpImageGetValueUint16(image, pos, 3, &uint16_val,
+                                    /*error_msg=*/nullptr),
+              kMpInvalidArgument);
+    EXPECT_EQ(MpImageGetValueFloat32(image, pos, 3, &float_val,
+                                     /*error_msg=*/nullptr),
+              kMpInvalidArgument);
+    EXPECT_FALSE(GetValue<uint8_t>(image, {0, 0, 0}).ok());
   }
 }
 

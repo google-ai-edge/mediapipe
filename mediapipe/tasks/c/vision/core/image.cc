@@ -52,9 +52,8 @@ using ::mediapipe::ImageFormat;
 using ::mediapipe::ImageFrame;
 using ::mediapipe::tasks::c::core::HandleStatus;
 using ::mediapipe::tasks::vision::core::GetCachedContiguousDataAttr;
+using ::mediapipe::tasks::vision::core::GetReadOnlyImageFrame;
 using ::mediapipe::tasks::vision::core::GetValue;
-
-using ImageFrameSharedPtr = std::shared_ptr<ImageFrame>;
 
 // Converts C enum to C++ enum.
 ImageFormat::Format ToCppImageFormat(MpImageFormat format) {
@@ -152,14 +151,28 @@ absl::StatusOr<ImageFormat::Format> GetImageFormatFromChannels(int channels) {
   }
 }
 
-ImageFrameSharedPtr GetImageFrameSharedPtr(MpImagePtr image) {
-  return image->image.GetImageFrameSharedPtr();
+// Returns the ImageFormat of `image`, avoiding a GPU->CPU readback when the
+// format is already known from the underlying GpuBuffer metadata.
+ImageFormat::Format GetImageFormat(const MpImagePtr image) {
+  if (!image || !image->image) {
+    return ImageFormat::UNKNOWN;
+  }
+  const ImageFormat::Format format = image->image.image_format();
+  if (format != ImageFormat::UNKNOWN) {
+    return format;
+  }
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return (frame && !frame->IsEmpty()) ? frame->Format() : ImageFormat::UNKNOWN;
 }
 
 absl::Status ValidateDimensions(const MpImagePtr image, int pos_size) {
+  const std::shared_ptr<const ImageFrame> image_frame =
+      GetReadOnlyImageFrame(image);
+  if (!image_frame || image_frame->IsEmpty()) {
+    return absl::InvalidArgumentError("ImageFrame is unallocated.");
+  }
   if (pos_size != 3 &&
-      !(pos_size == 2 &&
-        GetImageFrameSharedPtr(image)->NumberOfChannels() == 1)) {
+      !(pos_size == 2 && image_frame->NumberOfChannels() == 1)) {
     return absl::InvalidArgumentError(absl::StrFormat(
         "Invalid index dimension: %d (expected 2 or 3)", pos_size));
   }
@@ -434,40 +447,50 @@ MP_EXPORT bool MpImageUsesGpu(const MpImagePtr image) {
 }
 
 MP_EXPORT bool MpImageIsContiguous(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->IsContiguous();
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return frame && frame->IsContiguous();
 }
 
 MP_EXPORT bool MpImageIsEmpty(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->IsEmpty();
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return !frame || frame->IsEmpty();
 }
 
 MP_EXPORT bool MpImageIsAligned(const MpImagePtr image,
                                 uint32_t alignment_boundary) {
-  return GetImageFrameSharedPtr(image)->IsAligned(alignment_boundary);
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return frame && frame->IsAligned(alignment_boundary);
 }
 
 MP_EXPORT int MpImageGetWidth(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->Width();
+  return image ? image->image.width() : 0;
 }
 
 MP_EXPORT int MpImageGetHeight(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->Height();
+  return image ? image->image.height() : 0;
 }
 
 MP_EXPORT int MpImageGetChannels(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->NumberOfChannels();
+  const ImageFormat::Format format = GetImageFormat(image);
+  return format != ImageFormat::UNKNOWN
+             ? ImageFrame::NumberOfChannelsForFormat(format)
+             : 0;
 }
 
 MP_EXPORT int MpImageGetByteDepth(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->ByteDepth();
+  const ImageFormat::Format format = GetImageFormat(image);
+  return format != ImageFormat::UNKNOWN
+             ? ImageFrame::ChannelSizeForFormat(format)
+             : 0;
 }
 
 MP_EXPORT int MpImageGetWidthStep(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->WidthStep();
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return frame ? frame->WidthStep() : 0;
 }
 
 MP_EXPORT MpImageFormat MpImageGetFormat(const MpImagePtr image) {
-  return ToCImageFormat(GetImageFrameSharedPtr(image)->Format());
+  return ToCImageFormat(GetImageFormat(image));
 }
 
 MP_EXPORT MpStatus MpImageDataUint8(const MpImagePtr image, const uint8_t** out,
@@ -505,15 +528,6 @@ MP_EXPORT MpStatus MpImageGetValueUint8(const MpImagePtr image, int* pos,
     return HandleStatus(status, error_msg);
   }
 
-  size_t byte_depth = GetImageFrameSharedPtr(image)->ByteDepth();
-  if (byte_depth != 1) {
-    return HandleStatus(absl::InvalidArgumentError(absl::StrFormat(
-                            "Unexpected image byte depth: %d (expected 1 for "
-                            "uint8_t data)",
-                            byte_depth)),
-                        error_msg);
-  }
-
   std::vector<int> pos_vec(pos, pos + pos_size);
   auto value = GetValue<uint8_t>(image, pos_vec);
   if (value.ok()) {
@@ -530,15 +544,6 @@ MP_EXPORT MpStatus MpImageGetValueUint16(const MpImagePtr image, int* pos,
     return HandleStatus(status, error_msg);
   }
 
-  size_t byte_depth = GetImageFrameSharedPtr(image)->ByteDepth();
-  if (byte_depth != 2) {
-    return HandleStatus(absl::InvalidArgumentError(absl::StrFormat(
-                            "Unexpected image byte depth: %d (expected 2 for "
-                            "uint16_t data)",
-                            byte_depth)),
-                        error_msg);
-  }
-
   std::vector<int> pos_vec(pos, pos + pos_size);
   auto value = GetValue<uint16_t>(image, pos_vec);
   if (value.ok()) {
@@ -553,15 +558,6 @@ MP_EXPORT MpStatus MpImageGetValueFloat32(const MpImagePtr image, int* pos,
   auto status = ValidateDimensions(image, pos_size);
   if (!status.ok()) {
     return HandleStatus(status, error_msg);
-  }
-
-  size_t byte_depth = GetImageFrameSharedPtr(image)->ByteDepth();
-  if (byte_depth != 4) {
-    return HandleStatus(absl::InvalidArgumentError(absl::StrFormat(
-                            "Unexpected image byte depth: %d (expected 4 for "
-                            "float data)",
-                            byte_depth)),
-                        error_msg);
   }
 
   std::vector<int> pos_vec(pos, pos + pos_size);

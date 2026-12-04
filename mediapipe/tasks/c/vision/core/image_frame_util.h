@@ -21,10 +21,11 @@
 #include <utility>
 #include <vector>
 
-#include "absl/memory/memory.h"    // from @com_google_absl
-#include "absl/status/status.h"    // from @com_google_absl
-#include "absl/status/statusor.h"  // from @com_google_absl
-#include "absl/strings/str_cat.h"  // from @com_google_absl
+#include "absl/memory/memory.h"         // from @com_google_absl
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
+#include "absl/strings/str_cat.h"       // from @com_google_absl
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_format.pb.h"
 #include "mediapipe/framework/formats/image_frame.h"
@@ -34,6 +35,7 @@
 typedef struct MpImageInternal {
   mediapipe::Image image;
   mutable std::vector<uint8_t> cached_contiguous_data;
+  mutable std::shared_ptr<const mediapipe::ImageFrame> cached_image_frame;
 } MpImageInternal;
 
 namespace mediapipe {
@@ -65,10 +67,37 @@ std::unique_ptr<ImageFrame> CreateImageFrame(
   return image_frame;
 }
 
+// Returns a read-only ImageFrame view without invoking GetWriteView<ImageFrame>
+// (which would discard other GpuBuffer storages and can race on looped-back GPU
+// images in LIVE_STREAM mode). The view is cached on MpImageInternal so that
+// pointers into its pixel data remain valid for the lifetime of the MpImage.
+inline std::shared_ptr<const ImageFrame> GetReadOnlyImageFrame(
+    const MpImageInternal* image) {
+  if (!image || !image->image) {
+    return nullptr;
+  }
+  if (!image->cached_image_frame) {
+    image->cached_image_frame =
+        image->image.GetGpuBuffer(/*upload_to_gpu=*/false)
+            .GetReadView<ImageFrame>();
+  }
+  return image->cached_image_frame;
+}
+
+template <typename T>
+inline absl::Status ValidateChannelSize(const ImageFrame& image_frame) {
+  const int channel_size = image_frame.ChannelSize();
+  if (channel_size != static_cast<int>(sizeof(T))) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("Unexpected image byte depth: ", channel_size,
+                     " (expected ", sizeof(T), ")."));
+  }
+  return absl::OkStatus();
+}
+
 template <typename T>
 inline const T* GenerateContiguousDataArray(const MpImageInternal* image) {
-  std::shared_ptr<ImageFrame> image_frame =
-      image->image.GetImageFrameSharedPtr();
+  std::shared_ptr<const ImageFrame> image_frame = GetReadOnlyImageFrame(image);
   if (image_frame->IsContiguous()) {
     return reinterpret_cast<const T*>(image_frame->PixelData());
   } else {
@@ -88,8 +117,11 @@ inline const T* GenerateContiguousDataArray(const MpImageInternal* image) {
 template <typename T>
 inline absl::StatusOr<const T*> GenerateDataArrayOnDemand(
     const MpImageInternal* image) {
-  std::shared_ptr<ImageFrame> image_frame =
-      image->image.GetImageFrameSharedPtr();
+  std::shared_ptr<const ImageFrame> image_frame = GetReadOnlyImageFrame(image);
+  if (!image_frame || image_frame->IsEmpty()) {
+    return absl::InvalidArgumentError("ImageFrame is unallocated.");
+  }
+  ABSL_RETURN_IF_ERROR(ValidateChannelSize<T>(*image_frame));
   if (!image_frame->IsContiguous()) {
     return absl::InvalidArgumentError(
         "GenerateDataArrayOnDemand must take an ImageFrame "
@@ -108,13 +140,13 @@ inline absl::StatusOr<const T*> GenerateDataArrayOnDemand(
 template <typename T>
 inline absl::StatusOr<const T*> GetCachedContiguousDataAttr(
     const MpImageInternal* image) {
-  std::shared_ptr<ImageFrame> image_frame =
-      image->image.GetImageFrameSharedPtr();
+  std::shared_ptr<const ImageFrame> image_frame = GetReadOnlyImageFrame(image);
+  if (!image_frame || image_frame->IsEmpty()) {
+    return absl::InvalidArgumentError("ImageFrame is unallocated.");
+  }
+  ABSL_RETURN_IF_ERROR(ValidateChannelSize<T>(*image_frame));
   if (image_frame->IsContiguous()) {
     return reinterpret_cast<const T*>(image_frame->PixelData());
-  }
-  if (image_frame->IsEmpty()) {
-    return absl::InvalidArgumentError("ImageFrame is unallocated.");
   }
   // If cached_contiguous_data attr doesn't store data yet, generates the
   // contiguous data array object and caches the result.
@@ -127,8 +159,11 @@ inline absl::StatusOr<const T*> GetCachedContiguousDataAttr(
 template <typename T>
 absl::StatusOr<T> GetValue(const MpImageInternal* image,
                            const std::vector<int>& pos) {
-  std::shared_ptr<ImageFrame> image_frame =
-      image->image.GetImageFrameSharedPtr();
+  std::shared_ptr<const ImageFrame> image_frame = GetReadOnlyImageFrame(image);
+  if (!image_frame || image_frame->IsEmpty()) {
+    return absl::InvalidArgumentError("ImageFrame is unallocated.");
+  }
+  ABSL_RETURN_IF_ERROR(ValidateChannelSize<T>(*image_frame));
   const uint8_t* output_array = image_frame->PixelData();
   size_t offset = 0;
   if (pos.size() == 2) {

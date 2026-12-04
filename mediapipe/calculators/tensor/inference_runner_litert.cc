@@ -285,10 +285,21 @@ absl::StatusOr<litert::Environment> InitializeLiteRtEnvironment(
     LiteRtSystemHandles system_handles) {
   std::vector<litert::EnvironmentOptions::Option> environment_options;
 #if MEDIAPIPE_METAL_ENABLED
+  bool share_metal_context = metal_command_queue != nil;
+  // TODO: Remove once the LiteRT WebGPU delegate works with an
+  // externally created GPU environment. Passing Metal options makes LiteRT
+  // create its GPU environment up front, so the WebGPU delegate never adds its
+  // device to the environment options and allocating managed WebGPU tensor
+  // buffers fails ("Failed to create custom tensor buffer").
+  if (options.has_gpu() &&
+      options.gpu().backend() ==
+          InferenceCalculatorOptions::Delegate::LiteRt::Gpu::WEBGPU) {
+    share_metal_context = false;
+  }
   // NOTE: these are unretained pointers, so the caller must keep the queue and
   // device alive for at least as long as the returned environment. The runner
   // does so by retaining the command queue (see b/561616000).
-  if (metal_command_queue != nil) {
+  if (share_metal_context) {
     if (metal_device == nil) {
       metal_device = metal_command_queue.device;
     }
@@ -1621,7 +1632,8 @@ absl::Status InferenceRunnerLiteRt::PrepareInputBuffers(
                              tensor_to_use));
 
 #if MEDIAPIPE_METAL_ENABLED
-    if (buffer_type == litert::TensorBufferType::kMetalBufferPacked) {
+    if (buffer_type == litert::TensorBufferType::kMetalBufferPacked ||
+        tensor_to_use->ready_as_metal_buffer()) {
       ABSL_ASSIGN_OR_RETURN(
           tensor_to_use, ConvertTensorChannelsIfNeeded(*tensor_to_use,
                                                        model_tensor_type, ctx));
