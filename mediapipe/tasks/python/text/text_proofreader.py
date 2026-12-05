@@ -210,6 +210,12 @@ _CTYPES_SIGNATURES = (
         ],
     ),
     mediapipe_c_utils.CStatusFunction(
+        "MpTextProofreaderCancel",
+        [
+            ctypes.c_void_p,
+        ],
+    ),
+    mediapipe_c_utils.CStatusFunction(
         "MpTextProofreaderClose",
         [
             ctypes.c_void_p,
@@ -372,6 +378,15 @@ class TextProofreader:
         self._c_callback,
         None,
     )
+
+  def cancel(self) -> None:
+    """Cancels the active streaming proofreading session, if any.
+
+    Calling this when no streaming proofreading is active is a no-op.
+    """
+    if self._proofreader_handle:
+      # SerialDispatcher binds C API functions dynamically at runtime.
+      self._lib.MpTextProofreaderCancel(self._proofreader_handle)  # pyrefly: ignore[missing-attribute]
 
   def close(self):
     """Shuts down the MediaPipe task instance."""

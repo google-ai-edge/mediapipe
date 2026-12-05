@@ -101,6 +101,12 @@ declare interface TextProofreaderWasmModule {
    * @param text The input text to be proofread.
    */
   proofreadStreaming(proofreaderPtr: number, text: string): void;
+
+  /**
+   * Cancels the active streaming proofreading session, if any.
+   * @param proofreaderPtr A pointer to the TextProofreader instance.
+   */
+  cancel(proofreaderPtr: number): void;
 }
 
 /**
@@ -330,6 +336,20 @@ export class TextProofreader extends TaskRunner {
       rejectPromise(e);
     }
     return promise;
+  }
+
+  /**
+   * Cancels the active streaming proofreading session, if any. Calling this
+   * when no streaming proofreading is active is a no-op.
+   * @export
+   */
+  cancel(): void {
+    const wasmModule = this.graphRunner
+      .wasmModule as unknown as TextProofreaderWasmModule;
+    if (this.proofreaderPtr === 0) {
+      throw new Error('TextProofreader is already closed.');
+    }
+    wasmModule.cancel(this.proofreaderPtr);
   }
 
   /**

@@ -222,32 +222,40 @@ void TextProofreaderRunner::Cancel() {
 }
 
 absl::Status TextProofreaderRunner::Close() {
+  LiteRtLmConversationPtr old_conversation;
   {
     absl::MutexLock lock(mutex_);
     if (!engine_) {
       return absl::OkStatus();
     }
 
-    conversation_.reset();
+    old_conversation = std::move(conversation_);
   }
+  old_conversation.reset();
   engine_.reset();
   return absl::OkStatus();
 }
 
 absl::StatusOr<LiteRtLmConversation*>
 TextProofreaderRunner::ResetAndCreateConversation(absl::string_view text) {
+  LiteRtLmConversationPtr old_conversation;
   {
     absl::MutexLock lock(mutex_);
     if (cancelled_) {
       return absl::CancelledError("Session was cancelled.");
     }
+    old_conversation = std::move(conversation_);
   }
+  old_conversation.reset();
   ABSL_ASSIGN_OR_RETURN(auto new_conversation, CreateConversation(text));
 
   LiteRtLmConversation* raw_conv = new_conversation.get();
   {
     absl::MutexLock lock(mutex_);
-    conversation_.swap(new_conversation);
+    if (cancelled_) {
+      return absl::CancelledError("Session was cancelled.");
+    }
+    conversation_ = std::move(new_conversation);
   }
   return raw_conv;
 }
@@ -294,7 +302,13 @@ void TextProofreaderRunner::HandleStreamCallback(StreamContext* context,
                                                  absl::string_view error_msg) {
   if (!error_msg.empty()) {
     if (context->error_status.ok()) {
-      context->error_status = absl::InternalError(error_msg);
+      bool was_cancelled = false;
+      {
+        absl::MutexLock lock(mutex_);
+        was_cancelled = cancelled_;
+      }
+      context->error_status = was_cancelled ? absl::CancelledError(error_msg)
+                                            : absl::InternalError(error_msg);
     }
     is_final = true;
   } else if (!chunk.empty() && context->error_status.ok()) {

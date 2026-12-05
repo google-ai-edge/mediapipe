@@ -87,6 +87,14 @@ public class TextProofreader implements Closeable {
     nativeProofreadStreaming(handle, text, callback);
   }
 
+  /**
+   * Cancels the active streaming proofreading session, if any. Calling this when no streaming
+   * proofreading is active is a no-op.
+   */
+  public void cancel() {
+    nativeCancel(handle);
+  }
+
   @Override
   public void close() {
     nativeClose(handle);
@@ -154,6 +162,8 @@ public class TextProofreader implements Closeable {
 
   private static native void nativeProofreadStreaming(
       long handle, String text, ProofreaderResultCallback callback);
+
+  private static native void nativeCancel(long handle);
 
   private static native void nativeClose(long handle);
 

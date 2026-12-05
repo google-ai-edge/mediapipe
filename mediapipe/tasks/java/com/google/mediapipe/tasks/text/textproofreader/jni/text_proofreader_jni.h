@@ -39,6 +39,10 @@ JNIEXPORT jobject JNICALL JNI_METHOD(nativeProofread)(JNIEnv* env, jclass clazz,
 JNIEXPORT void JNICALL JNI_METHOD(nativeProofreadStreaming)(
     JNIEnv* env, jclass clazz, jlong handle, jstring text, jobject callback);
 
+// Cancels the active streaming proofreading session, if any.
+JNIEXPORT void JNICALL JNI_METHOD(nativeCancel)(JNIEnv* env, jclass clazz,
+                                                jlong handle);
+
 // Closes and cleans up a TextProofreader.
 JNIEXPORT void JNICALL JNI_METHOD(nativeClose)(JNIEnv* env, jclass clazz,
                                                jlong handle);

@@ -57,6 +57,24 @@ public final class TextProofreader {
     }
   }
 
+  /// Cancels the active streaming proofreading session, if any.
+  ///
+  /// Calling this when no streaming proofreading is active is a no-op. This only requests
+  /// cancellation and does not wait for the active stream to finish.
+  ///
+  /// - Throws: `TasksError` with `.failedPrecondition` if the proofreader is already closed, or if
+  ///   cancellation fails.
+  public func cancel() throws {
+    try lock.withLock {
+      guard let ptr = cProofreader else {
+        throw TasksError(code: .failedPrecondition, message: "TextProofreader is already closed.")
+      }
+      try MpStatus.check(defaultMessage: "Failed to cancel proofreading.") { errorMsg in
+        MpTextProofreaderCancel(ptr, &errorMsg)
+      }
+    }
+  }
+
   /// Releases the underlying engine; subsequent calls are no-ops, and later proofreading calls
   /// throw `TasksError` with `.failedPrecondition`.
   ///
@@ -99,9 +117,9 @@ public final class TextProofreader {
   /// Streams incremental proofread chunks for `text`, concluding with a final element where
   /// `isDone` is `true` and `corrections` is populated.
   ///
-  /// Cancelling the returned `AsyncThrowingStream` stops yielding elements immediately while the
-  /// underlying C engine finishes draining the active generation, during which overlapping
-  /// proofreading calls or `close()` throw `TasksError` with `.failedPrecondition`.
+  /// Cancelling the returned `AsyncThrowingStream` stops yielding elements immediately and requests
+  /// cancellation on the underlying C engine. Until the active generation finishes unwinding,
+  /// overlapping proofreading calls or `close()` throw `TasksError` with `.failedPrecondition`.
   public func proofreadStreaming(
     text: String
   ) -> AsyncThrowingStream<TextProofreaderStreamResult, any Error> {
@@ -114,7 +132,12 @@ public final class TextProofreader {
         return
       }
       let context = StreamContext(owner: self, continuation: continuation)
-      continuation.onTermination = { _ in context.clearContinuation() }
+      continuation.onTermination = { termination in
+        context.clearContinuation()
+        if case .cancelled = termination {
+          context.cancelOwner()
+        }
+      }
       let userData = context.retainForCallback()
       do {
         try text.withCString { textPtr in
@@ -192,6 +215,11 @@ private final class StreamContext: @unchecked Sendable {
     lock.withLock {
       continuation = nil
     }
+  }
+
+  func cancelOwner() {
+    let activeOwner = lock.withLock { owner }
+    try? activeOwner?.cancel()
   }
 
   func yield(_ result: TextProofreaderStreamResult) {

@@ -365,6 +365,15 @@ JNIEXPORT jobject JNICALL JNI_METHOD(nativeProofread)(JNIEnv* env, jclass clazz,
   return result_obj;
 }
 
+JNIEXPORT void JNICALL JNI_METHOD(nativeCancel)(JNIEnv* env, jclass clazz,
+                                                jlong handle) {
+  MpTextProofreaderPtr proofreader =
+      reinterpret_cast<MpTextProofreaderPtr>(handle);
+  char* error_msg = nullptr;
+  MpStatus status = MpTextProofreaderCancel(proofreader, &error_msg);
+  ThrowIfError(env, status, error_msg);
+}
+
 JNIEXPORT void JNICALL JNI_METHOD(nativeClose)(JNIEnv* env, jclass clazz,
                                                jlong handle) {
   MpTextProofreaderPtr proofreader =

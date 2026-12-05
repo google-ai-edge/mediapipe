@@ -177,6 +177,16 @@ absl::Status CppTextProofreaderProofreadStreaming(
       });
 }
 
+absl::Status CppTextProofreaderCancel(MpTextProofreaderPtr proofreader) {
+  if (!proofreader) {
+    return absl::InvalidArgumentError(
+        "Failed to cancel: Proofreader must not be null.");
+  }
+  TextProofreader* cpp_proofreader = GetCppProofreader(proofreader);
+  cpp_proofreader->Cancel();
+  return absl::OkStatus();
+}
+
 void CppTextProofreaderCloseResult(MpTextProofreaderResult* result) {
   if (!result) {
     return;
@@ -231,6 +241,14 @@ MP_EXPORT MpStatus MpTextProofreaderProofreadStreaming(
   absl::Status status = mediapipe::tasks::c::text::text_proofreader::
       CppTextProofreaderProofreadStreaming(proofreader, input_text, callback,
                                            user_data);
+  return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
+}
+
+MP_EXPORT MpStatus MpTextProofreaderCancel(MpTextProofreaderPtr proofreader,
+                                           char** error_msg) {
+  absl::Status status =
+      mediapipe::tasks::c::text::text_proofreader::CppTextProofreaderCancel(
+          proofreader);
   return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
 }
 
