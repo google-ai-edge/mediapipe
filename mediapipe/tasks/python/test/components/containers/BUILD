@@ -114,6 +114,16 @@ py_test(
 )
 
 py_test(
+    name = "rect_test",
+    srcs = ["rect_test.py"],
+    deps = [
+        "//mediapipe/tasks/python/components/containers:rect",
+        "//mediapipe/tasks/python/components/containers:rect_c",
+        "@mediapipe_pip_deps_absl_py//:pkg",
+    ],
+)
+
+py_test(
     name = "keypoint_test",
     srcs = ["keypoint_test.py"],
     deps = [

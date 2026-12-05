@@ -53,6 +53,23 @@ class NormalizedKeypoint:
         score=c_obj.score,
     )
 
+  @doc_controls.do_not_generate_docs
+  def to_ctypes(self) -> keypoint_c_lib.MpNormalizedKeypointC:
+    """Generates a C API `MpNormalizedKeypointC` object.
+
+    Raises:
+      ValueError: If `x` or `y` is not set.
+    """
+    if self.x is None or self.y is None:
+      raise ValueError('NormalizedKeypoint x and y must not be None.')
+    return keypoint_c_lib.MpNormalizedKeypointC(
+        x=self.x,
+        y=self.y,
+        label=self.label.encode('utf-8') if self.label is not None else None,
+        score=self.score if self.score is not None else 0.0,
+        has_score=self.score is not None,
+    )
+
   def __eq__(self, other: Any) -> bool:
     """Checks if this object is equal to the given object.
 

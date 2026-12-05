@@ -24,4 +24,5 @@ class MpNormalizedKeypointC(ctypes.Structure):
       ('y', ctypes.c_float),
       ('label', ctypes.c_char_p),
       ('score', ctypes.c_float),
+      ('has_score', ctypes.c_bool),
   ]

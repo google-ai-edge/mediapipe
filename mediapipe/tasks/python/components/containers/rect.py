@@ -73,6 +73,14 @@ class RectF:
         left=self.left, top=self.top, bottom=self.bottom, right=self.right
     )
 
+  @classmethod
+  @doc_controls.do_not_generate_docs
+  def from_ctypes(cls, c_obj: rect_c_module.MpRectFC) -> 'RectF':
+    """Creates a `RectF` object from a C API MpRectFC object."""
+    return cls(
+        left=c_obj.left, top=c_obj.top, bottom=c_obj.bottom, right=c_obj.right
+    )
+
 
 @dataclasses.dataclass
 class NormalizedRect:
