@@ -26,7 +26,9 @@ public enum Delegate: Int, Sendable, Equatable, Hashable {
   /// Executes inference on the GPU.
   case gpu = 2
 
-  /// Executes inference on the NPU / Neural Engine.
+  /// Executes inference on the LiteRT NPU accelerator, which requires a vendor NPU dispatch
+  /// library. This does not use the Apple Neural Engine: no NPU dispatch library exists for Apple
+  /// platforms.
   case npu = 5
 
   /// The underlying C delegate representation.
