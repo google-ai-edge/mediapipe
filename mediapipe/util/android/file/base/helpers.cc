@@ -61,6 +61,9 @@ absl::Status GetContents(int fd, std::string* output) {
 
   // Load the data.
   output->resize(length);
+  if (length == 0) {
+    return absl::OkStatus();
+  }
   char* output_ptr = &output->front();
   while (length != 0) {
     const ssize_t nread = read(fd, output_ptr, length);
