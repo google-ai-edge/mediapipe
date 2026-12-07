@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "absl/base/no_destructor.h"  // from @com_google_absl
+#include "mediapipe/gpu/webgpu/webgpu_check_internal.h"
 #include "third_party/dawn/include/webgpu/webgpu_cpp.h"
 
 namespace mediapipe {
@@ -32,9 +33,11 @@ void WebGpuDeviceRegistration::RegisterWebGpuDevice(wgpu::Device device,
                                                     wgpu::Instance instance) {
   device_ = std::move(device);
   instance_ = std::move(instance);
+  internal::SetWebGpuAvailable(device_ != nullptr);
 }
 
 void WebGpuDeviceRegistration::UnRegisterWebGpuDevice() {
+  internal::SetWebGpuAvailable(false);
   device_ = nullptr;
   instance_ = nullptr;
 }
