@@ -23,6 +23,7 @@ cc_library(
     name = "base_options",
     srcs = ["base_options.cc"],
     hdrs = ["base_options.h"],
+    deps = [":common"],
     alwayslink = 1,
 )
 

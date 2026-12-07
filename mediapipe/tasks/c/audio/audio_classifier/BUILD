@@ -34,6 +34,7 @@ AUDIO_CLASSIFIER_DEPS = [
     "//mediapipe/tasks/c/components/processors:classifier_options_converter",
     "//mediapipe/tasks/c/core:base_options",
     "//mediapipe/tasks/c/core:base_options_converter",
+    "//mediapipe/tasks/c/core:common",
     "//mediapipe/tasks/c/core:mp_status",
     "//mediapipe/tasks/c/core:mp_status_converter",
     "//mediapipe/tasks/c/core:result_callback",

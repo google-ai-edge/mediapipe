@@ -24,6 +24,7 @@ cc_library(
     hdrs = ["decision_maker.h"],
     deps = [
         "//mediapipe/tasks/c/core:base_options",
+        "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
     ],
 )

@@ -24,6 +24,7 @@ SQLITE_VECTOR_STORE_DEPS = [
     "@com_google_absl//absl/status:statusor",
     "@com_google_absl//absl/strings",
     "@com_google_absl//absl/types:span",
+    "//mediapipe/tasks/c/core:common",
     "//mediapipe/tasks/c/core:mp_status",
     "//mediapipe/tasks/c/core:mp_status_converter",
     "//mediapipe/tasks/cc/retrieval/semantic_retriever:memory_store",
@@ -39,6 +40,7 @@ cc_library(
     visibility = ["//mediapipe/tasks:internal"],
     deps = [
         ":sqlite_vector_store_lib",
+        "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
     ],
 )
@@ -57,6 +59,7 @@ cc_library(
 TEXT_CHUNKER_DEPS = [
     "@com_google_absl//absl/status",
     "@com_google_absl//absl/strings",
+    "//mediapipe/tasks/c/core:common",
     "//mediapipe/tasks/c/core:mp_status",
     "//mediapipe/tasks/c/core:mp_status_converter",
     "//mediapipe/tasks/cc/text/utils:genai_utils",
@@ -70,6 +73,7 @@ cc_library(
     visibility = ["//mediapipe/tasks:internal"],
     deps = [
         ":text_chunker_lib",
+        "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
     ],
 )
@@ -119,6 +123,7 @@ cc_library(
         ":sqlite_vector_store",
         ":text_chunker",
         "//mediapipe/tasks/c/core:base_options",
+        "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
         "//mediapipe/tasks/c/retrieval/universal_embedder",
         "//mediapipe/tasks/c/text/text_embedder:text_embedder_c_lib",

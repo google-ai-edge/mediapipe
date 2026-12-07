@@ -23,7 +23,10 @@ cc_library(
     name = "image_hdr",
     hdrs = ["image.h"],
     visibility = ["//visibility:private"],
-    deps = ["//mediapipe/tasks/c/core:mp_status"],
+    deps = [
+        "//mediapipe/tasks/c/core:common",
+        "//mediapipe/tasks/c/core:mp_status",
+    ],
 )
 
 IMAGE_DEPS = [

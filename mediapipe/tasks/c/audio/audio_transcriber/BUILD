@@ -27,6 +27,7 @@ cc_library(
     deps = [
         "//mediapipe/tasks/c/audio/core:transcription_segment",
         "//mediapipe/tasks/c/core:base_options",
+        "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
     ],
 )

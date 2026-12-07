@@ -28,6 +28,7 @@ cc_library(
     visibility = ["//mediapipe/tasks/c:__subpackages__"],
     deps = [
         "//mediapipe/tasks/c/core:base_options",
+        "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
     ],
 )

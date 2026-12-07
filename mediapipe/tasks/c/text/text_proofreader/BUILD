@@ -25,6 +25,7 @@ TEXT_PROOFREADER_DEPS = [
     "//mediapipe/framework/port:status",
     "//mediapipe/tasks/c/core:base_options",
     "//mediapipe/tasks/c/core:base_options_converter",
+    "//mediapipe/tasks/c/core:common",
     "//mediapipe/tasks/c/core:mp_status",
     "//mediapipe/tasks/c/core:mp_status_converter",
     "//mediapipe/tasks/cc/text/text_proofreader",

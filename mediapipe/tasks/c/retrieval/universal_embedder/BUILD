@@ -49,6 +49,7 @@ cc_library(
         "//mediapipe/tasks/c/audio/core:common",
         "//mediapipe/tasks/c/components/containers:embedding_result",
         "//mediapipe/tasks/c/core:base_options",
+        "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
         "//mediapipe/tasks/c/vision/core:image",
     ],
