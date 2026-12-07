@@ -15,15 +15,22 @@
 #ifndef MEDIAPIPE_DEPS_NUMBERS_H_
 #define MEDIAPIPE_DEPS_NUMBERS_H_
 
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string>
 
-#include "absl/strings/numbers.h"  // from @com_google_absl
 #include "absl/strings/str_cat.h"  // from @com_google_absl
 
 namespace mediapipe {
-ABSL_MUST_USE_RESULT inline std::string SimpleDtoa(double d) {
-  if (static_cast<double>(static_cast<int64_t>(d)) == d) {
+[[nodiscard]] inline std::string SimpleDtoa(double d) {
+  // -2^63 is exact in IEEE-754 double; its negation (+2^63) is the exact
+  // exclusive upper bound for int64_t.
+  constexpr double kMinInt64AsDouble =
+      static_cast<double>(std::numeric_limits<int64_t>::min());
+  if (std::isfinite(d) && d >= kMinInt64AsDouble && d < -kMinInt64AsDouble &&
+      (d != 0.0 || !std::signbit(d)) &&
+      static_cast<double>(static_cast<int64_t>(d)) == d) {
     return absl::StrCat(static_cast<int64_t>(d));
   } else {
     return absl::StrCat(d);

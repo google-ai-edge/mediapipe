@@ -203,7 +203,6 @@ cc_library(
     hdrs = ["numbers.h"],
     visibility = ["//mediapipe/framework/port:__pkg__"],
     deps = [
-        "//mediapipe/framework/port:integral_types",
         "@com_google_absl//absl/strings",
     ],
 )
@@ -388,6 +387,15 @@ cc_test(
     deps = [
         ":mathutil",
         "//mediapipe/framework/port:benchmark",
+        "//mediapipe/framework/port:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "numbers_test",
+    srcs = ["numbers_test.cc"],
+    deps = [
+        ":numbers",
         "//mediapipe/framework/port:gtest_main",
     ],
 )
