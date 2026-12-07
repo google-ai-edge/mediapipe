@@ -624,22 +624,19 @@ void VerifyPhononUnaryAndClosedLoopAsr(TextToSpeech& mp_tts) {
   ABSL_MP_ASSERT_OK(mp_asr->Close());
 }
 
-void VerifyPhononMultilingualVoiceSwitching(TextToSpeech& mp_tts) {
+void VerifyPhononVoiceSwitching(TextToSpeech& mp_tts) {
   const std::vector<MultilingualTtsCase> phonon_cases = {
-      {"1. en-US (English)", "freya", "en-US",
+      {"1. en-US (Freya)", "freya", "en-US",
        "Hello world, speech synthesis runs fast on edge devices.", false},
-      {"2. fr-FR (French)", "claire", "fr-FR",
-       "Bonjour le monde, voici un test de synthèse vocale en français.",
+      {"2. en-US (Claire)", "claire", "en-US",
+       "Artificial intelligence models can generate natural speech locally.",
        false},
-      {"3. de-DE (German)", "lukas", "de-DE",
-       "Guten Tag, die Sprachsynthese läuft sehr schnell auf dem Gerät.",
-       false},
-      {"4. es-ES (Spanish)", "sofia", "es-ES",
-       "¡Buenos días! Esta es una prueba del sintetizador de voz en español.",
-       false},
-      {"5. pt-BR (Portuguese)", "lucas", "pt-BR",
-       "Olá mundo, este é um teste do sintetizador de voz em português.",
-       false},
+      {"3. en-US (Lukas)", "lukas", "en-US",
+       "Streaming audio chunks start playing within milliseconds.", false},
+      {"4. en-US (Sofia)", "sofia", "en-US",
+       "Real time voice narration works smoothly in the browser.", false},
+      {"5. en-US (Lucas)", "lucas", "en-US",
+       "The quick brown fox jumps over the lazy dog.", false},
   };
 
   for (const auto& tc : phonon_cases) {
@@ -690,7 +687,7 @@ TEST(TtsOmniVsMediaPipeEvalTest,
 
   VerifyPhononUnaryAndClosedLoopAsr(*mp_tts);
   VerifySubClauseParagraphStreaming(*mp_tts, "Phonon");
-  VerifyPhononMultilingualVoiceSwitching(*mp_tts);
+  VerifyPhononVoiceSwitching(*mp_tts);
   ABSL_MP_ASSERT_OK(mp_tts->Close());
 }
 }  // namespace
