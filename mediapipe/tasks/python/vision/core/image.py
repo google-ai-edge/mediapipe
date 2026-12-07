@@ -197,6 +197,14 @@ _CTYPES_SIGNATURES = (
 )
 
 
+class _ImageArrayView:
+  """Keeps an Image alive as the base of a numpy_view() ndarray."""
+
+  def __init__(self, image: "Image", array_interface: dict[str, Any]):
+    self._image = image
+    self.__array_interface__ = array_interface
+
+
 class Image:
   """A container for storing an image or a video frame.
 
@@ -429,9 +437,16 @@ class Image:
         self._lib.MpErrorFree(error_msg)
 
     shape = (self.height, self.width, self.channels)
-    array = np.ctypeslib.as_array(
+    ctypes_array = np.ctypeslib.as_array(
         numpy_ptr,
         shape=shape,
+    )
+    ctypes_array.flags.writeable = False
+    # Wrap via __array_interface__ so the returned ndarray's `base` holds a
+    # reference to `self`, preventing `self._image_ptr` from being freed while
+    # the view (or any slice of it) is still alive.
+    array = np.asarray(
+        _ImageArrayView(self, ctypes_array.__array_interface__)
     )
     array.flags.writeable = False
     return array
