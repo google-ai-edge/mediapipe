@@ -715,7 +715,6 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
-        "//mediapipe/objc:mediapipe_framework_ios",
         "//third_party/apple_frameworks:CoreVideo",
         "//third_party/apple_frameworks:Metal",
         "@com_google_absl//absl/time",
@@ -1119,7 +1118,6 @@ cc_library(
         ":gpu_shared_data_internal",
         ":graph_support",
         "//mediapipe/framework/port",
-        "//mediapipe/objc:mediapipe_framework_ios",
         "//third_party/apple_frameworks:CoreVideo",
         "//third_party/apple_frameworks:Metal",
         "@com_google_absl//absl/log:absl_check",

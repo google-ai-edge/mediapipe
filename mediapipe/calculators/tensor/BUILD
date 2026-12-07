@@ -781,7 +781,6 @@ cc_library(
         "//mediapipe/gpu:MPPMetalHelper",
         "//mediapipe/gpu:MPPMetalUtil",
         "//mediapipe/gpu:gpu_buffer",
-        "//mediapipe/objc:mediapipe_framework_ios",
         "//mediapipe/util/tflite:config",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/memory",
@@ -938,7 +937,6 @@ cc_library(
         ":platform_apple_with_gpu": [
             "//mediapipe/gpu:MPPMetalHelper",
             "@litert//tflite/delegates/gpu/common:shape",
-            "@litert//tflite/delegates/gpu/metal:buffer_convert",
             "@litert//tflite/delegates/gpu/metal:metal_device",
         ],
         "//mediapipe/gpu/webgpu:use_webgpu": [
@@ -1401,7 +1399,6 @@ cc_library(
         ":platform_apple_with_gpu": [
             "//mediapipe/gpu:MPPMetalHelper",
             "//mediapipe/gpu:MPPMetalUtil",
-            "//mediapipe/objc:mediapipe_framework_ios",
         ],
         # This setting is needed to allow bazel to build all targets on Mac with GPU disabled
         ":platform_apple_without_gpu": [],
