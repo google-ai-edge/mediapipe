@@ -56,7 +56,11 @@ MEDIAPIPE_TASKS_C_VISION_DEPS = [
     "//mediapipe/tasks/c/vision/interactive_segmenter_legacy:interactive_segmenter_legacy_c_lib",
     "//mediapipe/tasks/c/vision/object_detector:object_detector_c_lib",
     "//mediapipe/tasks/c/vision/pose_landmarker:pose_landmarker_c_lib",
-]
+] + select({
+    "//mediapipe/tasks:build_for_3p": [],
+    "//conditions:default": [
+    ],
+})
 
 MEDIAPIPE_TASKS_C_TEXT_DEPS = [
     "//mediapipe/tasks/c/text/language_detector:language_detector_c_lib",
