@@ -17,9 +17,11 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <type_traits>
+#include <typeinfo>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -39,6 +41,8 @@
 #include "absl/strings/string_view.h"      // from @com_google_absl
 #include "absl/synchronization/mutex.h"    // from @com_google_absl
 #include "mediapipe/framework/deps/registration_token.h"
+#include "mediapipe/framework/port.h"
+#include "mediapipe/framework/tool/type_util.h"
 
 namespace mediapipe {
 
@@ -182,18 +186,22 @@ class FunctionRegistry {
 
   RegistrationToken Register(absl::string_view name, Function func)
       ABSL_LOCKS_EXCLUDED(lock_) {
-    std::string normalized_name = GetNormalizedName(name);
-    absl::WriterMutexLock lock(&lock_);
-    std::string adjusted_name = GetAdjustedName(normalized_name);
-    if (adjusted_name != normalized_name) {
-      functions_.insert(std::make_pair(adjusted_name, func));
-    }
-    if (functions_.insert(std::make_pair(normalized_name, std::move(func)))
-            .second) {
-      return RegistrationToken(
-          [this, normalized_name]() { Unregister(normalized_name); });
+    if (std::optional<RegistrationToken> token =
+            TryRegister(name, std::move(func));
+        token.has_value()) {
+      return std::move(*token);
     }
     ABSL_LOG(FATAL) << "Function with name " << name << " already registered.";
+    return RegistrationToken([]() {});
+  }
+
+  RegistrationToken RegisterIfAbsent(absl::string_view name, Function func)
+      ABSL_LOCKS_EXCLUDED(lock_) {
+    if (std::optional<RegistrationToken> token =
+            TryRegister(name, std::move(func));
+        token.has_value()) {
+      return std::move(*token);
+    }
     return RegistrationToken([]() {});
   }
 
@@ -320,8 +328,22 @@ class FunctionRegistry {
   }
 
  private:
-  mutable absl::Mutex lock_;
-  absl::flat_hash_map<std::string, Function> functions_ ABSL_GUARDED_BY(lock_);
+  std::optional<RegistrationToken> TryRegister(absl::string_view name,
+                                               Function func)
+      ABSL_LOCKS_EXCLUDED(lock_) {
+    std::string normalized_name = GetNormalizedName(name);
+    absl::WriterMutexLock lock(&lock_);
+    std::string adjusted_name = GetAdjustedName(normalized_name);
+    if (adjusted_name != normalized_name) {
+      functions_.insert(std::make_pair(adjusted_name, func));
+    }
+    if (functions_.insert(std::make_pair(normalized_name, std::move(func)))
+            .second) {
+      return RegistrationToken(
+          [this, normalized_name]() { Unregister(normalized_name); });
+    }
+    return std::nullopt;
+  }
 
   // For names included in NamespaceAllowlist, strips the namespace.
   std::string GetAdjustedName(absl::string_view name) {
@@ -344,7 +366,49 @@ class FunctionRegistry {
     }
     functions_.erase(name);
   }
+
+  mutable absl::Mutex lock_;
+  absl::flat_hash_map<std::string, Function> functions_ ABSL_GUARDED_BY(lock_);
 };
+
+namespace registration_internal {
+// Returns a process-wide singleton pointer for `key`, invoking `factory` once
+// on first access. Defined out-of-line in registration.cc so dynamic libraries
+// that hide inline template symbols share a single registry instance per type
+// specialization across dylib boundaries.
+#if defined(__APPLE__)
+__attribute__((visibility("default")))
+#endif
+void* GetOrCreateGlobalRegistry(absl::string_view key, void* (*factory)());
+
+// Returns a process-wide singleton for `T` across dynamic libraries when `T`
+// has proven external linkage under the Itanium C++ ABI (keyed by
+// `typeid(T).name()`), or a translation-unit-local singleton otherwise so
+// anonymous-namespace and function-local types never collide.
+template <typename T>
+T* GetOrCreateCrossDylibRegistry(void* (*factory)()) {
+#if MEDIAPIPE_HAS_RTTI && !defined(_MSC_VER)
+  static T* instance = [factory]() -> T* {
+    const char* type_name = typeid(T).name();
+    if (!type_util_internal::IsLocalTypeName(type_name)) {
+      return static_cast<T*>(GetOrCreateGlobalRegistry(type_name, factory));
+    }
+    void* local_instance = factory();
+    ABSL_CHECK_NE(local_instance, nullptr)
+        << "Registry factory returned null for local type: " << type_name;
+    return static_cast<T*>(local_instance);
+  }();
+  return instance;
+#else
+  static T* instance = [factory]() -> T* {
+    void* local_instance = factory();
+    ABSL_CHECK_NE(local_instance, nullptr) << "Registry factory returned null";
+    return static_cast<T*>(local_instance);
+  }();
+  return instance;
+#endif
+}
+}  // namespace registration_internal
 
 template <typename R, typename... Args>
 class GlobalFactoryRegistry {
@@ -354,6 +418,11 @@ class GlobalFactoryRegistry {
   static RegistrationToken Register(absl::string_view name,
                                     typename Functions::Function func) {
     return functions()->Register(name, std::move(func));
+  }
+
+  static RegistrationToken RegisterIfAbsent(absl::string_view name,
+                                            typename Functions::Function func) {
+    return functions()->RegisterIfAbsent(name, std::move(func));
   }
 
   // Invokes the specified factory function and returns the result.
@@ -396,8 +465,13 @@ class GlobalFactoryRegistry {
 
   // Returns the factory function registry singleton.
   static Functions* functions() {
-    static auto* functions = new Functions();
+#if defined(__APPLE__)
+    return registration_internal::GetOrCreateCrossDylibRegistry<Functions>(
+        []() -> void* { return new Functions(); });
+#else
+    static Functions* functions = new Functions();
     return functions;
+#endif
   }
 
  private:

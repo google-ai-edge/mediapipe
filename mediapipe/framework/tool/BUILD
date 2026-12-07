@@ -579,12 +579,30 @@ cc_library(
 
 cc_library(
     name = "type_util",
+    srcs = ["type_util.cc"],
     hdrs = ["type_util.h"],
     visibility = ["//visibility:public"],
     deps = [
         "//mediapipe/framework:demangle",
         "//mediapipe/framework:port",
         "@com_google_absl//absl/base:core_headers",
+    ],
+)
+
+cc_test(
+    name = "type_util_test",
+    size = "small",
+    srcs = [
+        "type_util_test.cc",
+        "type_util_test_helper.cc",
+        "type_util_test_helper.h",
+    ],
+    deps = [
+        ":type_util",
+        "//mediapipe/framework:port",
+        "//mediapipe/framework/port:gtest_main",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/hash",
     ],
 )
 

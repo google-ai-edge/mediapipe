@@ -61,16 +61,22 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <utility>
 #include <vector>
 
-#include "absl/base/macros.h"            // from @com_google_absl
-#include "absl/log/absl_check.h"         // from @com_google_absl
-#include "absl/log/absl_log.h"           // from @com_google_absl
-#include "absl/status/status.h"          // from @com_google_absl
-#include "absl/synchronization/mutex.h"  // from @com_google_absl
+#include "absl/base/macros.h"              // from @com_google_absl
+#include "absl/base/thread_annotations.h"  // from @com_google_absl
+#include "absl/log/absl_check.h"           // from @com_google_absl
+#include "absl/log/absl_log.h"             // from @com_google_absl
+#include "absl/status/status.h"            // from @com_google_absl
+#include "absl/synchronization/mutex.h"    // from @com_google_absl
 #include "mediapipe/framework/demangle.h"
 #include "mediapipe/framework/tool/status_util.h"
 #include "mediapipe/framework/tool/type_util.h"
+
+#if defined(__APPLE__)
+#include "mediapipe/framework/deps/registration.h"
+#endif
 
 namespace mediapipe {
 
@@ -118,20 +124,25 @@ struct ReflectType<void(T*)> {
 template <typename MapName, typename KeyType>
 class StaticMap {
  public:
-  typedef std::map<KeyType, std::pair<std::string, MediaPipeTypeData>> MapType;
+  typedef std::map<KeyType, std::pair<std::string, const MediaPipeTypeData*>>
+      MapType;
   StaticMap(const StaticMap&) = delete;
   StaticMap& operator=(const StaticMap&) = delete;
   static const MediaPipeTypeData* GetValue(const KeyType& key) {
-    const MapType& internal_map = GetMap()->internal_map_;
+    StaticMap* static_map = GetMap();
+    absl::ReaderMutexLock l(static_map->map_lock_);
+    const MapType& internal_map = static_map->internal_map_;
     typename MapType::const_iterator value_iter = internal_map.find(key);
     return (value_iter == internal_map.end()) ? nullptr
-                                              : &(value_iter->second.second);
+                                              : value_iter->second.second;
   }
 
   static void GetKeys(std::vector<KeyType>* keys) {
     ABSL_CHECK(keys);
     keys->clear();
-    const MapType& internal_map = GetMap()->internal_map_;
+    StaticMap* static_map = GetMap();
+    absl::ReaderMutexLock l(static_map->map_lock_);
+    const MapType& internal_map = static_map->internal_map_;
     for (typename MapType::const_iterator i = internal_map.begin();
          i != internal_map.end(); ++i) {
       keys->push_back(i->first);
@@ -149,17 +160,20 @@ class StaticMap {
     ValueInserter(const char* file_and_line, const KeyType& key,
                   const MediaPipeTypeData& value) {
       StaticMap* static_map = GetMap();
-      absl::MutexLock l(&(static_map->map_lock_));
+      absl::MutexLock l(static_map->map_lock_);
 
       typename MapType::iterator it = static_map->internal_map_.find(key);
       if (it == static_map->internal_map_.end()) {
+        auto owned = std::make_unique<const MediaPipeTypeData>(value);
+        const MediaPipeTypeData* ptr = owned.get();
+        static_map->owned_values_.push_back(std::move(owned));
         static_map->internal_map_.emplace(key,
-                                          std::make_pair(file_and_line, value));
+                                          std::make_pair(file_and_line, ptr));
         return;
       }
 
       // Type has been already registered.
-      const MediaPipeTypeData& existing_data = it->second.second;
+      const MediaPipeTypeData& existing_data = *(it->second.second);
       ABSL_CHECK_EQ(existing_data.type_id, value.type_id)
           << "Found inconsistent type ids (" << existing_data.type_id << " vs "
           << value.type_id
@@ -172,20 +186,37 @@ class StaticMap {
           << it->second.first << " and current registration at "
           << file_and_line;
       if (value.serialize_fn && value.deserialize_fn) {
+        if (existing_data.serialize_fn && existing_data.deserialize_fn &&
+            it->second.first == file_and_line) {
+          // Idempotent re-registration from the same definition site (e.g.,
+          // when multiple dynamic libraries statically link the same
+          // registration TU). Keep the existing entry intact.
+          return;
+        }
         // Doesn't allow to redefine the existing type serialization functions.
         ABSL_CHECK(!existing_data.serialize_fn && !existing_data.deserialize_fn)
             << "Attempting to redefine serialization functions of type "
             << value.type_string << ", that have been defined at "
             << it->second.first << ", at " << file_and_line;
+        // Publish a new immutable MediaPipeTypeData while keeping the previous
+        // entry alive in `owned_values_` so concurrent readers holding an
+        // earlier pointer from `GetValue()` never observe mutation or UAF.
+        auto owned = std::make_unique<const MediaPipeTypeData>(value);
+        const MediaPipeTypeData* ptr = owned.get();
+        static_map->owned_values_.push_back(std::move(owned));
         const std::string previous_file_and_line = it->second.first;
         it->second.first = file_and_line;
-        it->second.second = value;
+        it->second.second = ptr;
         ABSL_LOG(WARNING) << "Redo mediapipe type registration of type "
                           << value.type_string
                           << " with serialization function at " << file_and_line
                           << ". It was registered at "
                           << previous_file_and_line;
       } else if (!value.serialize_fn && !value.deserialize_fn) {
+        if (!existing_data.serialize_fn && !existing_data.deserialize_fn &&
+            it->second.first == file_and_line) {
+          return;
+        }
         // Prefers type registration with serialization functions. If type has
         // been registered with some serialization functions, the
         // non-serialization version will be ignored.
@@ -212,14 +243,19 @@ class StaticMap {
 
   // Returns a pointer to the one true instance of MapName class.
   static StaticMap* GetMap() {
-    // TODO: Uses gtl::NoDestructor for the thread-safe one-time
-    // initialization if gtl::NoDestructor will be open sourced by ABSL.
+#if defined(__APPLE__)
+    return registration_internal::GetOrCreateCrossDylibRegistry<StaticMap>(
+        []() -> void* { return static_cast<StaticMap*>(new MapName()); });
+#else
     static StaticMap* instance = new MapName();
     return instance;
+#endif
   }
 
   absl::Mutex map_lock_;
-  MapType internal_map_;
+  MapType internal_map_ ABSL_GUARDED_BY(map_lock_);
+  std::vector<std::unique_ptr<const MediaPipeTypeData>> owned_values_
+      ABSL_GUARDED_BY(map_lock_);
 };
 }  // namespace type_map_internal
 

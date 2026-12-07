@@ -1354,7 +1354,12 @@ cc_library(
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/synchronization",
-    ],
+    ] + select({
+        "//mediapipe:apple": [
+            "//mediapipe/framework/deps:registration",
+        ],
+        "//conditions:default": [],
+    }),
     alwayslink = 1,
 )
 
@@ -1881,12 +1886,18 @@ cc_test(
         ":calculator_framework",
         ":packet",
         ":packet_test_cc_proto",
+        ":port",
         ":type_map",
         "//mediapipe/framework/api2:builder",
+        "//mediapipe/framework/deps:registration",
+        "//mediapipe/framework/deps:registration_token",
         "//mediapipe/framework/port:core_proto",
         "//mediapipe/framework/port:gtest_main",
+        "//mediapipe/framework/port:threadpool",
+        "//mediapipe/framework/tool:type_util",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/synchronization",
     ],
 )
 

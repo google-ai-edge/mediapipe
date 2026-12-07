@@ -257,6 +257,8 @@ cc_library(
     ],
     deps = [
         ":registration_token",
+        "//mediapipe/framework:port",
+        "//mediapipe/framework/tool:type_util",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/container:flat_hash_map",
