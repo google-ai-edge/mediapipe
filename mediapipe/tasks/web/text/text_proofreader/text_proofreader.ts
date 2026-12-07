@@ -106,7 +106,7 @@ declare interface TextProofreaderWasmModule {
    * Cancels the active streaming proofreading session, if any.
    * @param proofreaderPtr A pointer to the TextProofreader instance.
    */
-  cancel(proofreaderPtr: number): void;
+  cancelTextProofreader(proofreaderPtr: number): void;
 }
 
 /**
@@ -349,7 +349,7 @@ export class TextProofreader extends TaskRunner {
     if (this.proofreaderPtr === 0) {
       throw new Error('TextProofreader is already closed.');
     }
-    wasmModule.cancel(this.proofreaderPtr);
+    wasmModule.cancelTextProofreader(this.proofreaderPtr);
   }
 
   /**
