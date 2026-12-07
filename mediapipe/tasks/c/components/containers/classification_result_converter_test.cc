@@ -38,7 +38,7 @@ TEST(ClassificationResultConverterTest,
                                    /* head_index= */ 0,
                                    /* head_name= */ "foo"}},
           /* timestamp_ms= */ 42,
-      };
+  };
 
   MpClassificationResult c_classification_result;
   CppConvertToClassificationResult(cpp_classification_result,
@@ -63,7 +63,7 @@ TEST(ClassificationResultConverterTest,
           /* classifications= */ {{/* categories= */ {}, /* head_index= */ 0,
                                    /* head_name= */ std::nullopt}},
           /* timestamp_ms= */ std::nullopt,
-      };
+  };
 
   MpClassificationResult c_classification_result;
   CppConvertToClassificationResult(cpp_classification_result,
@@ -86,7 +86,7 @@ TEST(ClassificationResultConverterTest,
       cpp_classification_result = {
           /* classifications= */ {},
           /* timestamp_ms= */ std::nullopt,
-      };
+  };
 
   MpClassificationResult c_classification_result;
   CppConvertToClassificationResult(cpp_classification_result,
@@ -104,7 +104,7 @@ TEST(ClassificationResultConverterTest, FreesMemory) {
       cpp_classification_result = {
           /* classifications= */ {{{}, 0, "foo"}},
           /* timestamp_ms= */ 42,
-      };
+  };
 
   MpClassificationResult c_classification_result;
   CppConvertToClassificationResult(cpp_classification_result,

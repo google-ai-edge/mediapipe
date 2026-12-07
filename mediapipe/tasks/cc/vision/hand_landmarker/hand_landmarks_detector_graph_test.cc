@@ -434,16 +434,15 @@ INSTANTIATE_TEST_SUITE_P(
             .test_name = "MultiHandLandmarkerRightHands",
             .input_model_name = kHandLandmarkerLiteModel,
             .test_image_name = kRightHandsImage,
-            .hand_rects =
-                {
-                    MakeHandRect(0.75, 0.5, 0.5, 1.0, 0),
-                    MakeHandRect(0.25, 0.5, 0.5, 1.0, M_PI),
-                },
+            .hand_rects = {
+                MakeHandRect(0.75, 0.5, 0.5, 1.0, 0),
+                MakeHandRect(0.25, 0.5, 0.5, 1.0, M_PI),
+            },
             .expected_presences = {true, true},
-            .expected_landmark_lists =
-                {GetExpectedLandmarkList(kExpectedRightUpHandLandmarksFilename),
-                 GetExpectedLandmarkList(
-                     kExpectedRightDownHandLandmarksFilename)},
+            .expected_landmark_lists = {
+                GetExpectedLandmarkList(kExpectedRightUpHandLandmarksFilename),
+                GetExpectedLandmarkList(
+                    kExpectedRightDownHandLandmarksFilename)},
             .expected_handedness = {GetExpectedHandedness({"Right"}),
                                     GetExpectedHandedness({"Right"})},
             .landmarks_diff_threshold = kLiteModelFractionDiff,
@@ -452,16 +451,15 @@ INSTANTIATE_TEST_SUITE_P(
             .test_name = "MultiHandLandmarkerLeftHands",
             .input_model_name = kHandLandmarkerLiteModel,
             .test_image_name = kLeftHandsImage,
-            .hand_rects =
-                {
-                    MakeHandRect(0.25, 0.5, 0.5, 1.0, 0),
-                    MakeHandRect(0.75, 0.5, 0.5, 1.0, M_PI),
-                },
+            .hand_rects = {
+                MakeHandRect(0.25, 0.5, 0.5, 1.0, 0),
+                MakeHandRect(0.75, 0.5, 0.5, 1.0, M_PI),
+            },
             .expected_presences = {true, true},
-            .expected_landmark_lists =
-                {GetExpectedLandmarkList(kExpectedLeftUpHandLandmarksFilename),
-                 GetExpectedLandmarkList(
-                     kExpectedLeftDownHandLandmarksFilename)},
+            .expected_landmark_lists = {
+                GetExpectedLandmarkList(kExpectedLeftUpHandLandmarksFilename),
+                GetExpectedLandmarkList(
+                    kExpectedLeftDownHandLandmarksFilename)},
             .expected_handedness = {GetExpectedHandedness({"Left"}),
                                     GetExpectedHandedness({"Left"})},
             .landmarks_diff_threshold = kLiteModelFractionDiff,

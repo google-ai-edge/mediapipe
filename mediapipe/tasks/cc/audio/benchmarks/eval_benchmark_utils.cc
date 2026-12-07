@@ -340,7 +340,7 @@ std::vector<std::string> SplitNormalizedWords(absl::string_view text) {
           {"favouring", "favoring"},
           {"favour", "favor"},
           {"alsjeblieft", "alstublieft"},
-      };
+  };
   std::vector<std::string> raw_words =
       absl::StrSplit(norm, ' ', absl::SkipEmpty());
   std::vector<std::string> out;

@@ -184,16 +184,16 @@ INSTANTIATE_TEST_SUITE_P(
             .test_name = "ShortRange",
             .face_detection_model_name = kShortRangeBlazeFaceModel,
             .test_image_name = kPortraitImage,
-            .expected_result = {GetExpectedFaceDetectionResult(
-                kPortraitExpectedDetection)},
+            .expected_result = {
+                GetExpectedFaceDetectionResult(kPortraitExpectedDetection)},
             .graph_name =
                 "mediapipe.tasks.vision.face_detector.FaceDetectorGraph"},
         TestParams{
             .test_name = "ShortRangeWithMetadata",
             .face_detection_model_name = kShortRangeBlazeMetadataFaceModel,
             .test_image_name = kPortraitImage,
-            .expected_result = {GetExpectedFaceDetectionResult(
-                kPortraitExpectedDetection)},
+            .expected_result = {
+                GetExpectedFaceDetectionResult(kPortraitExpectedDetection)},
             .graph_name =
                 "mediapipe.tasks.vision.face_detector.FaceDetectorGraph"},
         TestParams{

@@ -324,13 +324,12 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
 
     // Create the compute pipeline.
     wgpu::ComputePipelineDescriptor pipeline_desc = {
-        .compute =
-            {
-                .module = module,
-                .entryPoint = "main",
-                .constantCount = 0,
-                .constants = nullptr,
-            },
+        .compute = {
+            .module = module,
+            .entryPoint = "main",
+            .constantCount = 0,
+            .constants = nullptr,
+        },
     };
     pipeline_ = WebGpuCreateComputePipelineAsync(
         service_.instance(), service_.device(), &pipeline_desc);

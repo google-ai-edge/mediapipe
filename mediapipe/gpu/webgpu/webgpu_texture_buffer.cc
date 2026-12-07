@@ -59,12 +59,11 @@ static wgpu::Texture CreateTexture(const wgpu::Device& device, uint32_t width,
                wgpu::TextureUsage::StorageBinding |
                wgpu::TextureUsage::RenderAttachment | extra_usage,
       .dimension = wgpu::TextureDimension::e2D,
-      .size =
-          {
-              .width = width,
-              .height = height,
-              .depthOrArrayLayers = 1,
-          },
+      .size = {
+          .width = width,
+          .height = height,
+          .depthOrArrayLayers = 1,
+      },
       .format = wgpu_format,
       .mipLevelCount = 1,
       .sampleCount = 1,
@@ -182,9 +181,8 @@ static std::shared_ptr<WebGpuTextureBuffer> ConvertFromImageFrame(
 
   auto encoder = device.CreateCommandEncoder();
   const wgpu::TexelCopyBufferInfo src = {
-      .layout = {.offset = 0,
-                 .bytesPerRow = bytes_per_row,
-                 .rowsPerImage = height},
+      .layout = {
+          .offset = 0, .bytesPerRow = bytes_per_row, .rowsPerImage = height},
       .buffer = buffer};
   const wgpu::TexelCopyTextureInfo dst = {
       .texture = texture,

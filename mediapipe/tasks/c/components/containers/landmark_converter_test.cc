@@ -41,7 +41,7 @@ TEST(LandmarksConverterTest, ConvertsCustomLandmarks) {
       cpp_landmarks = {
           {0.1f, 0.2f, 0.3f},  // First MpLandmark
           {0.4f, 0.5f, 0.6f}   // Second MpLandmark
-      };
+  };
 
   MpLandmarks c_landmarks;
   CppConvertToLandmarks(cpp_landmarks, &c_landmarks);
@@ -76,7 +76,7 @@ TEST(NormalizedLandmarksConverterTest, ConvertsCustomNormalizedLandmarks) {
       cpp_normalized_landmarks = {
           {0.1f, 0.2f, 0.3f},  // First MpNormalizedLandmark
           {0.4f, 0.5f, 0.6f}   // Second MpNormalizedLandmark
-      };
+  };
 
   MpNormalizedLandmarks c_normalized_landmarks;
   CppConvertToNormalizedLandmarks(cpp_normalized_landmarks,

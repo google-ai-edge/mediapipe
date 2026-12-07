@@ -190,10 +190,10 @@ INSTANTIATE_TEST_SUITE_P(
         .test_name = "DetectPose",
         .pose_detection_model_name = kPoseDetectionModel,
         .test_image_name = kPortraitImage,
-        .expected_detection = {GetExpectedPoseDetectionResult(
-            kPoseExpectedDetection)},
-        .expected_expanded_pose_rect = {GetExpectedExpandedPoseRect(
-            kPoseExpectedExpandedRect)}}),
+        .expected_detection = {
+            GetExpectedPoseDetectionResult(kPoseExpectedDetection)},
+        .expected_expanded_pose_rect = {
+            GetExpectedExpandedPoseRect(kPoseExpectedExpandedRect)}}),
     [](const TestParamInfo<PoseDetectorGraphTest::ParamType>& info) {
       return info.param.test_name;
     });

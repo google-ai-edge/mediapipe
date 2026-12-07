@@ -653,13 +653,12 @@ absl::Status WebGpuShaderCalculator::InitWebGpuShader() {
 
   // Create the compute pipeline
   wgpu::ComputePipelineDescriptor pipeline_desc = {
-      .compute =
-          {
-              .module = module,
-              .entryPoint = "main",
-              .constantCount = 0,
-              .constants = nullptr,
-          },
+      .compute = {
+          .module = module,
+          .entryPoint = "main",
+          .constantCount = 0,
+          .constants = nullptr,
+      },
   };
   pipeline_future_ = WebGpuCreateComputePipelineAsync(
       service_->instance(), service_->device(), &pipeline_desc);

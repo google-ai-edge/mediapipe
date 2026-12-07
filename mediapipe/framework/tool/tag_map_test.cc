@@ -288,7 +288,7 @@ TEST(TagMapTest, SameAs) {
               count, false,
               std::vector<std::string>({"C:0:a", "A:1:b", "c", "A:2:d", "e",
                                         "B:1:f", "g", "A:h", "B:0:i", "j"})),
-      };
+  };
 
   // Create a TagMap for each entry in initialization_parameters.
   std::vector<std::shared_ptr<tool::TagMap>> tag_maps;

@@ -180,12 +180,11 @@ GetInputOutputExpectedOrderTestConfigs() {
       {
           .test_name = "RotatedInputNameBasedRemapping",
           .input_tensor_indices_map = {},
-          .input_tensor_names_map =
-              {
-                  "second_input",  // Input value 0
-                  "third_input",   // Input value 1
-                  "first_input",   // Input value 2
-              },
+          .input_tensor_names_map = {
+              "second_input",  // Input value 0
+              "third_input",   // Input value 1
+              "first_input",   // Input value 2
+          },
           .output_tensor_indices_map = {},
           .output_tensor_names_map = {},
           // ~~~~~~~~~~ INPUTS ~~~~~~~~~~
@@ -196,8 +195,8 @@ GetInputOutputExpectedOrderTestConfigs() {
           // 0 :  output_1 :  [1 1] :  F32      // Output value 0
           // 1 :  output_0 :  [1 1] :  F32      // Output value 2
           // 2 :  output_2 :  [1 1] :  F32      // Output value 1
-          .expected_test_value_order =
-              {0, 2, 1},  // Rotated input order compared to above.
+          .expected_test_value_order = {
+              0, 2, 1},  // Rotated input order compared to above.
       },
       {
           .test_name = "OutputNameBasedRemapping",
@@ -242,12 +241,11 @@ GetInputOutputExpectedOrderTestConfigs() {
       {
           .test_name = "InputAndOutputNameBasedRemapping",
           .input_tensor_indices_map = {},
-          .input_tensor_names_map =
-              {
-                  "first_input",   // Input value 0
-                  "second_input",  // Input value 1
-                  "third_input",   // Input value 2
-              },
+          .input_tensor_names_map = {
+              "first_input",   // Input value 0
+              "second_input",  // Input value 1
+              "third_input",   // Input value 2
+          },
           .output_tensor_indices_map = {},
           .output_tensor_names_map = {"output_0", "output_1", "output_2"},
           // ~~~~~~~~~~ INPUTS ~~~~~~~~~~

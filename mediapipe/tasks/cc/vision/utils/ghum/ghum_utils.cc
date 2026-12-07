@@ -144,7 +144,7 @@ Stream<JointList> SetGhumJointsVisibilityFromWorldLandmarks(
           {GhumJointName::kFootR, {PoseLandmarkName::kRightAnkle}},
           {GhumJointName::kBallR, {PoseLandmarkName::kRightHeel}},
           {GhumJointName::kToes01R, {PoseLandmarkName::kRightFootIndex}},
-      };
+  };
   for (const auto& pair : mapping) {
     const auto& joint_name = pair.first;
     const auto& landmark_names = pair.second;

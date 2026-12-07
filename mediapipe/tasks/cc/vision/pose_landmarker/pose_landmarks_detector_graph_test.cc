@@ -366,8 +366,8 @@ INSTANTIATE_TEST_SUITE_P(
         .pose_rects = {MakePoseRect(0.49192297, 0.7013345, 0.6317167, 0.9471016,
                                     -0.029253244)},
         .expected_presences = {true},
-        .expected_landmark_lists = {GetExpectedLandmarkList(
-            kExpectedPoseLandmarksFilename)},
+        .expected_landmark_lists = {
+            GetExpectedLandmarkList(kExpectedPoseLandmarksFilename)},
         .landmarks_diff_threshold = kLiteModelFractionDiff,
     }),
     [](const TestParamInfo<MultiPoseLandmarkerTest::ParamType>& info) {

@@ -44,7 +44,7 @@ TEST(EmbeddingResultConverterTest, ConvertsEmbeddingResultCustomEmbedding) {
            }},
           // Initializing timestamp_ms
           42  // timestamp in ms
-      };
+  };
 
   MpEmbeddingResult c_embedding_result;
   CppConvertToEmbeddingResult(cpp_embedding_result, &c_embedding_result);
