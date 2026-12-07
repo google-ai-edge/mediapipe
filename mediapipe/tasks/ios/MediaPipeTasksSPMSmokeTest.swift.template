@@ -14,7 +14,7 @@
 
 import CoreGraphics
 // Intentionally uses XCTest (macro-free) so bare `xcrun swiftc` in
-// `MediaPipeTasksSwiftInterfaceCheck` and Xcode 15+ `verify_spm_package.sh`
+// `MediaPipeTasksSwiftInterfaceCheck` and Xcode 26+ `verify_spm_package.sh`
 // work without `TestingMacros` plugin plumbing.
 import XCTest
 import MediaPipeTasksCommon
