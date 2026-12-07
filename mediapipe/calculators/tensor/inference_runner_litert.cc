@@ -44,12 +44,9 @@
 #include "litert/cc/litert_options.h"              // from @litert
 #include "litert/cc/litert_ranked_tensor_type.h"   // from @litert
 #include "litert/cc/litert_tensor_buffer.h"        // from @litert
-#include "litert/cc/litert_tensor_buffer_requirements.h"     // from @litert
-#include "litert/cc/litert_tensor_buffer_types.h"            // from @litert
-#include "litert/cc/options/litert_cpu_options.h"            // from @litert
-#include "litert/cc/options/litert_google_tensor_options.h"  // from @litert
-#include "litert/cc/options/litert_gpu_options.h"            // from @litert
-#include "litert/cc/options/litert_qualcomm_options.h"       // from @litert
+#include "litert/cc/litert_tensor_buffer_requirements.h"  // from @litert
+#include "litert/cc/litert_tensor_buffer_types.h"         // from @litert
+#include "litert/cc/options/litert_cpu_options.h"         // from @litert
 #include "mediapipe/calculators/tensor/inference_calculator.pb.h"
 #include "mediapipe/calculators/tensor/inference_calculator_utils.h"
 #include "mediapipe/calculators/tensor/inference_feedback_manager_litert.h"
@@ -66,6 +63,11 @@
 #include "mediapipe/framework/port/ret_check.h"
 #include "mediapipe/util/tflite/tflite_model_loader.h"
 #include "mediapipe/util/tflite/tflite_signature_reader.h"
+#ifndef BUILD_FOR_3P
+#include "litert/cc/options/litert_google_tensor_options.h"  // from @litert
+#endif                                                       // BUILD_FOR_3P
+#include "litert/cc/options/litert_gpu_options.h"            // from @litert
+#include "litert/cc/options/litert_qualcomm_options.h"       // from @litert
 
 #if MEDIAPIPE_METAL_ENABLED
 #include "mediapipe/framework/formats/tensor_mtl_buffer_view.h"
@@ -741,7 +743,10 @@ InferenceRunnerLiteRt::Create(
     }
   }
   if (accelerator & litert::HwAccelerators::kNpu) {
+    bool handled_npu_options = false;
+#ifndef BUILD_FOR_3P
     if (options.npu().has_darwinn()) {
+      handled_npu_options = true;
       if (options.npu().darwinn().has_inference_priority()) {
       } else {
         LITERT_ASSIGN_OR_RETURN(
@@ -753,7 +758,9 @@ InferenceRunnerLiteRt::Create(
         google_tensor_options.SetPerformanceMode(
             google_tensor_options.GetPerformanceMode());
       }
-    } else if (options.npu().has_qualcomm()) {
+    }
+#endif  // BUILD_FOR_3P
+    if (!handled_npu_options && options.npu().has_qualcomm()) {
       LITERT_ASSIGN_OR_RETURN(
           auto& qualcomm_options,
           jit_compilation_options

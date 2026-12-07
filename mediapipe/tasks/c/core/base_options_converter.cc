@@ -40,6 +40,7 @@ mediapipe::tasks::core::BaseOptions::Delegate CppConvertToDelegate(
     case MP_DELEGATE_NPU:
       return mediapipe::tasks::core::BaseOptions::Delegate::NPU;
   }
+  return mediapipe::tasks::core::BaseOptions::Delegate::CPU;
 }
 
 mediapipe::tasks::core::HostEnvironment CppConvertToHostEnvironment(
