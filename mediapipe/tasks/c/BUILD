@@ -75,7 +75,11 @@ MEDIAPIPE_TASKS_C_AUDIO_DEPS = [
     "//mediapipe/tasks/c/audio/audio_embedder:audio_embedder_c_lib",
     "//mediapipe/tasks/c/audio/audio_transcriber:audio_transcriber_hdr",
     "//mediapipe/tasks/c/audio/text_to_speech:text_to_speech_hdr",
-]
+] + select({
+    "//mediapipe/tasks:build_for_3p": [],
+    "//conditions:default": [
+    ],
+})
 
 MEDIAPIPE_TASKS_C_DECISION_DEPS = [
     "//mediapipe/tasks/c/decision/decision_maker",

@@ -172,10 +172,13 @@ def mediapipe_tasks_c_shared_library(
       visibility: Visibility of the generated targets.
       **kwargs: Additional arguments forwarded to `cc_binary`.
     """
+
+    effective_version_script = version_script
+
     exported_symbols = name + "_exported_symbols.exp"
     native.genrule(
         name = name + "_exported_symbols",
-        srcs = [version_script],
+        srcs = [effective_version_script],
         outs = [exported_symbols],
         cmd = _LDS_TO_EXPORTED_SYMBOLS_CMD,
         visibility = ["//visibility:private"],
@@ -184,18 +187,18 @@ def mediapipe_tasks_c_shared_library(
     cc_binary(
         name = name,
         additional_linker_inputs = [
-            version_script,
+            effective_version_script,
             ":" + exported_symbols,
         ],
         linkopts = select({
             "@platforms//os:android": [
                 "-Wl,-soname=lib%s.so" % name,
-                "-Wl,--version-script=$(location %s)" % version_script,
+                "-Wl,--version-script=$(location %s)" % effective_version_script,
                 "-Wl,-Bsymbolic",
             ] + _ELF_SIZE_LINKOPTS,
             "@platforms//os:linux": [
                 "-Wl,-soname=lib%s.so" % name,
-                "-Wl,--version-script=$(location %s)" % version_script,
+                "-Wl,--version-script=$(location %s)" % effective_version_script,
                 "-Wl,-Bsymbolic",
             ] + _ELF_SIZE_LINKOPTS,
             "@platforms//os:osx": [
