@@ -16,6 +16,7 @@
 import ctypes
 import dataclasses
 import enum
+import threading
 from typing import Callable, Optional, cast
 
 from mediapipe.tasks.python.core import base_options as base_options_module
@@ -145,6 +146,12 @@ _CTYPES_SIGNATURES = (
         ],
     ),
     mediapipe_c_utils.CStatusFunction(
+        "MpTextSummarizerCancel",
+        [
+            ctypes.c_void_p,
+        ],
+    ),
+    mediapipe_c_utils.CStatusFunction(
         "MpTextSummarizerClose",
         [
             ctypes.c_void_p,
@@ -169,6 +176,7 @@ class TextSummarizer:
   ):
     self._lib = lib
     self._summarizer_handle = handle
+    self._handle_lock = threading.Lock()
     self._async_result_callback: Optional[
         Callable[[Optional[TextSummarizerResult], Optional[str]], None]
     ] = None
@@ -315,13 +323,24 @@ class TextSummarizer:
         None,
     )
 
+  def cancel(self) -> None:
+    """Cancels the active streaming summarization session, if any.
+
+    Calling this when no streaming summarization is active is a no-op.
+    """
+    with self._handle_lock:
+      if self._summarizer_handle:
+        # SerialDispatcher binds C API functions dynamically at runtime.
+        self._lib.MpTextSummarizerCancel(self._summarizer_handle)  # pyrefly: ignore[missing-attribute]
+
   def close(self):
     """Shuts down the MediaPipe task instance."""
-    if self._summarizer_handle:
-      # The C library frees the task even if it fails to close, so the handle
-      # must not be used again.
+    with self._handle_lock:
       handle = self._summarizer_handle
       self._summarizer_handle = None  # pyrefly: ignore[bad-assignment]
+    if handle:
+      # The C library frees the task even if it fails to close, so the handle
+      # must not be used again.
       try:
         self._lib.MpTextSummarizerClose(handle)  # pyrefly: ignore[missing-attribute]
       finally:

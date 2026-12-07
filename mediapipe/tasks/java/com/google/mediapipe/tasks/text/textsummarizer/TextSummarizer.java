@@ -27,7 +27,10 @@ import java.util.Optional;
 /** Performs summarization on text. */
 public class TextSummarizer implements Closeable {
 
-  private final long handle;
+  private final Object handleLock = new Object();
+  private long handle;
+  private int inFlightCalls = 0;
+  private boolean closing = false;
 
   private TextSummarizer(long handle) {
     this.handle = handle;
@@ -97,8 +100,32 @@ public class TextSummarizer implements Closeable {
    * @param text The input text to be summarized.
    * @return The summarization result.
    */
+  private long acquireHandle() {
+    synchronized (handleLock) {
+      if (closing || handle == 0) {
+        throw new IllegalStateException("TextSummarizer is already closed.");
+      }
+      inFlightCalls++;
+      return handle;
+    }
+  }
+
+  private void releaseHandle() {
+    synchronized (handleLock) {
+      inFlightCalls--;
+      if (inFlightCalls == 0) {
+        handleLock.notifyAll();
+      }
+    }
+  }
+
   public TextSummarizerResult summarize(String text) {
-    return nativeSummarize(handle, text);
+    long currentHandle = acquireHandle();
+    try {
+      return nativeSummarize(currentHandle, text);
+    } finally {
+      releaseHandle();
+    }
   }
 
   /**
@@ -108,12 +135,57 @@ public class TextSummarizer implements Closeable {
    * @param callback The callback to receive the results.
    */
   public void summarizeStreaming(String text, SummarizationResultCallback callback) {
-    nativeSummarizeStreaming(handle, text, callback);
+    long currentHandle = acquireHandle();
+    try {
+      nativeSummarizeStreaming(currentHandle, text, callback);
+    } finally {
+      releaseHandle();
+    }
+  }
+
+  /**
+   * Cancels the active streaming summarization session, if any. Calling this when no streaming
+   * summarization is active is a no-op.
+   */
+  public void cancel() {
+    long currentHandle;
+    synchronized (handleLock) {
+      if (closing || handle == 0) {
+        return;
+      }
+      inFlightCalls++;
+      currentHandle = handle;
+    }
+    try {
+      nativeCancel(currentHandle);
+    } finally {
+      releaseHandle();
+    }
   }
 
   @Override
   public void close() {
-    nativeClose(handle);
+    long handleToClose;
+    synchronized (handleLock) {
+      if (closing || handle == 0) {
+        return;
+      }
+      closing = true;
+      boolean interrupted = false;
+      while (inFlightCalls > 0) {
+        try {
+          handleLock.wait();
+        } catch (InterruptedException e) {
+          interrupted = true;
+        }
+      }
+      if (interrupted) {
+        Thread.currentThread().interrupt();
+      }
+      handleToClose = handle;
+      handle = 0;
+    }
+    nativeClose(handleToClose);
   }
 
   static {
@@ -180,6 +252,8 @@ public class TextSummarizer implements Closeable {
 
   private static native void nativeSummarizeStreaming(
       long handle, String text, SummarizationResultCallback callback);
+
+  private static native void nativeCancel(long handle);
 
   private static native void nativeClose(long handle);
 

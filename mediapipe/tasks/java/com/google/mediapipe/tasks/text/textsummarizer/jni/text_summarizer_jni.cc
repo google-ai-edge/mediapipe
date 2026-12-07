@@ -262,6 +262,15 @@ JNIEXPORT jobject JNICALL JNI_METHOD(nativeSummarize)(JNIEnv* env, jobject thiz,
   return result_obj;
 }
 
+JNIEXPORT void JNICALL JNI_METHOD(nativeCancel)(JNIEnv* env, jobject thiz,
+                                                jlong handle) {
+  MpTextSummarizerPtr summarizer =
+      reinterpret_cast<MpTextSummarizerPtr>(handle);
+  char* error_msg = nullptr;
+  MpStatus status = MpTextSummarizerCancel(summarizer, &error_msg);
+  ThrowIfError(env, status, error_msg);
+}
+
 JNIEXPORT void JNICALL JNI_METHOD(nativeClose)(JNIEnv* env, jobject thiz,
                                                jlong handle) {
   MpTextSummarizerPtr summarizer =

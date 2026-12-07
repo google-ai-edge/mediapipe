@@ -19,6 +19,7 @@ limitations under the License.
 #include <string>
 #include <utility>
 
+#include "absl/base/thread_annotations.h"   // from @com_google_absl
 #include "absl/cleanup/cleanup.h"           // from @com_google_absl
 #include "absl/functional/any_invocable.h"  // from @com_google_absl
 #include "absl/log/absl_log.h"              // from @com_google_absl
@@ -78,15 +79,17 @@ absl::StatusOr<std::string> PostProcessResponse(absl::string_view response_text,
   return decoded;
 }
 
-// Updates the active status to true.
+// Updates the active status to true and resets the cancelled flag.
 // Returns UnavailableError if already active.
-absl::Status TryLockEngine(absl::Mutex* mutex, bool* is_active) {
+absl::Status TryLockEngine(absl::Mutex* mutex, bool* is_active,
+                           bool* cancelled) {
   absl::MutexLock lock(*mutex);
   if (*is_active) {
     return absl::UnavailableError(
         "Another conversation is working on the engine.");
   }
   *is_active = true;
+  *cancelled = false;
   return absl::OkStatus();
 }
 
@@ -102,6 +105,7 @@ struct StreamContext {
   bool trim_leading_whitespace = true;
   absl::Mutex* mutex = nullptr;
   bool* is_active = nullptr;
+  bool* cancelled = nullptr;
   tasks::core::logging::TasksLogger* tasks_logger = nullptr;
   mediapipe::Timestamp task_logger_ts;
 };
@@ -143,7 +147,13 @@ void StaticStreamCallback(void* callback_data,
     return;
   }
   if (error_msg) {
-    FinishStream(context, absl::InternalError(error_msg));
+    bool was_cancelled = false;
+    {
+      absl::MutexLock lock(*context->mutex);
+      was_cancelled = context->cancelled != nullptr && *context->cancelled;
+    }
+    FinishStream(context, was_cancelled ? absl::CancelledError(error_msg)
+                                        : absl::InternalError(error_msg));
     return;
   }
 
@@ -303,7 +313,8 @@ TextSummarizer::~TextSummarizer() { Close().IgnoreError(); }
 
 absl::StatusOr<TextSummarizerResult> TextSummarizer::Summarize(
     absl::string_view text) {
-  ABSL_RETURN_IF_ERROR(TryLockEngine(&mutex_, /*is_active=*/&is_active_));
+  ABSL_RETURN_IF_ERROR(
+      TryLockEngine(&mutex_, /*is_active=*/&is_active_, &cancelled_));
   absl::Cleanup failure_cleanup = [this] {
     UnlockEngine(&mutex_, &is_active_);
   };
@@ -319,11 +330,26 @@ absl::StatusOr<TextSummarizerResult> TextSummarizer::Summarize(
 
   std::string msg =
       CreateConversationTextUserMessage(text, ModeToString(mode_));
+  {
+    absl::MutexLock lock(mutex_);
+    if (cancelled_) {
+      return absl::CancelledError("Summarization was cancelled.");
+    }
+  }
   LiteRtLmJsonResponse* response = nullptr;
   if (litert_lm_conversation_send_message(
           conversation_ptr, msg.c_str(), /*extra_context=*/nullptr,
           /*optional_args=*/nullptr, &response) != kLiteRtLmStatusOk) {
+    bool was_cancelled = false;
+    {
+      absl::MutexLock lock(mutex_);
+      was_cancelled = cancelled_;
+    }
     const char* message = litert_lm_get_last_error_message();
+    if (was_cancelled) {
+      return absl::CancelledError(absl::StrCat("Summarization was cancelled. ",
+                                               message ? message : ""));
+    }
     return absl::InternalError(
         absl::StrCat("Failed to generate content. ", message ? message : ""));
   }
@@ -346,7 +372,8 @@ absl::Status TextSummarizer::SummarizeStreaming(
     absl::string_view text,
     absl::AnyInvocable<void(absl::StatusOr<TextSummarizerStreamResult>)>
         callback) {
-  ABSL_RETURN_IF_ERROR(TryLockEngine(&mutex_, /*is_active=*/&is_active_));
+  ABSL_RETURN_IF_ERROR(
+      TryLockEngine(&mutex_, /*is_active=*/&is_active_, &cancelled_));
   absl::Cleanup failure_cleanup = [this] {
     UnlockEngine(&mutex_, &is_active_);
   };
@@ -366,8 +393,23 @@ absl::Status TextSummarizer::SummarizeStreaming(
       CreateConversationTextUserMessage(text, ModeToString(mode_));
   context->mutex = &mutex_;
   context->is_active = &is_active_;
+  context->cancelled = &cancelled_;
   context->tasks_logger = tasks_logger_.get();
   context->task_logger_ts = task_logger_ts;
+
+  {
+    absl::MutexLock lock(mutex_);
+    if (cancelled_) {
+      return absl::CancelledError("Summarization was cancelled.");
+    }
+    // Keep `conversation_` and `this` alive across the send + post-send
+    // recancel check even if the stream finishes on a background thread first.
+    ++in_flight_cancels_;
+  }
+  absl::Cleanup release_send_guard = [this] {
+    absl::MutexLock lock(mutex_);
+    --in_flight_cancels_;
+  };
 
   int status = litert_lm_conversation_send_message_stream(
       conversation_ptr, context->input_msg.c_str(), /*extra_context=*/nullptr,
@@ -393,6 +435,18 @@ absl::Status TextSummarizer::SummarizeStreaming(
   // callback.
   context.release();
 
+  // Re-check whether Cancel() arrived in the window between publishing
+  // `conversation_` and registering the stream task with LiteRT-LM.
+  bool needs_recancel = false;
+  {
+    absl::MutexLock lock(mutex_);
+    needs_recancel =
+        is_active_ && cancelled_ && conversation_.get() == conversation_ptr;
+  }
+  if (needs_recancel) {
+    litert_lm_conversation_cancel_process(conversation_ptr);
+  }
+
 #ifdef __EMSCRIPTEN__
   if (litert_lm_conversation_wait_until_done(conversation_ptr) != 0) {
     // The streaming callback may never run, so release the engine here to
@@ -405,16 +459,50 @@ absl::Status TextSummarizer::SummarizeStreaming(
   return absl::OkStatus();
 }
 
-absl::Status TextSummarizer::Close() {
+absl::Status TextSummarizer::Cancel() {
+  LiteRtLmConversation* conversation_to_cancel = nullptr;
   {
     absl::MutexLock lock(mutex_);
-    // Wait for any active streaming session to finish to avoid possible access
-    // to mutex, is_active, tasks_logger held by StreamContext.
-    mutex_.Await(
-        absl::Condition(+[](bool* active) { return !*active; }, &is_active_));
-
-    conversation_.reset();
+    if (!is_active_) {
+      return absl::OkStatus();
+    }
+    cancelled_ = true;
+    if (conversation_) {
+      conversation_to_cancel = conversation_.get();
+      ++in_flight_cancels_;
+    }
   }
+  if (conversation_to_cancel != nullptr) {
+    absl::Cleanup release_cancel = [this] {
+      absl::MutexLock lock(mutex_);
+      --in_flight_cancels_;
+    };
+    LiteRtLmStatusCode status =
+        litert_lm_conversation_cancel_process(conversation_to_cancel);
+    if (status != kLiteRtLmStatusOk) {
+      const char* message = litert_lm_get_last_error_message();
+      return absl::Status(static_cast<absl::StatusCode>(status),
+                          absl::StrCat("Failed to cancel summarization: ",
+                                       message ? message : ""));
+    }
+  }
+  return absl::OkStatus();
+}
+
+absl::Status TextSummarizer::Close() {
+  LiteRtLmConversationPtr old_conversation;
+  {
+    absl::MutexLock lock(mutex_);
+    // Atomically wait for both no active streaming session and no in-flight
+    // Cancel() / stream-start guards before moving conversation_ or engine_.
+    auto is_idle = [this]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+      return !is_active_ && in_flight_cancels_ == 0;
+    };
+    mutex_.Await(absl::Condition(&is_idle));
+
+    old_conversation = std::move(conversation_);
+  }
+  old_conversation.reset();
   tasks_logger_->LogSessionEnd();
   engine_.reset();
   return absl::OkStatus();
@@ -422,10 +510,30 @@ absl::Status TextSummarizer::Close() {
 
 absl::StatusOr<LiteRtLmConversation*>
 TextSummarizer::ResetAndCreateConversation(absl::string_view text) {
-  absl::MutexLock lock(mutex_);
-  conversation_.reset();
-  ABSL_ASSIGN_OR_RETURN(conversation_, CreateConversation(text));
-  return conversation_.get();
+  LiteRtLmConversationPtr old_conversation;
+  {
+    absl::MutexLock lock(mutex_);
+    mutex_.Await(absl::Condition(
+        +[](int* cancels) { return *cancels == 0; }, &in_flight_cancels_));
+    if (cancelled_) {
+      return absl::CancelledError("Summarization was cancelled.");
+    }
+    old_conversation = std::move(conversation_);
+  }
+  // Destroy the old conversation and create a new one outside `mutex_` to
+  // avoid lock-order inversion with LiteRT-LM's internal executor mutex when
+  // `Cancel()` or `UnlockEngine()` is invoked from a streaming callback.
+  old_conversation.reset();
+  ABSL_ASSIGN_OR_RETURN(auto new_conversation, CreateConversation(text));
+  LiteRtLmConversation* raw_conversation = new_conversation.get();
+  {
+    absl::MutexLock lock(mutex_);
+    if (cancelled_) {
+      return absl::CancelledError("Summarization was cancelled.");
+    }
+    conversation_ = std::move(new_conversation);
+  }
+  return raw_conversation;
 }
 
 absl::StatusOr<TextSummarizer::LiteRtLmConversationPtr>

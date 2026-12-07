@@ -29,6 +29,7 @@ public final class TextSummarizer {
   private let lock = NSLock()
   private var cSummarizer: MpTextSummarizerPtr?
   private var isStreaming = false
+  private var streamId: UInt64 = 0
 
   /// Creates a text summarizer and initializes the underlying LiteRT-LM engine.
   ///
@@ -58,6 +59,24 @@ public final class TextSummarizer {
   deinit {
     if let ptr = cSummarizer {
       _ = MpTextSummarizerClose(ptr, nil)
+    }
+  }
+
+  /// Cancels the active streaming summarization session, if any.
+  ///
+  /// Calling this when no streaming summarization is active is a no-op. This only requests
+  /// cancellation and does not wait for the active stream to finish.
+  ///
+  /// - Throws: `TasksError` with `.failedPrecondition` if the summarizer is already closed, or if
+  ///   cancellation fails.
+  public func cancel() throws {
+    try lock.withLock {
+      guard let ptr = cSummarizer else {
+        throw TasksError(code: .failedPrecondition, message: "TextSummarizer is already closed.")
+      }
+      try MpStatus.check(defaultMessage: "Failed to cancel summarization.") { errorMessage in
+        MpTextSummarizerCancel(ptr, &errorMessage)
+      }
     }
   }
 
@@ -101,22 +120,29 @@ public final class TextSummarizer {
 
   /// Summarizes non-empty `text` incrementally, yielding chunks until completion (`isDone`).
   ///
-  /// Cancelling the returned `AsyncThrowingStream` stops yielding elements immediately while the
-  /// underlying C engine finishes draining the active generation, during which overlapping
-  /// summarization calls or `close()` throw `TasksError` with `.failedPrecondition`.
+  /// Cancelling the returned `AsyncThrowingStream` stops yielding elements immediately and requests
+  /// cancellation on the underlying C engine. Until the active generation finishes unwinding,
+  /// overlapping summarization calls or `close()` throw `TasksError` with `.failedPrecondition`.
   public func summarizeStreaming(
     text: String
   ) -> AsyncThrowingStream<TextSummarizerStreamResult, any Error> {
     AsyncThrowingStream { continuation in
       let summarizerPtr: MpTextSummarizerPtr
+      let activeStreamId: UInt64
       do {
-        summarizerPtr = try beginStreaming()
+        (summarizerPtr, activeStreamId) = try beginStreaming()
       } catch {
         continuation.finish(throwing: error)
         return
       }
-      let context = StreamContext(owner: self, continuation: continuation)
-      continuation.onTermination = { _ in context.detachContinuation() }
+      let context = StreamContext(
+        owner: self, streamId: activeStreamId, continuation: continuation)
+      continuation.onTermination = { termination in
+        context.detachContinuation()
+        if case .cancelled = termination {
+          context.cancelOwner()
+        }
+      }
       let userData = context.retainForCallback()
       do {
         try text.withCString { utf8Text in
@@ -152,7 +178,7 @@ public final class TextSummarizer {
     }
   }
 
-  private func beginStreaming() throws -> MpTextSummarizerPtr {
+  private func beginStreaming() throws -> (MpTextSummarizerPtr, UInt64) {
     try lock.withLock {
       guard let ptr = cSummarizer else {
         throw TasksError(code: .failedPrecondition, message: "TextSummarizer is already closed.")
@@ -164,7 +190,15 @@ public final class TextSummarizer {
         )
       }
       isStreaming = true
-      return ptr
+      streamId &+= 1
+      return (ptr, streamId)
+    }
+  }
+
+  fileprivate func cancel(forStreamId targetStreamId: UInt64) {
+    lock.withLock {
+      guard isStreaming, streamId == targetStreamId, let ptr = cSummarizer else { return }
+      _ = MpTextSummarizerCancel(ptr, nil)
     }
   }
 
@@ -176,14 +210,17 @@ public final class TextSummarizer {
 private final class StreamContext: @unchecked Sendable {
   private let lock = NSLock()
   private var owner: TextSummarizer?
+  private let streamId: UInt64
   private var continuation: AsyncThrowingStream<TextSummarizerStreamResult, any Error>.Continuation?
   private var retainedSelf: Unmanaged<StreamContext>?
 
   init(
     owner: TextSummarizer,
+    streamId: UInt64,
     continuation: AsyncThrowingStream<TextSummarizerStreamResult, any Error>.Continuation
   ) {
     self.owner = owner
+    self.streamId = streamId
     self.continuation = continuation
   }
 
@@ -199,6 +236,11 @@ private final class StreamContext: @unchecked Sendable {
     lock.withLock {
       continuation = nil
     }
+  }
+
+  func cancelOwner() {
+    let activeOwner = lock.withLock { owner }
+    activeOwner?.cancel(forStreamId: streamId)
   }
 
   func yield(_ result: TextSummarizerStreamResult) {

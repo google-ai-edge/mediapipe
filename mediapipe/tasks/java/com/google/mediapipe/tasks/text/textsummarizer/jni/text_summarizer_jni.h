@@ -36,6 +36,9 @@ JNIEXPORT jobject JNICALL JNI_METHOD(nativeSummarize)(JNIEnv* env, jobject thiz,
 JNIEXPORT void JNICALL JNI_METHOD(nativeSummarizeStreaming)(
     JNIEnv* env, jobject thiz, jlong handle, jstring text, jobject callback);
 
+JNIEXPORT void JNICALL JNI_METHOD(nativeCancel)(JNIEnv* env, jobject thiz,
+                                                jlong handle);
+
 JNIEXPORT void JNICALL JNI_METHOD(nativeClose)(JNIEnv* env, jobject thiz,
                                                jlong handle);
 

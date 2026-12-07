@@ -135,6 +135,11 @@ class TextSummarizer {
       absl::AnyInvocable<void(absl::StatusOr<TextSummarizerStreamResult>)>
           callback);
 
+  // Cancels the active summarization streaming session, if any.
+  // Calling this when no streaming summarization is active is a no-op.
+  // Must be called from outside the streaming callback.
+  absl::Status Cancel() ABSL_LOCKS_EXCLUDED(mutex_);
+
   // Shuts down the TextSummarizer when all the work is done.
   absl::Status Close();
 
@@ -176,6 +181,8 @@ class TextSummarizer {
   absl::Mutex mutex_;
   LiteRtLmConversationPtr conversation_ ABSL_GUARDED_BY(mutex_);
   bool is_active_ ABSL_GUARDED_BY(mutex_) = false;
+  bool cancelled_ ABSL_GUARDED_BY(mutex_) = false;
+  int in_flight_cancels_ ABSL_GUARDED_BY(mutex_) = 0;
 
   std::unique_ptr<tasks::core::logging::TasksLogger> tasks_logger_;
   uint64_t tasks_logger_timestamp_ = 0;

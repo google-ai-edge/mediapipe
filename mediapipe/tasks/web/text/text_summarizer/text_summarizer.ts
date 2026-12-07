@@ -81,6 +81,12 @@ declare interface TextSummarizerWasmModule {
   summarizeStreaming(summarizerPtr: number, text: string): void;
 
   /**
+   * Cancels the active streaming summarization, if any.
+   * @param summarizerPtr A pointer to the TextSummarizer instance.
+   */
+  cancelTextSummarizer(summarizerPtr: number): void;
+
+  /**
    * The listener invoked from C++ for every chunk of a streaming
    * summarization. `errorMessage` is empty unless the summarization failed.
    */
@@ -327,6 +333,20 @@ export class TextSummarizer extends TaskRunner {
       rejectPromise(e);
     }
     return promise;
+  }
+
+  /**
+   * Cancels the active streaming summarization, if any. Calling this when no
+   * streaming summarization is active is a no-op.
+   * @export
+   */
+  cancel(): void {
+    const wasmModule = this.graphRunner
+      .wasmModule as unknown as TextSummarizerWasmModule;
+    if (this.summarizerPtr === 0) {
+      throw new Error('TextSummarizer is already closed.');
+    }
+    wasmModule.cancelTextSummarizer(this.summarizerPtr);
   }
 
   /**

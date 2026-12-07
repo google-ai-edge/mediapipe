@@ -153,6 +153,15 @@ absl::Status CppTextSummarizerSummarizeStreaming(
       });
 }
 
+absl::Status CppTextSummarizerCancel(MpTextSummarizerPtr summarizer) {
+  if (!summarizer) {
+    return absl::InvalidArgumentError(
+        "Failed to cancel: Summarizer must not be null.");
+  }
+  TextSummarizer* cpp_summarizer = GetCppSummarizer(summarizer);
+  return cpp_summarizer->Cancel();
+}
+
 void CppTextSummarizerCloseResult(MpTextSummarizerResult* result) {
   if (!result) {
     return;
@@ -203,6 +212,14 @@ MP_EXPORT MpStatus MpTextSummarizerSummarizeStreaming(
   auto status = mediapipe::tasks::c::text::text_summarizer::
       CppTextSummarizerSummarizeStreaming(summarizer, input_text, callback,
                                           user_data);
+  return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
+}
+
+MP_EXPORT MpStatus MpTextSummarizerCancel(MpTextSummarizerPtr summarizer,
+                                          char** error_msg) {
+  auto status =
+      mediapipe::tasks::c::text::text_summarizer::CppTextSummarizerCancel(
+          summarizer);
   return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
 }
 
