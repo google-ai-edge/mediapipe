@@ -4,6 +4,7 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <utility>
 
 #include "absl/log/absl_check.h"      // from @com_google_absl
@@ -206,6 +207,20 @@ static auto kConverterFromImageFrameRegistration =
         .RegisterConverter<GpuBufferStorageImageFrame, WebGpuTextureBuffer>(
             ConvertFromImageFrame);
 
+static std::optional<wgpu::TextureFormat> ExpectedTextureFormatForImageFormat(
+    ImageFormat::Format image_format) {
+  switch (image_format) {
+    case ImageFormat::SRGBA:
+      return wgpu::TextureFormat::RGBA8Unorm;
+    case ImageFormat::VEC32F4:
+      return wgpu::TextureFormat::RGBA32Float;
+    case ImageFormat::VEC32F1:
+      return wgpu::TextureFormat::R32Float;
+    default:
+      return std::nullopt;
+  }
+}
+
 static std::shared_ptr<GpuBufferStorageImageFrame> ConvertToImageFrame(
     std::shared_ptr<WebGpuTextureBuffer> frame) {
   const uint32_t width = frame->width();
@@ -214,15 +229,31 @@ static std::shared_ptr<GpuBufferStorageImageFrame> ConvertToImageFrame(
   const ImageFormat::Format image_format =
       ImageFormatForGpuBufferFormat(format);
 
+  const wgpu::Texture texture =
+      frame->GetReadView(internal::types<WebGpuTextureView>()).texture();
+  const std::optional<wgpu::TextureFormat> expected_format =
+      ExpectedTextureFormatForImageFormat(image_format);
+  const bool has_copy_src =
+      static_cast<bool>(texture.GetUsage() & wgpu::TextureUsage::CopySrc);
+  const bool can_read_directly = has_copy_src && expected_format.has_value() &&
+                                 texture.GetFormat() == *expected_format;
+  ABSL_CHECK(can_read_directly)
+      << "Cannot read WebGPU texture directly: format="
+      << static_cast<uint32_t>(texture.GetFormat())
+      << ", usage=" << static_cast<uint64_t>(texture.GetUsage())
+      << " (readback requires CopySrc usage and matching format="
+      << (expected_format.has_value()
+              ? static_cast<int64_t>(static_cast<uint32_t>(*expected_format))
+              : -1)
+      << ", has_copy_src=" << has_copy_src << ")";
+
   // WebGpu readback requires 256-byte row alignment.
   auto out_image_frame =
       std::make_shared<ImageFrame>(image_format, width, height, 256);
 
-  auto view = frame->GetReadView(internal::types<WebGpuTextureView>());
-
   ABSL_CHECK_OK(GetTexture2dData(frame->instance(), frame->device(),
-                                 frame->device().GetQueue(), view.texture(),
-                                 width, height, out_image_frame->WidthStep(),
+                                 frame->device().GetQueue(), texture, width,
+                                 height, out_image_frame->WidthStep(),
                                  out_image_frame->MutablePixelData()));
 
   return std::make_shared<GpuBufferStorageImageFrame>(
