@@ -147,28 +147,6 @@ py_library(
 )
 
 py_library(
-    name = "interactive_segmenter_legacy",
-    srcs = [
-        "interactive_segmenter_legacy.py",
-    ],
-    deps = [
-        ":image_segmenter",
-        "//mediapipe/tasks/python/components/containers:keypoint",
-        "//mediapipe/tasks/python/components/containers:keypoint_c",
-        "//mediapipe/tasks/python/core:async_result_dispatcher",
-        "//mediapipe/tasks/python/core:base_options",
-        "//mediapipe/tasks/python/core:base_options_c",
-        "//mediapipe/tasks/python/core:mediapipe_c_bindings",
-        "//mediapipe/tasks/python/core:mediapipe_c_utils",
-        "//mediapipe/tasks/python/core:optional_dependencies",
-        "//mediapipe/tasks/python/core:serial_dispatcher",
-        "//mediapipe/tasks/python/vision/core:image",
-        "//mediapipe/tasks/python/vision/core:image_processing_options",
-        "//mediapipe/tasks/python/vision/core:image_processing_options_c",
-    ],
-)
-
-py_library(
     name = "gesture_recognizer_result",
     srcs = ["gesture_recognizer_result.py"],
     deps = [

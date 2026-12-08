@@ -682,12 +682,6 @@ def external_files():
     )
 
     http_file(
-        name = "com_google_mediapipe_tasks_testdata_vision_cat_large_mask_png",
-        sha256 = "16b6398efc3835403e2d20c101014ba47f47595ec51f2ea0da8bf402d1019c37",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/cat_large_mask.png?generation=1782184461159557"],
-    )
-
-    http_file(
         name = "com_google_mediapipe_tasks_testdata_vision_cat_mask_jpg",
         sha256 = "bae065a685f2d32f1856151b5181671aa4d09925b55766935a30bbc8dafadcd0",
         urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/cat_mask.jpg?generation=1782184468570584"],
@@ -715,18 +709,6 @@ def external_files():
         name = "com_google_mediapipe_tasks_testdata_vision_cats_and_dogs_jpg",
         sha256 = "a2eaa7ad3a1aae4e623dd362a5f737e8a88d122597ecd1a02b3e1444db56df9c",
         urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/cats_and_dogs.jpg?generation=1782184491144775"],
-    )
-
-    http_file(
-        name = "com_google_mediapipe_tasks_testdata_vision_cats_and_dogs_mask_dog1_png",
-        sha256 = "2ab37d56ba1e46e70b3ddbfe35dac51b18b597b76904c68d7d34c7c74c677d4c",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/cats_and_dogs_mask_dog1.png?generation=1782184498359575"],
-    )
-
-    http_file(
-        name = "com_google_mediapipe_tasks_testdata_vision_cats_and_dogs_mask_dog2_png",
-        sha256 = "2010850e2dd7f520fe53b9086d70913b6fb53b178cae15a373e5ee7ffb46824a",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/cats_and_dogs_mask_dog2.png?generation=1782184505567649"],
     )
 
     http_file(
@@ -964,12 +946,6 @@ def external_files():
     )
 
     http_file(
-        name = "com_google_mediapipe_tasks_testdata_vision_magic_touch_tflite",
-        sha256 = "e24338a717c1b7ad8d159666677ef400babb7f33b8ad60c4d96db4ecf694cd25",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/magic_touch.tflite?generation=1782184885441763"],
-    )
-
-    http_file(
         name = "com_google_mediapipe_tasks_testdata_vision_male_full_height_hands_jpg",
         sha256 = "8a7fe5be8b90d6078b09913ca28f7e5d342f8d3cde856ab4e3327d2970b887f8",
         urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/male_full_height_hands.jpg?generation=1782184892683350"],
@@ -1096,24 +1072,6 @@ def external_files():
     )
 
     http_file(
-        name = "com_google_mediapipe_tasks_testdata_vision_penguins_large_mask_png",
-        sha256 = "8f78486266dabb1a3f28bf52750c0d005f96233fe505d5e8dcba02c6ee3a13cb",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/penguins_large_mask.png?generation=1782185057357526"],
-    )
-
-    http_file(
-        name = "com_google_mediapipe_tasks_testdata_vision_penguins_small_jpg",
-        sha256 = "708ca356d8be4fbf5b76d4f2fcd094e97122cc24934cfcca22ac3ab0f13c4632",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/penguins_small.jpg?generation=1782185064460054"],
-    )
-
-    http_file(
-        name = "com_google_mediapipe_tasks_testdata_vision_penguins_small_mask_png",
-        sha256 = "65523dd7ed468ee4be3cd0cfed5badcfa41eaa5cd06444c9ab9b71b2d5951abe",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/penguins_small_mask.png?generation=1782185071709378"],
-    )
-
-    http_file(
         name = "com_google_mediapipe_tasks_testdata_vision_pointing_up_jpg",
         sha256 = "ecf8ca2611d08fa25948a4fc10710af9120e88243a54da6356bacea17ff3e36e",
         urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/pointing_up.jpg?generation=1782185079090086"],
@@ -1195,12 +1153,6 @@ def external_files():
         name = "com_google_mediapipe_tasks_testdata_vision_pose_segmentation_mask_golden_png",
         sha256 = "62ee418e18f317327572da5fcc988af703eb31e6f0b9e0bf3d55e6f4797d6953",
         urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/pose_segmentation_mask_golden.png?generation=1782185259974348"],
-    )
-
-    http_file(
-        name = "com_google_mediapipe_tasks_testdata_vision_ptm_512_hdt_ptm_woid_tflite",
-        sha256 = "2baa1c9783d03dd26f91e3c49efbcab11dd1361ff80e40e7209e81f84f281b6a",
-        urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/ptm_512_hdt_ptm_woid.tflite?generation=1782185267734223"],
     )
 
     http_file(

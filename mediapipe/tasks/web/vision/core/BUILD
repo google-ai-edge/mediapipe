@@ -24,9 +24,6 @@ ts_declaration(
 ts_library(
     name = "types",
     srcs = ["types.ts"],
-    deps = [
-        "//mediapipe/tasks/web/components/containers:keypoint",
-    ],
 )
 
 ts_library(

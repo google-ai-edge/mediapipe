@@ -91,7 +91,7 @@ struct ComponentsTests {
   }
 
   @Test
-  func `Landmark, NormalizedLandmark, Connection, and RegionOfInterest preserve value semantics`() {
+  func `Landmark, NormalizedLandmark, and Connection preserve value semantics`() {
     var cLandmark = MpLandmark(
       x: 1.0, y: 2.0, z: 3.0,
       has_visibility: true, visibility: 0.9, has_presence: false, presence: 0.0, name: nil
@@ -116,9 +116,6 @@ struct ComponentsTests {
     )
 
     #expect(Connection(start: 0, end: 1) == Connection(start: 0, end: 1))
-    let point = NormalizedKeypoint(location: CGPoint(x: 0.3, y: 0.4))
-    #expect(RegionOfInterest(keypoint: point).keypoint == point)
-    #expect(RegionOfInterest(scribbles: [point]).scribbles == [point])
   }
 
   @Test func `Empty C strings bridge to nil on optional container metadata`() {

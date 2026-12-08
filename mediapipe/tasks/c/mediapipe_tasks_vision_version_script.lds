@@ -9,7 +9,6 @@ VERS_1.0 {
     MpHolisticLandmarker*;
     MpImage*;
     MpInteractiveSegmenter*;
-    MpInteractiveSegmenterLegacy*;
     MpObjectDetector*;
     MpPoseLandmarker*;
     MpRemoveLoggingCallback;

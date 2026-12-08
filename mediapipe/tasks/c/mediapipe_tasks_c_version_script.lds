@@ -12,7 +12,6 @@ VERS_1.0 {
     MpHandLandmarker*;
     MpHolisticLandmarker*;
     MpImage*;
-    MpInteractiveSegmenterLegacy*;
     MpLanguageDetector*;
     MpObjectDetector*;
     MpPoseLandmarker*;

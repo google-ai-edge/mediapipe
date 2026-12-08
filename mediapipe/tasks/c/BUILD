@@ -53,7 +53,6 @@ MEDIAPIPE_TASKS_C_VISION_DEPS = [
     "//mediapipe/tasks/c/vision/image_embedder:image_embedder_c_lib",
     "//mediapipe/tasks/c/vision/image_segmenter:image_segmenter_c_lib",
     "//mediapipe/tasks/c/vision/interactive_segmenter:interactive_segmenter_hdr",
-    "//mediapipe/tasks/c/vision/interactive_segmenter_legacy:interactive_segmenter_legacy_c_lib",
     "//mediapipe/tasks/c/vision/object_detector:object_detector_c_lib",
     "//mediapipe/tasks/c/vision/pose_landmarker:pose_landmarker_c_lib",
 ] + select({

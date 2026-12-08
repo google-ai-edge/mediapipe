@@ -69,7 +69,6 @@
 #include "mediapipe/tasks/c/vision/image_segmenter/image_segmenter.h"
 #include "mediapipe/tasks/c/vision/image_segmenter/image_segmenter_result.h"
 #include "mediapipe/tasks/c/vision/interactive_segmenter/interactive_segmenter.h"
-#include "mediapipe/tasks/c/vision/interactive_segmenter_legacy/interactive_segmenter_legacy.h"
 #include "mediapipe/tasks/c/vision/object_detector/object_detector.h"
 #include "mediapipe/tasks/c/vision/pose_landmarker/pose_landmarker.h"
 #include "mediapipe/tasks/c/vision/pose_landmarker/pose_landmarker_result.h"
