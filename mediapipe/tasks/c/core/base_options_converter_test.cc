@@ -118,6 +118,26 @@ TEST(BaseOptionsConverterTest, IgnoresNpuDispatchLibraryDirForNonNpuDelegate) {
   EXPECT_FALSE(cpp_base_options.delegate_options.has_value());
 }
 
+TEST(BaseOptionsConverterTest, ConvertsCpuDelegateOptions) {
+  MpBaseOptions c_base_options = {};
+  c_base_options.delegate = MP_DELEGATE_CPU;
+  c_base_options.cpu_num_threads = 4;
+  c_base_options.cpu_use_xnnpack = true;
+
+  mediapipe::tasks::core::BaseOptions cpp_base_options = {};
+
+  CppConvertToBaseOptions(c_base_options, &cpp_base_options);
+  ASSERT_TRUE(cpp_base_options.delegate_options.has_value());
+  ASSERT_TRUE(
+      std::holds_alternative<mediapipe::tasks::core::BaseOptions::CpuOptions>(
+          *cpp_base_options.delegate_options));
+  const auto& cpu_options =
+      std::get<mediapipe::tasks::core::BaseOptions::CpuOptions>(
+          *cpp_base_options.delegate_options);
+  EXPECT_EQ(cpu_options.num_threads, 4);
+  EXPECT_TRUE(cpu_options.use_xnnpack);
+}
+
 TEST(BaseOptionsConverterTest, ConvertsGpuDelegateOptions) {
   MpBaseOptions c_base_options = {};
   c_base_options.delegate = MP_DELEGATE_GPU;

@@ -56,7 +56,15 @@ struct BaseOptions {
   Delegate delegate = CPU;
 
   // Options for CPU.
-  struct CpuOptions {};
+  struct CpuOptions {
+    // The number of threads to be used. If -1, by default, it tries to choose
+    // optimal number of threads depending on the device. Only used if
+    // use_xnnpack is true.
+    int num_threads = -1;
+
+    // Whether to use xnnpack as the backend.
+    bool use_xnnpack = false;
+  };
 
   // Options for GPU.
   struct GpuOptions {

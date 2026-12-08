@@ -110,6 +110,10 @@ proto::Acceleration ConvertDelegateOptionsToAccelerationProto(
     const BaseOptions::CpuOptions& options) {
   proto::Acceleration acceleration_proto = proto::Acceleration();
   acceleration_proto.mutable_tflite();
+  if (options.use_xnnpack) {
+    acceleration_proto.clear_tflite();
+    acceleration_proto.mutable_xnnpack()->set_num_threads(options.num_threads);
+  }
   return acceleration_proto;
 }
 
@@ -134,6 +138,12 @@ proto::Acceleration ConvertLiteRtDelegateOptionsToAccelerationProto(
     const BaseOptions::CpuOptions& options) {
   proto::Acceleration acceleration_proto;
   auto* cpu = acceleration_proto.mutable_litert()->mutable_cpu();
+  if (options.num_threads > 0) {
+    cpu->set_num_threads(options.num_threads);
+  }
+  if (options.use_xnnpack) {
+    cpu->mutable_xnnpack();
+  }
   return acceleration_proto;
 }
 
@@ -363,6 +373,14 @@ BaseOptions ConvertProtoToBaseOptions(proto::BaseOptions&& base_options_proto) {
       base_options.delegate_options = std::move(gpu_options);
     } else if (acceleration.has_xnnpack() || acceleration.has_tflite()) {
       base_options.delegate = BaseOptions::Delegate::CPU;
+      BaseOptions::CpuOptions cpu_options;
+      if (acceleration.has_xnnpack()) {
+        cpu_options.use_xnnpack = true;
+        if (acceleration.xnnpack().has_num_threads()) {
+          cpu_options.num_threads = acceleration.xnnpack().num_threads();
+        }
+        base_options.delegate_options = std::move(cpu_options);
+      }
     } else if (acceleration.has_nnapi()) {
       base_options.delegate = BaseOptions::Delegate::EDGETPU_NNAPI;
     } else if (acceleration.has_litert()) {
@@ -404,6 +422,16 @@ BaseOptions ConvertProtoToBaseOptions(proto::BaseOptions&& base_options_proto) {
         base_options.delegate_options = std::move(gpu_options);
       } else {
         base_options.delegate = BaseOptions::Delegate::CPU;
+        if (litert.has_cpu()) {
+          BaseOptions::CpuOptions cpu_options;
+          if (litert.cpu().has_num_threads()) {
+            cpu_options.num_threads = litert.cpu().num_threads();
+          }
+          if (litert.cpu().has_xnnpack()) {
+            cpu_options.use_xnnpack = true;
+          }
+          base_options.delegate_options = std::move(cpu_options);
+        }
       }
     }
   }

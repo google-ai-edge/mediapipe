@@ -48,6 +48,26 @@ public class BaseOptionsUtilsTest {
   }
 
   @Test
+  public void succeedsWithCpuOptionsWithXnnpack() throws Exception {
+    BaseOptions options =
+        BaseOptions.builder()
+            .setModelAssetPath(MODEL_ASSET_PATH)
+            .setDelegate(Delegate.CPU)
+            .setDelegateOptions(
+                BaseOptions.DelegateOptions.CpuOptions.builder()
+                    .setUseXnnpack(true)
+                    .setNumThreads(2)
+                    .build())
+            .build();
+    BaseOptionsProto.BaseOptions baseOptionsProto =
+        BaseOptionsUtils.convertBaseOptionsToProto(options);
+    AccelerationProto.Acceleration acceleration = baseOptionsProto.getAcceleration();
+    assertThat(acceleration.hasTflite()).isFalse();
+    assertThat(acceleration.hasXnnpack()).isTrue();
+    assertThat(acceleration.getXnnpack().getNumThreads()).isEqualTo(2);
+  }
+
+  @Test
   public void succeedsWithGpuOptions() throws Exception {
     BaseOptions options =
         BaseOptions.builder()

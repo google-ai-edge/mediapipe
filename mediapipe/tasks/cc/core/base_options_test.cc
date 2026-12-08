@@ -64,6 +64,14 @@ TEST(BaseOptionsTest, ConvertBaseOptionsToProtoWithUseLiteRt) {
   EXPECT_TRUE(proto.acceleration().has_litert());
   EXPECT_TRUE(proto.acceleration().litert().has_cpu());
 
+  // CPU delegate with CpuOptions num_threads
+  BaseOptions::CpuOptions cpu_options;
+  cpu_options.num_threads = 4;
+  base_options.delegate_options = cpu_options;
+  proto = ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
+  EXPECT_TRUE(proto.acceleration().has_litert());
+  EXPECT_EQ(proto.acceleration().litert().cpu().num_threads(), 4);
+
   // GPU delegate with use_litert routes to LiteRT GPU
   base_options.delegate = BaseOptions::Delegate::GPU;
   base_options.delegate_options = std::nullopt;

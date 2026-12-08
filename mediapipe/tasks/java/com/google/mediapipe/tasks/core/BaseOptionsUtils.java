@@ -198,6 +198,12 @@ public final class BaseOptionsUtils {
     }
     accelerationBuilder.setTflite(
         InferenceCalculatorProto.InferenceCalculatorOptions.Delegate.TfLite.getDefaultInstance());
+    if (options.useXnnpack()) {
+      accelerationBuilder.clearTflite();
+      accelerationBuilder.setXnnpack(
+          InferenceCalculatorProto.InferenceCalculatorOptions.Delegate.Xnnpack.newBuilder()
+              .setNumThreads(options.numThreads()));
+    }
   }
 
   private static void setDelegateOptions(
@@ -249,6 +255,14 @@ public final class BaseOptionsUtils {
       createLiteRtCpu(BaseOptions.DelegateOptions.CpuOptions options) {
     InferenceCalculatorProto.InferenceCalculatorOptions.Delegate.LiteRt.Cpu.Builder cpuBuilder =
         InferenceCalculatorProto.InferenceCalculatorOptions.Delegate.LiteRt.Cpu.newBuilder();
+    if (options.numThreads() != -1) {
+      cpuBuilder.setNumThreads(options.numThreads());
+    }
+    if (options.useXnnpack()) {
+      cpuBuilder.setXnnpack(
+          InferenceCalculatorProto.InferenceCalculatorOptions.Delegate.LiteRt.Cpu.Xnnpack
+              .getDefaultInstance());
+    }
     return cpuBuilder.build();
   }
 

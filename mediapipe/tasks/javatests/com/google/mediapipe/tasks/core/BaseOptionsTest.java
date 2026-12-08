@@ -46,6 +46,22 @@ public class BaseOptionsTest {
     }
 
     @Test
+    public void succeedsWithCpuOptions() throws Exception {
+      BaseOptions options =
+          BaseOptions.builder()
+              .setModelAssetPath(MODEL_ASSET_PATH)
+              .setDelegate(Delegate.CPU)
+              .setDelegateOptions(
+                  BaseOptions.DelegateOptions.CpuOptions.builder().setUseXnnpack(true).build())
+              .build();
+      assertThat(options.delegateOptions().isPresent()).isTrue();
+      assertThat(
+              ((BaseOptions.DelegateOptions.CpuOptions) options.delegateOptions().get())
+                  .useXnnpack())
+          .isTrue();
+    }
+
+    @Test
     public void succeedsWithGpuOptions() throws Exception {
       BaseOptions options =
           BaseOptions.builder()

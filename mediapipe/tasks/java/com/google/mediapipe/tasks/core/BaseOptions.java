@@ -123,15 +123,25 @@ public abstract class BaseOptions {
     /** Options for CPU. */
     @AutoValue
     public abstract static class CpuOptions extends DelegateOptions {
+      // The number of threads to be used. If -1, by default, it tries to choose
+      // optimal number of threads depending on the device. Only used if use_xnnpack is true.
+      abstract int numThreads();
+
+      // Whether to use xnnpack as the backend.
+      abstract boolean useXnnpack();
 
       public static Builder builder() {
         Builder builder = new AutoValue_BaseOptions_DelegateOptions_CpuOptions.Builder();
+        builder.setNumThreads(-1).setUseXnnpack(false);
         return builder;
       }
 
       /** Builder for {@link CpuOptions}. */
       @AutoValue.Builder
       public abstract static class Builder {
+        public abstract Builder setNumThreads(int numThreads);
+
+        public abstract Builder setUseXnnpack(boolean useXnnpack);
 
         public abstract CpuOptions build();
       }

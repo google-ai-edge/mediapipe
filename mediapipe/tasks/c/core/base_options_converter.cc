@@ -120,6 +120,14 @@ void CppConvertToBaseOptions(const MpBaseOptions& in,
   out->model_asset_descriptor_meta.fd =
       in.file_descriptor != 0 ? in.file_descriptor : -1;
 
+  if ((in.delegate == MP_DELEGATE_DEFAULT || in.delegate == MP_DELEGATE_CPU) &&
+      (in.cpu_num_threads > 0 || in.cpu_use_xnnpack)) {
+    mediapipe::tasks::core::BaseOptions::CpuOptions cpu_options;
+    cpu_options.num_threads = in.cpu_num_threads > 0 ? in.cpu_num_threads : -1;
+    cpu_options.use_xnnpack = in.cpu_use_xnnpack;
+    out->delegate_options = std::move(cpu_options);
+  }
+
   if (in.delegate == MP_DELEGATE_GPU &&
       ((in.gpu_cached_kernel_path != nullptr &&
         in.gpu_cached_kernel_path[0] != '\0') ||
