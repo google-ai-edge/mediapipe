@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
@@ -232,7 +233,7 @@ void Reporter::Accumulate(const mediapipe::GraphProfile& profile) {
   // The start and finish time of PROCESS events might be split between
   // events. If a start event has been seen, we'll record it so that we can
   // match it up later.
-  std::map<int32_t, std::optional<int64_t>> start_times;
+  [[maybe_unused]] std::map<int32_t, std::optional<int64_t>> start_times;
 
   for (const auto& graph_trace : profile.graph_trace()) {
     for (const auto& calc_trace : graph_trace.calculator_trace()) {

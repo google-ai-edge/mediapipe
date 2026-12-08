@@ -716,8 +716,6 @@ TEST_F(UnpackMediaSequenceCalculatorTest, DoesNotCrashOnMissingFrames) {
   std::string test_video_id = "test_video_id";
   mpms::SetClipMediaId(test_video_id, input_sequence.get());
 
-  std::string test_image_string = "test_image_string";
-
   int num_images = 1;
   for (int i = 0; i < num_images; ++i) {
     // Add Timestamps but not Images.

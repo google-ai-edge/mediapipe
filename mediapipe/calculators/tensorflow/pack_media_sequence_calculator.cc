@@ -343,8 +343,6 @@ class PackMediaSequenceCalculator : public CalculatorBase {
           mpms::ClearFeatureTimestamp(key, sequence_.get());
         }
         if (absl::StartsWith(tag, kKeypointsTag)) {
-          std::string key =
-              tag.substr(sizeof(kKeypointsTag) / sizeof(*kKeypointsTag) - 1);
           replace_keypoints_ = true;
         }
       }
