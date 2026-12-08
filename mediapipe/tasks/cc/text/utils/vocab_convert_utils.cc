@@ -104,7 +104,7 @@ absl::Status ConvertHfTokenizer(const std::string& hf_tokenizer,
       auto* sp = model_proto.add_pieces();
       sp->set_type(ModelProto::SentencePiece::USER_DEFINED);
       sp->set_piece(vocab);
-      sp->set_score(-(normal_vocabs.size() + i));
+      sp->set_score(-static_cast<float>(normal_vocabs.size() + i));
     }
   }
 
