@@ -32,10 +32,12 @@ package import third_party_mediapipe_tasks_c_vision_core_image
 #endif
 
 #if canImport(UIKit)
-  /// Display orientation of an `MPImage`.
+  /// Display orientation of an `MPImage` (`UIImage.Orientation` on iOS,
+  /// `CGImagePropertyOrientation` on macOS).
   public typealias MPImageOrientation = UIImage.Orientation
 #else
-  /// Display orientation of an `MPImage`.
+  /// Display orientation of an `MPImage` (`CGImagePropertyOrientation` on macOS,
+  /// `UIImage.Orientation` on iOS).
   public typealias MPImageOrientation = CGImagePropertyOrientation
 #endif
 
@@ -52,6 +54,11 @@ package import third_party_mediapipe_tasks_c_vision_core_image
 }
 
 /// Input image container for on-device MediaPipe Vision Tasks inference.
+///
+/// On iOS, construct from `UIImage` using `init(uiImage:orientation:)` (accessing
+/// `image: UIImage?`); on macOS, construct from `NSImage` using `init(nsImage:orientation:)`
+/// (accessing `image: NSImage?`). Cross-platform initializers accept `CGImage`, `CVPixelBuffer`,
+/// `CMSampleBuffer`, and raw pixel buffers.
 ///
 /// `MPImage` is `@unchecked Sendable` because all stored properties are `let` constants and its
 /// wrapped `CGImage`, `UIImage`, `CVPixelBuffer`, and `CMSampleBuffer` instances are accessed
@@ -121,8 +128,8 @@ public final class MPImage: @unchecked Sendable {
   }
 
   #if canImport(UIKit)
-    /// The underlying `UIImage` when initialized via `init(uiImage:orientation:)`, or `nil`
-    /// otherwise.
+    /// The underlying `UIImage` when initialized using `init(uiImage:orientation:)`, or `nil`
+    /// otherwise. On macOS, this property has type `NSImage?`.
     public var image: UIImage? {
       guard case .uiImage(let uiImage) = storage else { return nil }
       return uiImage
@@ -130,8 +137,8 @@ public final class MPImage: @unchecked Sendable {
   #endif
 
   #if canImport(AppKit) && !targetEnvironment(macCatalyst)
-    /// The underlying `NSImage` when initialized via `init(nsImage:orientation:)`, or `nil`
-    /// otherwise.
+    /// The underlying `NSImage` when initialized using `init(nsImage:orientation:)`, or `nil`
+    /// otherwise. On iOS, this property has type `UIImage?`.
     public var image: NSImage? {
       guard case .nsImage(let nsImage, _) = storage else { return nil }
       return nsImage
@@ -162,7 +169,8 @@ public final class MPImage: @unchecked Sendable {
   }
 
   #if canImport(UIKit)
-    /// Creates an image from `uiImage`, defaulting `orientation` to `uiImage.imageOrientation`.
+    /// Creates an image from `uiImage`, defaulting `orientation` to `uiImage.imageOrientation`
+    /// (iOS only; on macOS, use `init(nsImage:orientation:)` or `init(cgImage:orientation:)`).
     public init(uiImage: UIImage, orientation: UIImage.Orientation? = nil) throws {
       guard uiImage.cgImage != nil else {
         throw TasksError.invalidArgument("UIImage must have a valid underlying CGImage.")
@@ -176,7 +184,8 @@ public final class MPImage: @unchecked Sendable {
   #endif
 
   #if canImport(AppKit) && !targetEnvironment(macCatalyst)
-    /// Creates an image from `nsImage` with the given `orientation`.
+    /// Creates an image from `nsImage` with the given `orientation`
+    /// (macOS only; on iOS, use `init(uiImage:orientation:)` or `init(cgImage:orientation:)`).
     public init(nsImage: NSImage, orientation: CGImagePropertyOrientation = .up) throws {
       guard let cgImage = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
         throw TasksError.invalidArgument("NSImage must have a valid underlying CGImage.")
