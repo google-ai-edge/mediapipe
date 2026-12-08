@@ -161,6 +161,12 @@ class TextEmbedderGraph : public core::ModelTaskGraph {
     }
 
     if (is_model_bundle) {
+      if (sc->Options<proto::TextEmbedderGraphOptions>()
+              .has_sentence_piece_model()) {
+        return absl::InvalidArgumentError(
+            "sentence_piece_model cannot be specified when using a model "
+            "bundle that already contains a SentencePiece model.");
+      }
       ABSL_ASSIGN_OR_RETURN(
           const auto* bundle_resources,
           CreateModelAssetBundleResources<proto::TextEmbedderGraphOptions>(sc));

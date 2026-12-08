@@ -18,6 +18,7 @@ import {CalculatorGraphConfig} from '../../../../framework/calculator_pb';
 import {CalculatorOptions} from '../../../../framework/calculator_options_pb';
 import {EmbeddingResult} from '../../../../tasks/cc/components/containers/proto/embeddings_pb';
 import {BaseOptions as BaseOptionsProto} from '../../../../tasks/cc/core/proto/base_options_pb';
+import {ExternalFile} from '../../../../tasks/cc/core/proto/external_file_pb';
 import {TextEmbedderGraphOptions as TextEmbedderGraphOptionsProto} from '../../../../tasks/cc/text/text_embedder/proto/text_embedder_graph_options_pb';
 import {Embedding} from '../../../../tasks/web/components/containers/embedding_result';
 import {convertEmbedderOptionsToProto} from '../../../../tasks/web/components/processors/embedder_options';
@@ -28,6 +29,7 @@ import {
   TaskRunner,
 } from '../../../../tasks/web/core/task_runner';
 import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
+import {streamToUint8Array} from '../../../../tasks/web/genai/llm_inference/model_loading_utils';
 import {WasmModule} from '../../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource url
 import type {
@@ -52,6 +54,7 @@ const INPUT_STREAM = 'text_in';
 const EMBEDDINGS_STREAM = 'embeddings_out';
 const TEXT_EMBEDDER_CALCULATOR =
   'mediapipe.tasks.text.text_embedder.TextEmbedderGraph';
+const SENTENCE_PIECE_MODEL_PATH = 'sentencepiece.model';
 
 /**
  * Performs embedding extraction on text.
@@ -147,10 +150,96 @@ export class TextEmbedder extends TaskRunner {
    * @param options The options for the text embedder.
    */
   override setOptions(options: TextEmbedderOptions): Promise<void> {
-    this.options.setEmbedderOptions(
-      convertEmbedderOptionsToProto(options, this.options.getEmbedderOptions()),
+    if (options.sentencePieceModelPath && options.sentencePieceModelBuffer) {
+      throw new Error(
+        'Cannot set both sentencePieceModelPath and sentencePieceModelBuffer',
+      );
+    }
+
+    const applyEmbedderOptions = (): Promise<void> => {
+      this.options.setEmbedderOptions(
+        convertEmbedderOptionsToProto(
+          options,
+          this.options.getEmbedderOptions(),
+        ),
+      );
+      return this.applyOptions(options);
+    };
+
+    if (options.sentencePieceModelPath) {
+      return fetch(options.sentencePieceModelPath.toString())
+        .then((response) => {
+          if (!response.ok) {
+            throw new Error(
+              `Failed to fetch SentencePiece model: ${options.sentencePieceModelPath} (${response.status})`,
+            );
+          }
+          return response.arrayBuffer();
+        })
+        .then((buffer) => {
+          this.writeSentencePieceModelToFs(new Uint8Array(buffer));
+          return applyEmbedderOptions();
+        });
+    } else if (options.sentencePieceModelBuffer instanceof Uint8Array) {
+      this.setSentencePieceModel(options.sentencePieceModelBuffer);
+    } else if (options.sentencePieceModelBuffer) {
+      return streamToUint8Array(options.sentencePieceModelBuffer).then(
+        (buffer) => {
+          this.setSentencePieceModel(buffer);
+          return applyEmbedderOptions();
+        },
+      );
+    } else if (
+      'sentencePieceModelPath' in options ||
+      'sentencePieceModelBuffer' in options
+    ) {
+      this.clearSentencePieceModel();
+    }
+
+    return applyEmbedderOptions();
+  }
+
+  private setSentencePieceModel(modelPathOrBuffer: Uint8Array | string): void {
+    // Support both JSPB and OSS google-protobuf/ProtobufJS (no getMutable*()).
+    const externalFile =
+      this.options.getSentencePieceModel() ?? new ExternalFile();
+    if (typeof modelPathOrBuffer === 'string') {
+      externalFile.setFileName(modelPathOrBuffer);
+      externalFile.clearFileContent();
+    } else {
+      this.unlinkSentencePieceModelFromFs();
+      externalFile.setFileContent(modelPathOrBuffer);
+      externalFile.clearFileName();
+    }
+    this.options.setSentencePieceModel(externalFile);
+  }
+
+  private unlinkSentencePieceModelFromFs(): void {
+    try {
+      this.graphRunner.wasmModule.FS_unlink(`/${SENTENCE_PIECE_MODEL_PATH}`);
+    } catch {
+      // Ignore errors if file doesn't exist.
+    }
+  }
+
+  private writeSentencePieceModelToFs(buffer: Uint8Array): void {
+    // Try to delete file as we cannot overwrite an existing file
+    // using our current API.
+    this.unlinkSentencePieceModelFromFs();
+    this.graphRunner.wasmModule.FS_createDataFile(
+      '/',
+      SENTENCE_PIECE_MODEL_PATH,
+      buffer,
+      /* canRead= */ true,
+      /* canWrite= */ false,
+      /* canOwn= */ true,
     );
-    return this.applyOptions(options);
+    this.setSentencePieceModel(`/${SENTENCE_PIECE_MODEL_PATH}`);
+  }
+
+  private clearSentencePieceModel(): void {
+    this.unlinkSentencePieceModelFromFs();
+    this.options.clearSentencePieceModel();
   }
 
   protected override get baseOptions(): BaseOptionsProto {

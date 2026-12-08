@@ -37,6 +37,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/core/embedding_provider.h"
 #include "mediapipe/tasks/cc/core/proto/base_options.pb.h"
+#include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
 #include "mediapipe/tasks/cc/core/running_mode.h"
 #include "mediapipe/tasks/cc/core/task_runner.h"
 #include "mediapipe/tasks/cc/text/text_embedder/graph_text_embedder_executor.h"
@@ -136,6 +137,11 @@ ConvertTextEmbedderOptionsToProto(TextEmbedderOptions* options) {
           components::processors::ConvertEmbedderOptionsToProto(
               &(options->embedder_options)));
   options_proto->mutable_embedder_options()->Swap(embedder_options_proto.get());
+  if (options->sentence_piece_model_path.has_value() &&
+      !options->sentence_piece_model_path->empty()) {
+    options_proto->mutable_sentence_piece_model()->set_file_name(
+        *options->sentence_piece_model_path);
+  }
   return options_proto;
 }
 
@@ -151,6 +157,11 @@ absl::StatusOr<std::unique_ptr<TextEmbedder>> TextEmbedder::Create(
 
   // See if this is LiteRT LM model, otherwise fall back to graph executor.
   if (tasks::core::IsLiteRtLmModel(options->base_options)) {
+    if (options->sentence_piece_model_path.has_value() &&
+        !options->sentence_piece_model_path->empty()) {
+      return absl::InvalidArgumentError(
+          "sentence_piece_model_path is not supported for LiteRT LM models.");
+    }
     ABSL_ASSIGN_OR_RETURN(
         auto executor, LiteRtLmTextEmbedderExecutor::Create(
                            options->base_options, options->embedder_options));

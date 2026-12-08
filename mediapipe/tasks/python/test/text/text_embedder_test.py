@@ -91,6 +91,19 @@ class TextEmbedderTest(parameterized.TestCase):
       embedder = _TextEmbedder.create_from_options(options)
       self.assertIsInstance(embedder, _TextEmbedder)
 
+  def test_sentence_piece_model_path_options_to_ctypes(self):
+    base_options = _BaseOptions(model_asset_path=self.model_path)
+    default_c = _TextEmbedderOptions(base_options=base_options).to_ctypes()
+    self.assertIsNone(default_c.sentence_piece_model_path)
+
+    custom_c = _TextEmbedderOptions(
+        base_options=base_options,
+        sentence_piece_model_path='/tmp/sentencepiece.model',
+    ).to_ctypes()
+    self.assertEqual(
+        custom_c.sentence_piece_model_path, b'/tmp/sentencepiece.model'
+    )
+
   def _check_embedding_value(self, result, expected_first_value):
     # Check embedding first value.
     self.assertAlmostEqual(

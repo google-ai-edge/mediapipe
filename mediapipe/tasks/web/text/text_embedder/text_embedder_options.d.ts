@@ -16,6 +16,7 @@
 
 import {EmbedderOptions} from '../../../../tasks/web/core/embedder_options';
 import {TaskRunnerOptions} from '../../../../tasks/web/core/task_runner_options';
+// Placeholder for internal dependency on trusted resource url
 
 /**
  * The type of embedding to generate. This can be used to specify different
@@ -72,5 +73,23 @@ export declare interface TextFormatOptions {
 
 /** Options to configure the MediaPipe Text Embedder Task */
 export declare interface TextEmbedderOptions
-  extends EmbedderOptions,
-    TaskRunnerOptions {}
+  extends EmbedderOptions, TaskRunnerOptions {
+  /**
+   * Optional path to an external SentencePiece tokenizer model file (for models
+   * without TFLite Model Metadata when not packaged as a `.task` zip bundle).
+   * Only one of `sentencePieceModelPath` or `sentencePieceModelBuffer` can be
+   * set.
+   */
+  sentencePieceModelPath?: string | undefined;
+
+  /**
+   * Optional buffer or stream reader containing an external SentencePiece
+   * tokenizer model file (for models without TFLite Model Metadata when not
+   * packaged as a `.task` zip bundle). Only one of `sentencePieceModelPath` or
+   * `sentencePieceModelBuffer` can be set.
+   */
+  sentencePieceModelBuffer?:
+    | Uint8Array
+    | ReadableStreamDefaultReader
+    | undefined;
+}

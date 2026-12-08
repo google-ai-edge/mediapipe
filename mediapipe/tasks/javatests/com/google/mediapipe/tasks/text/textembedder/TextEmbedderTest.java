@@ -21,17 +21,20 @@ import android.content.Context;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.google.common.io.ByteStreams;
+import com.google.mediapipe.proto.CalculatorOptionsProto.CalculatorOptions;
 import com.google.mediapipe.framework.MediaPipeException;
 import com.google.mediapipe.tasks.core.BaseOptions;
 import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.core.EmbeddingProvider;
 import com.google.mediapipe.tasks.text.textembedder.TextEmbedder.TextEmbedderOptions;
+import com.google.mediapipe.tasks.text.textembedder.proto.TextEmbedderGraphOptionsProto;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Assume;
@@ -246,6 +249,75 @@ public class TextEmbedderTest {
             result0.embeddingResult().embeddings().get(0),
             result1.embeddingResult().embeddings().get(0));
     assertThat(similarity).isWithin(DOUBLE_DIFF_TOLERANCE).of(0.78);
+  }
+
+  @Test
+  public void options_setsSentencePieceModelPathInProto() {
+    String spPath = "/tmp/sentencepiece.model";
+    TextEmbedderOptions options =
+        TextEmbedderOptions.builder()
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath(GECKO_MODEL_FILE).build())
+            .setSentencePieceModelPath(spPath)
+            .build();
+    assertThat(options.sentencePieceModelPath()).hasValue(spPath);
+
+    CalculatorOptions calculatorOptions = options.convertToCalculatorOptionsProto();
+    TextEmbedderGraphOptionsProto.TextEmbedderGraphOptions graphOptions =
+        calculatorOptions.getExtension(TextEmbedderGraphOptionsProto.TextEmbedderGraphOptions.ext);
+    assertThat(graphOptions.hasSentencePieceModel()).isTrue();
+    assertThat(graphOptions.getSentencePieceModel().getFileName()).isEqualTo(spPath);
+  }
+
+  @Test
+  public void options_omitsSentencePieceModelWhenUnsetOrEmpty() {
+    TextEmbedderOptions defaultOptions =
+        TextEmbedderOptions.builder()
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath(GECKO_MODEL_FILE).build())
+            .build();
+    assertThat(defaultOptions.sentencePieceModelPath()).isEmpty();
+    TextEmbedderGraphOptionsProto.TextEmbedderGraphOptions defaultProto =
+        defaultOptions
+            .convertToCalculatorOptionsProto()
+            .getExtension(TextEmbedderGraphOptionsProto.TextEmbedderGraphOptions.ext);
+    assertThat(defaultProto.hasSentencePieceModel()).isFalse();
+
+    TextEmbedderOptions emptyPathOptions =
+        TextEmbedderOptions.builder()
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath(GECKO_MODEL_FILE).build())
+            .setSentencePieceModelPath("")
+            .build();
+    TextEmbedderGraphOptionsProto.TextEmbedderGraphOptions emptyPathProto =
+        emptyPathOptions
+            .convertToCalculatorOptionsProto()
+            .getExtension(TextEmbedderGraphOptionsProto.TextEmbedderGraphOptions.ext);
+    assertThat(emptyPathProto.hasSentencePieceModel()).isFalse();
+  }
+
+  @Test
+  public void create_failsWithSentencePieceModelPathAndLiteRtLmModel() throws Exception {
+    Context context = ApplicationProvider.getApplicationContext();
+    File fakeLiteRtLmFile = File.createTempFile("fake_model_", ".litertlm", context.getCacheDir());
+    try {
+      try (FileOutputStream os = new FileOutputStream(fakeLiteRtLmFile)) {
+        os.write("LITERTLMdummy".getBytes(StandardCharsets.UTF_8));
+      }
+      TextEmbedderOptions options =
+          TextEmbedderOptions.builder()
+              .setBaseOptions(
+                  BaseOptions.builder()
+                      .setModelAssetPath(fakeLiteRtLmFile.getAbsolutePath())
+                      .build())
+              .setSentencePieceModelPath("/tmp/sentencepiece.model")
+              .build();
+      MediaPipeException exception =
+          assertThrows(
+              MediaPipeException.class, () -> TextEmbedder.createFromOptions(context, options));
+      assertThat(exception)
+          .hasMessageThat()
+          .contains("sentencePieceModelPath is not supported for LiteRT-LM models.");
+    } finally {
+      fakeLiteRtLmFile.delete();
+    }
   }
 
   @Test

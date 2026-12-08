@@ -31,6 +31,7 @@ import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.core.EmbeddingProvider;
 import com.google.mediapipe.tasks.core.TaskOptions;
 import com.google.mediapipe.tasks.core.proto.BaseOptionsProto;
+import com.google.mediapipe.tasks.core.proto.ExternalFileProto;
 import com.google.mediapipe.tasks.text.textembedder.proto.TextEmbedderGraphOptionsProto;
 import java.io.File;
 import java.io.IOException;
@@ -122,6 +123,12 @@ public final class TextEmbedder implements AutoCloseable {
           MediaPipeException.StatusCode.INVALID_ARGUMENT, "Only CPU delegate is supported.");
     }
     if (BaseOptionsUtils.isLiteRtLmModel(context, options.baseOptions())) {
+      if (options.sentencePieceModelPath().isPresent()
+          && !options.sentencePieceModelPath().get().isEmpty()) {
+        throw new MediaPipeException(
+            MediaPipeException.StatusCode.INVALID_ARGUMENT,
+            "sentencePieceModelPath is not supported for LiteRT-LM models.");
+      }
       return new TextEmbedder(createLiteRtLmExecutor(context, options));
     }
     return new TextEmbedder(createGraphExecutor(context, options));
@@ -353,6 +360,13 @@ public final class TextEmbedder implements AutoCloseable {
        */
       public abstract Builder setQuantize(boolean quantize);
 
+      /**
+       * Sets the optional path to an external SentencePiece tokenizer model file (for models
+       * without TFLite Model Metadata when not packaged as a {@code .task} zip bundle). Accepts
+       * either a path relative to the Android app assets folder or an absolute filesystem path.
+       */
+      public abstract Builder setSentencePieceModelPath(String sentencePieceModelPath);
+
       /** Builds a {@link TextEmbedderOptions} instance. */
       public abstract TextEmbedderOptions build();
     }
@@ -373,6 +387,13 @@ public final class TextEmbedder implements AutoCloseable {
      * to have a value in {@code [-1.0, 1.0]}. Use the l2_normalize option if this is not the case.
      */
     public abstract boolean quantize();
+
+    /**
+     * Optional path to an external SentencePiece tokenizer model file (for models without TFLite
+     * Model Metadata when not packaged as a {@code .task} zip bundle), as either a path relative to
+     * the Android app assets folder or an absolute filesystem path.
+     */
+    public abstract Optional<String> sentencePieceModelPath();
 
     /** Instantiates a builder for {@link TextEmbedderOptions}. */
     public static Builder builder() {
@@ -395,6 +416,11 @@ public final class TextEmbedder implements AutoCloseable {
           TextEmbedderGraphOptionsProto.TextEmbedderGraphOptions.newBuilder()
               .setBaseOptions(baseOptionsBuilder)
               .setEmbedderOptions(embedderOptionsBuilder);
+      sentencePieceModelPath()
+          .filter(path -> !path.isEmpty())
+          .ifPresent(path ->
+              taskOptionsBuilder.setSentencePieceModel(
+                  ExternalFileProto.ExternalFile.newBuilder().setFileName(path)));
       return CalculatorOptions.newBuilder()
           .setExtension(
               TextEmbedderGraphOptionsProto.TextEmbedderGraphOptions.ext,

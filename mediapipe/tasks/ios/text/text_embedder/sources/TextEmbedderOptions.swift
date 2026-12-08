@@ -32,15 +32,22 @@ public struct TextEmbedderOptions: Sendable, Equatable, Hashable {
   /// Whether to scalar-quantize returned embeddings to bytes.
   public var quantize: Bool
 
-  /// Creates options with the specified model, normalization, and quantization settings.
+  /// Optional path to an external SentencePiece tokenizer model file (for models without TFLite
+  /// Model Metadata when not packaged as a `.task` zip bundle).
+  public var sentencePieceModelPath: String?
+
+  /// Creates options with the specified model, normalization, quantization, and optional
+  /// SentencePiece tokenizer path settings.
   public init(
     baseOptions: BaseOptions = BaseOptions(),
     l2Normalize: Bool = false,
-    quantize: Bool = false
+    quantize: Bool = false,
+    sentencePieceModelPath: String? = nil
   ) {
     self.baseOptions = baseOptions
     self.l2Normalize = l2Normalize
     self.quantize = quantize
+    self.sentencePieceModelPath = sentencePieceModelPath
   }
 
   package func withCOptions<Result>(
@@ -49,7 +56,15 @@ public struct TextEmbedderOptions: Sendable, Equatable, Hashable {
     let embedderOptions = EmbedderOptions(l2Normalize: l2Normalize, quantize: quantize)
     return try baseOptions.withCOptions { cBase in
       try embedderOptions.withCOptions { cEmbedder in
-        try body(MpTextEmbedderOptions(base_options: cBase, embedder_options: cEmbedder))
+        try sentencePieceModelPath.withCString { cSentencePiecePath in
+          try body(
+            MpTextEmbedderOptions(
+              base_options: cBase,
+              embedder_options: cEmbedder,
+              sentence_piece_model_path: cSentencePiecePath
+            )
+          )
+        }
       }
     }
   }

@@ -107,6 +107,7 @@ class _MpTextEmbedderOptionsC(ctypes.Structure):
   _fields_ = [
       ('base_options', base_options_c_module.MpBaseOptionsC),
       ('embedder_options', _MpEmbedderOptionsC),
+      ('sentence_piece_model_path', ctypes.c_char_p),
   ]
 
 
@@ -155,10 +156,15 @@ class TextEmbedderOptions:
       scalar quantization. Embeddings are implicitly assumed to be unit-norm and
       therefore any dimension is guaranteed to have a value in [-1.0, 1.0]. Use
       the l2_normalize option if this is not the case.
+    sentence_piece_model_path: Optional path to an external SentencePiece
+      tokenizer model file (for models without TFLite Model Metadata when not
+      packaged as a `.task` zip bundle).
   """
+
   base_options: base_options_module.BaseOptions
   l2_normalize: Optional[bool] = None
   quantize: Optional[bool] = None
+  sentence_piece_model_path: Optional[str] = None
 
   def to_ctypes(self) -> _MpTextEmbedderOptionsC:
     """Generates a ctypes MpTextEmbedderOptionsC object."""
@@ -169,8 +175,15 @@ class TextEmbedderOptions:
         else False,
         quantize=self.quantize if self.quantize is not None else False,
     )
+    sp_path = (
+        self.sentence_piece_model_path.encode('utf-8')
+        if self.sentence_piece_model_path
+        else None
+    )
     return _MpTextEmbedderOptionsC(
-        base_options=base_options_c, embedder_options=embedder_options_c
+        base_options=base_options_c,
+        embedder_options=embedder_options_c,
+        sentence_piece_model_path=sp_path,
     )
 
 

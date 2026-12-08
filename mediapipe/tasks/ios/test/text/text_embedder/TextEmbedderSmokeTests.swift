@@ -23,9 +23,11 @@ struct TextEmbedderSmokeTests {
     var options = TextEmbedderOptions()
     options.l2Normalize = true
     options.quantize = false
+    options.sentencePieceModelPath = "/tmp/sentencepiece.model"
 
     #expect(options.l2Normalize == true)
     #expect(options.quantize == false)
+    #expect(options.sentencePieceModelPath == "/tmp/sentencepiece.model")
 
     var context = TextFormatContext()
     context.embeddingType = .retrievalQuery

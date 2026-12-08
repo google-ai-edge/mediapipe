@@ -115,6 +115,10 @@ absl::Status CppTextEmbedderCreate(const MpTextEmbedderOptions& options,
   CppConvertToBaseOptions(options.base_options, &cpp_options->base_options);
   CppConvertToEmbedderOptions(options.embedder_options,
                               &cpp_options->embedder_options);
+  if (options.sentence_piece_model_path != nullptr &&
+      options.sentence_piece_model_path[0] != '\0') {
+    cpp_options->sentence_piece_model_path = options.sentence_piece_model_path;
+  }
 
   auto cpp_embedder = TextEmbedder::Create(std::move(cpp_options));
   if (!cpp_embedder.ok()) {

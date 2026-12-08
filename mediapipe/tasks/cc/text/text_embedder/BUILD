@@ -98,6 +98,7 @@ cc_library(
         "//mediapipe/tasks/cc/core:running_mode",
         "//mediapipe/tasks/cc/core:task_runner",
         "//mediapipe/tasks/cc/core/proto:base_options_cc_proto",
+        "//mediapipe/tasks/cc/core/proto:external_file_cc_proto",
         "//mediapipe/tasks/cc/text/text_embedder/proto:text_embedder_graph_options_cc_proto",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/status",

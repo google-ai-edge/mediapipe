@@ -44,6 +44,10 @@ struct TextEmbedderOptions {
   // Options for configuring the embedder behavior, such as L2-normalization or
   // scalar-quantization.
   components::processors::EmbedderOptions embedder_options;
+
+  // Optional path to an external SentencePiece tokenizer model file (for models
+  // without TFLite Model Metadata when not packaged as a `.task` zip bundle).
+  std::optional<std::string> sentence_piece_model_path = std::nullopt;
 };
 
 // The embedding task type, used to format input text.

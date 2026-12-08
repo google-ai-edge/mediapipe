@@ -76,6 +76,10 @@ struct MpTextEmbedderOptions {
   // Options for configuring the embedder behavior, such as l2_normalize
   // and quantize.
   struct MpEmbedderOptions embedder_options;
+
+  // Optional path to an external SentencePiece tokenizer model file (null or
+  // empty when using a `.task` bundle or a `.tflite` with embedded metadata).
+  const char* sentence_piece_model_path;
 };
 
 // Creates a TextEmbedder from the provided `options`.
