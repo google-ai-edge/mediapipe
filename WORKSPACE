@@ -469,17 +469,18 @@ http_archive(
     name = "com_google_sentencepiece",
     add_prefix = "sentencepiece",
     build_file = "@//third_party:sentencepiece.BUILD",
-    patch_args = [
-        "-d",
-        "sentencepiece",
-        "-p1",
+    patch_cmds = [
+        # sentencepiece.BUILD replaces the upstream Bazel packages so all
+        # targets stay in the root of @com_google_sentencepiece.
+        "rm -f sentencepiece/BUILD.bazel sentencepiece/src/BUILD.bazel sentencepiece/lite/BUILD.bazel sentencepiece/third_party/BUILD.bazel sentencepiece/data/BUILD.bazel",
     ],
-    # Fixes build compatibility and removes conflicting protobuf dependencies in sentencepiece.
-    patches = ["@//third_party:com_google_sentencepiece.diff"],
-    sha256 = "8409b0126ebd62b256c685d5757150cf7fcb2b92a2f2b98efb3f38fc36719754",
-    strip_prefix = "sentencepiece-0.1.96",
+    patch_cmds_win = [
+        "Remove-Item -Force -ErrorAction SilentlyContinue sentencepiece/BUILD.bazel, sentencepiece/src/BUILD.bazel, sentencepiece/lite/BUILD.bazel, sentencepiece/third_party/BUILD.bazel, sentencepiece/data/BUILD.bazel",
+    ],
+    sha256 = "aeabf9b2ae1a77cda6e721ab1fb9f6e44b8ba4ddb8d7343dc5b02aec70fab324",
+    strip_prefix = "sentencepiece-0.2.3",
     urls = [
-        "https://github.com/google/sentencepiece/archive/refs/tags/v0.1.96.zip",
+        "https://github.com/google/sentencepiece/archive/refs/tags/v0.2.3.tar.gz",
     ],
 )
 

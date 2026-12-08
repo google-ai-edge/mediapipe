@@ -72,8 +72,11 @@ cc_library(
         ":tokenizer",
         "//mediapipe/framework/port:logging",
         "@com_google_absl//absl/log:absl_check",
+        "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
-        "@com_google_sentencepiece//:sentencepiece_processor",
+        "@com_google_sentencepiece//:sentencepiece_lite",
+        "@com_google_sentencepiece//:sentencepiece_model_cc_proto",
+        "@com_google_sentencepiece//:sentencepiece_model_converters",
     ],
 )
 
@@ -88,7 +91,10 @@ cc_test(
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/tasks/cc/core:utils",
         "@com_google_absl//absl/log:absl_check",
-        "@com_google_sentencepiece//:sentencepiece_processor",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings:string_view",
+        "@com_google_sentencepiece//:sentencepiece_model_cc_proto",
+        "@com_google_sentencepiece//:sentencepiece_model_converters",
     ],
 )
 
@@ -139,7 +145,6 @@ cc_test(
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:cord",
-        "@com_google_sentencepiece//:sentencepiece_processor",
     ],
 )
 
