@@ -63,4 +63,7 @@ android_library(
 mediapipe_build_aar_with_jni(
     name = "tasks_retrieval",
     android_library = ":retrieval",
+    # `liblitertlm_jni.so` is provided by `com.google.ai.edge.litertlm:litertlm-android`
+    # declared in the Maven POM; excluding it avoids duplicate `.so` conflicts.
+    excluded_jni_libs = ["liblitertlm_jni.so"],
 )

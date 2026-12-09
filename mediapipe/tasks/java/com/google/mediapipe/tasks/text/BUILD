@@ -131,6 +131,9 @@ android_library(
 mediapipe_build_aar_with_jni(
     name = "tasks_text",
     android_library = ":tasks_text_aar_library",
+    # `liblitertlm_jni.so` is provided by `com.google.ai.edge.litertlm:litertlm-android`
+    # declared in the Maven POM; excluding it avoids duplicate `.so` conflicts.
+    excluded_jni_libs = ["liblitertlm_jni.so"],
 )
 
 mediapipe_jni_binary(

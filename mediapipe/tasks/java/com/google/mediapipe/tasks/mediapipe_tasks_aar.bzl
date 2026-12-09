@@ -342,7 +342,7 @@ zip -r $$origdir/$(location :{}.aar) META-INF/NOTICE
 """.format(android_library, name, name, name),
     )
 
-def mediapipe_build_aar_with_jni(name, android_library, extra_classes_jars = []):
+def mediapipe_build_aar_with_jni(name, android_library, extra_classes_jars = [], excluded_jni_libs = []):
     """Builds MediaPipe AAR with jni.
 
     This target is used for building AAR packages from the list of sources, while also adding the
@@ -355,6 +355,9 @@ def mediapipe_build_aar_with_jni(name, android_library, extra_classes_jars = [])
         classes.jar. The .aar output of an android_library only contains the classes compiled from
         its own srcs, so classes that are only reachable through `exports` (e.g. Kotlin classes
         compiled by kt_android_library) need to be added explicitly.
+      excluded_jni_libs: Optional list of shared library filename patterns (e.g.
+        "liblitertlm_jni.so") to exclude from the packaged AAR, for native libraries provided by
+        external Maven dependencies.
     """
 
     # Generates dummy AndroidManifest.xml for dummy apk usage
@@ -398,6 +401,11 @@ rm -f classes/META-INF/*.SF classes/META-INF/*.RSA classes/META-INF/*.DSA
 zip -q $$origdir/$(location :{name}.aar) classes.jar
 """.format(name = name)
 
+    exclude_jni_cmd = "\n".join([
+        "find lib -name '{}' -delete".format(lib)
+        for lib in excluded_jni_libs
+    ])
+
     native.genrule(
         name = name,
         srcs = [android_library + ".aar", name + "_dummy_app_unsigned.apk", "//mediapipe/tasks/internal/release/android:NOTICE"] + extra_classes_jars,
@@ -410,6 +418,7 @@ origdir=$$PWD
 cd $$(mktemp -d)
 unzip $$origdir/$(location :{name}_dummy_app_unsigned.apk) "lib/*"
 find lib -name *_dummy_app.so -delete
+{exclude_jni_cmd}
 cp -r lib jni
 mkdir -p META-INF
 cp $$origdir/$(location //mediapipe/tasks/internal/release/android:NOTICE) META-INF/NOTICE
@@ -418,6 +427,7 @@ zip -r $$origdir/$(location :{name}.aar) jni/*/*.so META-INF/NOTICE
 """.format(
             android_library = android_library,
             name = name,
+            exclude_jni_cmd = exclude_jni_cmd,
             merge_classes_cmd = merge_classes_cmd,
         ),
     )
