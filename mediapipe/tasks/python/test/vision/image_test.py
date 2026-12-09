@@ -163,6 +163,49 @@ class ImageTest(parameterized.TestCase):
     gc.collect()
     self.assertIsNone(img_ref())
 
+  @parameterized.named_parameters(
+      ('row_padded_slice', lambda arr: arr[:, :4]),
+      ('channel_flip', lambda arr: arr[..., ::-1]),
+      ('vertical_flip', lambda arr: arr[::-1]),
+      ('strided_slice', lambda arr: arr[::2, ::2]),
+      ('fortran_order', np.asfortranarray),
+  )
+  def test_create_from_non_contiguous_uint8(self, transform):
+    base = np.arange(6 * 8 * 3, dtype=np.uint8).reshape((6, 8, 3))
+    non_contiguous = transform(base)
+    self.assertFalse(non_contiguous.flags['C_CONTIGUOUS'])
+    img = image.Image(image.ImageFormat.SRGB, non_contiguous)
+    self.assertEqual(img.height, non_contiguous.shape[0])
+    self.assertEqual(img.width, non_contiguous.shape[1])
+    self.assertEqual(img.channels, 3)
+    np.testing.assert_array_equal(img.numpy_view(), non_contiguous)
+
+  def test_create_from_non_contiguous_uint8_2d_grayscale(self):
+    base = np.arange(6 * 8, dtype=np.uint8).reshape((6, 8))
+    non_contiguous = base[:, :5]
+    self.assertFalse(non_contiguous.flags['C_CONTIGUOUS'])
+    img = image.Image(image.ImageFormat.GRAY8, non_contiguous)
+    self.assertEqual(img.height, 6)
+    self.assertEqual(img.width, 5)
+    self.assertEqual(img.channels, 1)
+    np.testing.assert_array_equal(
+        img.numpy_view(), non_contiguous[:, :, np.newaxis]
+    )
+
+  def test_create_from_non_contiguous_uint16(self):
+    base = np.arange(6 * 8 * 3, dtype=np.uint16).reshape((6, 8, 3))
+    non_contiguous = base[:, :4, ::-1]
+    self.assertFalse(non_contiguous.flags['C_CONTIGUOUS'])
+    img = image.Image(image.ImageFormat.SRGB48, non_contiguous)
+    np.testing.assert_array_equal(img.numpy_view(), non_contiguous)
+
+  def test_create_from_non_contiguous_float32(self):
+    base = np.arange(6 * 8 * 2, dtype=np.float32).reshape((6, 8, 2))
+    non_contiguous = base[:, :4, ::-1]
+    self.assertFalse(non_contiguous.flags['C_CONTIGUOUS'])
+    img = image.Image(image.ImageFormat.VEC32F2, non_contiguous)
+    np.testing.assert_array_equal(img.numpy_view(), non_contiguous)
+
 
 if __name__ == '__main__':
   absltest.main()
