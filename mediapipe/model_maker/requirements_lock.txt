@@ -19,11 +19,11 @@ array-record==0.5.1
     # via tensorflow-datasets
 astunparse==1.6.3
     # via tensorflow
-bleach==6.1.0
+bleach==6.4.0
     # via kaggle
 cachetools==5.5.0
     # via google-auth
-certifi==2024.8.30
+certifi==2026.11.20
     # via
     #   kaggle
     #   requests
@@ -49,9 +49,9 @@ etils[array-types,enp,epath,epy,etqdm,etree]==1.5.2
     #   tensorflow-datasets
 flatbuffers==24.3.25
     # via tensorflow
-fonttools==4.54.1
+fonttools==4.69.1
     # via matplotlib
-fsspec==2024.9.0
+fsspec==2026.9.0
     # via etils
 gast==0.6.0
     # via tensorflow
@@ -84,12 +84,12 @@ grpcio==1.66.2
     #   tensorflow
 h5py==3.12.1
     # via tensorflow
-httplib2==0.22.0
+httplib2==0.32.1
     # via
     #   google-api-python-client
     #   google-auth-httplib2
     #   oauth2client
-idna==3.10
+idna==3.20
     # via requests
 immutabledict==4.2.0
     # via tf-models-official
@@ -105,9 +105,9 @@ kiwisolver==1.4.7
     # via matplotlib
 libclang==18.1.1
     # via tensorflow
-lxml==5.3.0
+lxml==6.2.1
     # via sacrebleu
-markdown==3.7
+markdown==3.11.4
     # via tensorboard
 markupsafe==2.1.5
     # via werkzeug
@@ -141,7 +141,7 @@ numpy==1.26.4
     #   tf-models-official
 oauth2client==4.1.3
     # via tf-models-official
-oauthlib==3.2.2
+oauthlib==4.0.1
     # via requests-oauthlib
 opencv-python==4.10.0.84
     # via -r mediapipe/opensource_only/model_maker_requirements_bazel.txt
@@ -154,9 +154,10 @@ packaging==24.1
     #   matplotlib
     #   tensorflow
     #   tensorflow-addons
+    #   wheel
 pandas==2.2.3
     # via tf-models-official
-pillow==10.4.0
+pillow==13.0.0
     # via
     #   matplotlib
     #   tf-models-official
@@ -166,7 +167,7 @@ promise==2.3
     # via tensorflow-datasets
 proto-plus==1.24.0
     # via google-api-core
-protobuf==4.25.5
+protobuf==4.25.9
     # via
     #   google-api-core
     #   googleapis-common-protos
@@ -182,7 +183,7 @@ psutil==6.0.0
     #   tf-models-official
 py-cpuinfo==9.0.0
     # via tf-models-official
-pyasn1==0.6.1
+pyasn1==0.6.5
     # via
     #   oauth2client
     #   pyasn1-modules
@@ -210,7 +211,7 @@ pyyaml==6.0.2
     # via tf-models-official
 regex==2024.9.11
     # via sacrebleu
-requests==2.32.3
+requests==2.34.2
     # via
     #   google-api-core
     #   kaggle
@@ -231,14 +232,13 @@ scipy==1.13.1
     # via
     #   scikit-learn
     #   tf-models-official
-sentencepiece==0.2.0
+sentencepiece==0.2.3
     # via tf-models-official
 seqeval==1.2.2
     # via tf-models-official
 six==1.16.0
     # via
     #   astunparse
-    #   bleach
     #   google-pasta
     #   kaggle
     #   oauth2client
@@ -316,15 +316,15 @@ tzdata==2024.2
     # via pandas
 uritemplate==4.1.1
     # via google-api-python-client
-urllib3==2.2.3
+urllib3==2.8.0
     # via
     #   kaggle
     #   requests
 webencodings==0.5.1
     # via bleach
-werkzeug==3.0.4
+werkzeug==3.1.9
     # via tensorboard
-wheel==0.44.0
+wheel==0.48.0
     # via astunparse
 wrapt==1.14.1
     # via
