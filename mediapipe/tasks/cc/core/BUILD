@@ -67,6 +67,7 @@ cc_test(
     ],
     deps = [
         ":base_options",
+        ":host_environment",
         ":utils",
         "//mediapipe/calculators/tensor:inference_calculator_cc_proto",
         "//mediapipe/framework/port:gtest",

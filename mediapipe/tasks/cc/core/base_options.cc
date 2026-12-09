@@ -33,6 +33,7 @@ limitations under the License.
 
 #include "absl/log/absl_log.h"  // from @com_google_absl
 #include "mediapipe/calculators/tensor/inference_calculator.pb.h"
+#include "mediapipe/tasks/cc/core/host_environment.h"
 #include "mediapipe/tasks/cc/core/proto/acceleration.pb.h"
 #include "mediapipe/tasks/cc/core/proto/base_options.pb.h"
 #include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
@@ -102,6 +103,17 @@ BaseOptions::GpuOptions::Backend ConvertProtoToGpuBackend(
       return BaseOptions::GpuOptions::Backend::WEBGPU;
   }
   return BaseOptions::GpuOptions::Backend::AUTOMATIC;
+}
+
+bool ShouldUseDesktopWebGpuDefaults(
+    [[maybe_unused]] HostEnvironment host_environment) {
+#if defined(_WIN32)
+  return true;
+#elif defined(__linux__) && !defined(__ANDROID__)
+  return host_environment == HostEnvironment::HOST_ENVIRONMENT_PYTHON;
+#else
+  return false;
+#endif
 }
 
 }  // namespace
@@ -280,36 +292,33 @@ proto::BaseOptions ConvertBaseOptionsToProto(BaseOptions* base_options,
         // GPU delegate, which partial-delegates silently.
         SetLiteRtDelegateOptionsOrDie<BaseOptions::GpuOptions>(
             base_options, base_options_proto);
-#if defined(__linux__) && !defined(__ANDROID__)
-        // TODO: Remove once LiteRT WebGPU FP16 vision accuracy is
-        // fixed. On desktop Linux Python, libmediapipe.so links
-        // ml_drift_webgpu_accelerator, where default FP16 execution hits
-        // accuracy regressions on vision models. Default to FP32 unless the
-        // caller explicitly requested a precision or a non-WebGPU backend.
-        auto* gpu = base_options_proto.mutable_acceleration()
-                        ->mutable_litert()
-                        ->mutable_gpu();
-        if (base_options->host_environment ==
-                HostEnvironment::HOST_ENVIRONMENT_PYTHON &&
-            gpu->precision() == ProtoGpu::DEFAULT &&
-            (gpu->backend() == ProtoGpu::AUTOMATIC ||
-             gpu->backend() == ProtoGpu::WEBGPU)) {
-          gpu->set_precision(ProtoGpu::FP32);
+        if (ShouldUseDesktopWebGpuDefaults(base_options->host_environment)) {
+          // TODO: Remove once LiteRT WebGPU FP16 vision accuracy
+          // is fixed. On desktop Linux Python and on Windows (Python and C
+          // API), MediaPipe links ml_drift_webgpu_accelerator, where default
+          // FP16 execution hits accuracy regressions on vision models. Default
+          // to FP32 unless the caller explicitly requested a precision or a
+          // non-WebGPU backend.
+          auto* gpu = base_options_proto.mutable_acceleration()
+                          ->mutable_litert()
+                          ->mutable_gpu();
+          if (gpu->precision() == ProtoGpu::DEFAULT &&
+              (gpu->backend() == ProtoGpu::AUTOMATIC ||
+               gpu->backend() == ProtoGpu::WEBGPU)) {
+            gpu->set_precision(ProtoGpu::FP32);
+          }
+          // TODO: Remove once the LiteRT WebGPU delegate works
+          // with a GPU environment created from EGL options, or once
+          // libmediapipe links an OpenCL-capable accelerator on desktop
+          // (AUTOMATIC must then be left to the accelerator). On desktop Linux
+          // Python and on Windows, MediaPipe only links
+          // ml_drift_webgpu_accelerator, so AUTOMATIC already resolves to
+          // WebGPU. Say so explicitly so the LiteRT inference runner routes
+          // directly to WebGPU without attempting EGL sharing.
+          if (gpu->backend() == ProtoGpu::AUTOMATIC) {
+            gpu->set_backend(ProtoGpu::WEBGPU);
+          }
         }
-        // TODO: Remove once the LiteRT WebGPU delegate works with
-        // a GPU environment created from EGL options, or once libmediapipe.so
-        // links an OpenCL-capable accelerator on Linux (AUTOMATIC must then be
-        // left to the accelerator). On desktop Linux Python, libmediapipe.so
-        // only links ml_drift_webgpu_accelerator, so AUTOMATIC already
-        // resolves to WebGPU. Say so explicitly: the LiteRT inference runner
-        // must not share its EGL context with LiteRT when the backend is
-        // WebGPU.
-        if (base_options->host_environment ==
-                HostEnvironment::HOST_ENVIRONMENT_PYTHON &&
-            gpu->backend() == ProtoGpu::AUTOMATIC) {
-          gpu->set_backend(ProtoGpu::WEBGPU);
-        }
-#endif
       } else {
         base_options_proto.mutable_acceleration()
             ->mutable_gpu()

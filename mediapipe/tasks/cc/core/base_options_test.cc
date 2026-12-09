@@ -12,6 +12,7 @@
 #include "mediapipe/calculators/tensor/inference_calculator.pb.h"
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
+#include "mediapipe/tasks/cc/core/host_environment.h"
 #include "mediapipe/tasks/cc/core/proto/acceleration.pb.h"
 #include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
 #include "mediapipe/tasks/cc/core/utils.h"
@@ -25,6 +26,34 @@ namespace mediapipe {
 namespace tasks {
 namespace core {
 namespace {
+
+using ProtoGpu = mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu;
+
+ProtoGpu::Precision GetExpectedDefaultPrecision(
+    [[maybe_unused]] HostEnvironment host_environment) {
+#if defined(_WIN32)
+  return ProtoGpu::FP32;
+#elif defined(__linux__) && !defined(__ANDROID__)
+  return host_environment == HostEnvironment::HOST_ENVIRONMENT_PYTHON
+             ? ProtoGpu::FP32
+             : ProtoGpu::DEFAULT;
+#else
+  return ProtoGpu::DEFAULT;
+#endif
+}
+
+ProtoGpu::Backend GetExpectedDefaultBackend(
+    [[maybe_unused]] HostEnvironment host_environment) {
+#if defined(_WIN32)
+  return ProtoGpu::WEBGPU;
+#elif defined(__linux__) && !defined(__ANDROID__)
+  return host_environment == HostEnvironment::HOST_ENVIRONMENT_PYTHON
+             ? ProtoGpu::WEBGPU
+             : ProtoGpu::AUTOMATIC;
+#else
+  return ProtoGpu::AUTOMATIC;
+#endif
+}
 
 TEST(BaseOptionsTest, ConvertBaseOptionsToProtoWithFile) {
   BaseOptions base_options;
@@ -80,86 +109,69 @@ TEST(BaseOptionsTest, ConvertBaseOptionsToProtoWithUseLiteRt) {
   EXPECT_TRUE(proto.acceleration().litert().has_gpu());
 }
 
-TEST(BaseOptionsTest, LiteRtGpuDefaultsToFp32OnDesktopLinuxPython) {
+TEST(BaseOptionsTest, LiteRtGpuDefaultsToFp32OnDesktopWebGpu) {
   BaseOptions base_options;
   base_options.delegate = BaseOptions::Delegate::GPU;
 
-  // Non-Python desktop Linux callers (e.g. standalone C/C++ vision, benchmarks,
-  // genai) keep DEFAULT precision so OpenCL/OpenGL paths are unaffected.
+  // Non-Python Linux callers (e.g. standalone C/C++ vision, benchmarks, genai)
+  // keep DEFAULT precision so OpenCL/OpenGL paths are unaffected. Windows only
+  // links the WebGPU accelerator, so all Windows callers default to FP32.
   proto::BaseOptions proto =
       ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
   ASSERT_TRUE(proto.acceleration().has_litert());
   ASSERT_TRUE(proto.acceleration().litert().has_gpu());
-  EXPECT_EQ(
-      proto.acceleration().litert().gpu().precision(),
-      mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu::DEFAULT);
+  EXPECT_EQ(proto.acceleration().litert().gpu().precision(),
+            GetExpectedDefaultPrecision(base_options.host_environment));
 
-  // Desktop Linux Python with no delegate_options defaults to FP32.
+  // Desktop Linux and Windows Python with no delegate_options default to FP32.
   base_options.host_environment = HostEnvironment::HOST_ENVIRONMENT_PYTHON;
   proto = ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
-#if defined(__linux__) && !defined(__ANDROID__)
   EXPECT_EQ(proto.acceleration().litert().gpu().precision(),
-            mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu::FP32);
-#else
-  EXPECT_EQ(
-      proto.acceleration().litert().gpu().precision(),
-      mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu::DEFAULT);
-#endif
+            GetExpectedDefaultPrecision(base_options.host_environment));
 
   // Explicit Precision::DEFAULT with AUTOMATIC/WEBGPU backend resolves to FP32
-  // on desktop Linux Python.
+  // on desktop Linux Python and Windows.
   BaseOptions::GpuOptions default_gpu_options;
   default_gpu_options.precision = BaseOptions::GpuOptions::Precision::DEFAULT;
   default_gpu_options.backend = BaseOptions::GpuOptions::Backend::WEBGPU;
   base_options.delegate_options = default_gpu_options;
   proto = ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
-#if defined(__linux__) && !defined(__ANDROID__)
   EXPECT_EQ(proto.acceleration().litert().gpu().precision(),
-            mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu::FP32);
-#else
-  EXPECT_EQ(
-      proto.acceleration().litert().gpu().precision(),
-      mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu::DEFAULT);
-#endif
+            GetExpectedDefaultPrecision(base_options.host_environment));
 
   // Explicit non-WebGPU backend (OPENCL/OPENGL) keeps DEFAULT precision.
   BaseOptions::GpuOptions opencl_gpu_options;
   opencl_gpu_options.backend = BaseOptions::GpuOptions::Backend::OPENCL;
   base_options.delegate_options = opencl_gpu_options;
   proto = ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
-  EXPECT_EQ(
-      proto.acceleration().litert().gpu().precision(),
-      mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu::DEFAULT);
+  EXPECT_EQ(proto.acceleration().litert().gpu().precision(), ProtoGpu::DEFAULT);
 
   // Explicit Precision::FP16 is always respected.
   BaseOptions::GpuOptions fp16_gpu_options;
   fp16_gpu_options.precision = BaseOptions::GpuOptions::Precision::FP16;
   base_options.delegate_options = fp16_gpu_options;
   proto = ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
-  EXPECT_EQ(proto.acceleration().litert().gpu().precision(),
-            mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu::FP16);
+  EXPECT_EQ(proto.acceleration().litert().gpu().precision(), ProtoGpu::FP16);
 }
 
-TEST(BaseOptionsTest, LiteRtGpuBackendIsWebGpuOnDesktopLinuxPython) {
-  using ProtoGpu = mediapipe::InferenceCalculatorOptions::Delegate::LiteRt::Gpu;
+TEST(BaseOptionsTest, LiteRtGpuBackendIsWebGpuOnDesktopWebGpu) {
   BaseOptions base_options;
   base_options.delegate = BaseOptions::Delegate::GPU;
 
-  // Non-Python callers keep the AUTOMATIC backend.
+  // Non-Python callers keep AUTOMATIC outside Windows; Windows only links
+  // WebGPU so AUTOMATIC resolves to WEBGPU there.
   proto::BaseOptions proto =
       ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
   ASSERT_TRUE(proto.acceleration().litert().has_gpu());
-  EXPECT_EQ(proto.acceleration().litert().gpu().backend(), ProtoGpu::AUTOMATIC);
+  EXPECT_EQ(proto.acceleration().litert().gpu().backend(),
+            GetExpectedDefaultBackend(base_options.host_environment));
 
-  // Desktop Linux Python only links the WebGPU accelerator, so AUTOMATIC is
-  // made explicit there.
+  // Desktop Linux Python and Windows only link the WebGPU accelerator, so
+  // AUTOMATIC is made explicit there.
   base_options.host_environment = HostEnvironment::HOST_ENVIRONMENT_PYTHON;
   proto = ConvertBaseOptionsToProto(&base_options, /*use_litert=*/true);
-#if defined(__linux__) && !defined(__ANDROID__)
-  EXPECT_EQ(proto.acceleration().litert().gpu().backend(), ProtoGpu::WEBGPU);
-#else
-  EXPECT_EQ(proto.acceleration().litert().gpu().backend(), ProtoGpu::AUTOMATIC);
-#endif
+  EXPECT_EQ(proto.acceleration().litert().gpu().backend(),
+            GetExpectedDefaultBackend(base_options.host_environment));
 
   // An explicitly requested backend is always respected.
   BaseOptions::GpuOptions opencl_gpu_options;
