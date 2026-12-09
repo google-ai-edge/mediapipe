@@ -30,6 +30,7 @@ limitations under the License.
 #include <variant>
 #include <vector>
 
+#include "absl/algorithm/container.h"        // from @com_google_absl
 #include "absl/flags/flag.h"                 // from @com_google_absl
 #include "absl/status/status.h"              // from @com_google_absl
 #include "absl/status/status_macros.h"       // from @com_google_absl
@@ -986,132 +987,6 @@ std::vector<uint8_t> BuildPhononTextEmbeddingTflite(
                               b.GetBufferPointer() + b.GetSize());
 }
 
-std::vector<uint8_t> FinishSingleSubgraphTflite(
-    flatbuffers::FlatBufferBuilder& b,
-    flatbuffers::Offset<tflite::OperatorCode> opcode,
-    std::vector<flatbuffers::Offset<tflite::Buffer>> buffers,
-    std::vector<flatbuffers::Offset<tflite::Tensor>> tensors,
-    std::vector<int32_t> inputs, std::vector<int32_t> outputs,
-    flatbuffers::Offset<tflite::Operator> op,
-    std::vector<flatbuffers::Offset<tflite::TensorMap>> in_maps,
-    std::vector<flatbuffers::Offset<tflite::TensorMap>> out_maps,
-    absl::string_view description) {
-  auto subgraph = tflite::CreateSubGraph(
-      b, b.CreateVector(tensors), b.CreateVector(inputs),
-      b.CreateVector(outputs), b.CreateVector({op}), b.CreateString("main"));
-  auto sig_def = tflite::CreateSignatureDef(
-      b, b.CreateVector(in_maps), b.CreateVector(out_maps),
-      b.CreateString("serving_default"), 0);
-  auto model = tflite::CreateModel(
-      b, 3, b.CreateVector({opcode}), b.CreateVector({subgraph}),
-      b.CreateString(std::string(description)), b.CreateVector(buffers), 0, 0,
-      b.CreateVector({sig_def}));
-  tflite::FinishModelBuffer(b, model);
-  return std::vector<uint8_t>(b.GetBufferPointer(),
-                              b.GetBufferPointer() + b.GetSize());
-}
-
-std::vector<uint8_t> BuildPhononBackboneTflite() {
-  constexpr int kDim =
-      ::mediapipe::tasks::audio::text_to_speech::phonon::kHiddenDim;
-  flatbuffers::FlatBufferBuilder b;
-  std::vector<float> zeros(kDim, 0.0f);
-  auto add_opts =
-      tflite::CreateAddOptions(b, tflite::ActivationFunctionType_NONE);
-  return FinishSingleSubgraphTflite(
-      b, tflite::CreateOperatorCode(b, tflite::BuiltinOperator_ADD),
-      {tflite::CreateBuffer(b), CreateFloatBuffer(b, zeros)},
-      {tflite::CreateTensor(b, b.CreateVector<int32_t>({1, kDim}),
-                            tflite::TensorType_FLOAT32, 0,
-                            b.CreateString("input_embeds")),
-       tflite::CreateTensor(b, b.CreateVector<int32_t>({1, kDim}),
-                            tflite::TensorType_FLOAT32, 1,
-                            b.CreateString("zeros")),
-       tflite::CreateTensor(b, b.CreateVector<int32_t>({1, kDim}),
-                            tflite::TensorType_FLOAT32, 0,
-                            b.CreateString("conditioning"))},
-      {0}, {2},
-      tflite::CreateOperator(
-          b, 0, b.CreateVector<int32_t>({0, 1}), b.CreateVector<int32_t>({2}),
-          tflite::BuiltinOptions_AddOptions, add_opts.Union()),
-      {tflite::CreateTensorMap(b, b.CreateString("input_embeds"), 0)},
-      {tflite::CreateTensorMap(b, b.CreateString("conditioning"), 2)},
-      "phonon_backbone");
-}
-
-std::vector<uint8_t> BuildPhononFlowHeadTflite() {
-  constexpr int kDim =
-      ::mediapipe::tasks::audio::text_to_speech::phonon::kHiddenDim;
-  constexpr int kLatent =
-      ::mediapipe::tasks::audio::text_to_speech::phonon::kLatentDim;
-  flatbuffers::FlatBufferBuilder b;
-  std::vector<float> zeros(kLatent, 0.0f);
-  auto add_opts =
-      tflite::CreateAddOptions(b, tflite::ActivationFunctionType_NONE);
-  return FinishSingleSubgraphTflite(
-      b, tflite::CreateOperatorCode(b, tflite::BuiltinOperator_ADD),
-      {tflite::CreateBuffer(b), CreateFloatBuffer(b, zeros)},
-      {tflite::CreateTensor(b, b.CreateVector<int32_t>({1, kLatent}),
-                            tflite::TensorType_FLOAT32, 0,
-                            b.CreateString("a_latent_z")),
-       tflite::CreateTensor(b, b.CreateVector<int32_t>({1, 1}),
-                            tflite::TensorType_FLOAT32, 0,
-                            b.CreateString("b_timestep_t")),
-       tflite::CreateTensor(b, b.CreateVector<int32_t>({1, kDim}),
-                            tflite::TensorType_FLOAT32, 0,
-                            b.CreateString("c_conditioning")),
-       tflite::CreateTensor(b, b.CreateVector<int32_t>({1, kLatent}),
-                            tflite::TensorType_FLOAT32, 1,
-                            b.CreateString("zeros")),
-       tflite::CreateTensor(b, b.CreateVector<int32_t>({1, kLatent}),
-                            tflite::TensorType_FLOAT32, 0,
-                            b.CreateString("velocity"))},
-      {0, 1, 2}, {4},
-      tflite::CreateOperator(
-          b, 0, b.CreateVector<int32_t>({0, 3}), b.CreateVector<int32_t>({4}),
-          tflite::BuiltinOptions_AddOptions, add_opts.Union()),
-      {tflite::CreateTensorMap(b, b.CreateString("a_latent_z"), 0),
-       tflite::CreateTensorMap(b, b.CreateString("b_timestep_t"), 1),
-       tflite::CreateTensorMap(b, b.CreateString("c_conditioning"), 2)},
-      {tflite::CreateTensorMap(b, b.CreateString("velocity"), 4)},
-      "phonon_flow_head");
-}
-
-std::vector<uint8_t> BuildPhononCodecTflite() {
-  constexpr int kWindowFrames = 32;
-  constexpr int kLatent =
-      ::mediapipe::tasks::audio::text_to_speech::phonon::kLatentDim;
-  constexpr int kUpsample =
-      ::mediapipe::tasks::audio::text_to_speech::phonon::kAudioUpsampleFactor;
-  flatbuffers::FlatBufferBuilder b;
-  std::vector<float> w(kUpsample * kLatent, 0.0f);
-  std::vector<float> bias(kUpsample, 0.0f);
-  auto fc_none = tflite::CreateFullyConnectedOptions(
-      b, tflite::ActivationFunctionType_NONE);
-  return FinishSingleSubgraphTflite(
-      b, tflite::CreateOperatorCode(b, tflite::BuiltinOperator_FULLY_CONNECTED),
-      {tflite::CreateBuffer(b), CreateFloatBuffer(b, w),
-       CreateFloatBuffer(b, bias)},
-      {tflite::CreateTensor(
-           b, b.CreateVector<int32_t>({kWindowFrames, kLatent}),
-           tflite::TensorType_FLOAT32, 0, b.CreateString("latents")),
-       tflite::CreateTensor(b, b.CreateVector<int32_t>({kUpsample, kLatent}),
-                            tflite::TensorType_FLOAT32, 1, b.CreateString("w")),
-       tflite::CreateTensor(b, b.CreateVector<int32_t>({kUpsample}),
-                            tflite::TensorType_FLOAT32, 2, b.CreateString("b")),
-       tflite::CreateTensor(
-           b, b.CreateVector<int32_t>({kWindowFrames, kUpsample}),
-           tflite::TensorType_FLOAT32, 0, b.CreateString("waveform"))},
-      {0}, {3},
-      tflite::CreateOperator(b, 0, b.CreateVector<int32_t>({0, 1, 2}),
-                             b.CreateVector<int32_t>({3}),
-                             tflite::BuiltinOptions_FullyConnectedOptions,
-                             fc_none.Union()),
-      {tflite::CreateTensorMap(b, b.CreateString("latents"), 0)},
-      {tflite::CreateTensorMap(b, b.CreateString("waveform"), 3)},
-      "phonon_mimi_codec");
-}
-
 struct PendingLitertLmSection {
   ::litert::lm::schema::AnySectionDataType data_type;
   std::string item_key;
@@ -1119,13 +994,23 @@ struct PendingLitertLmSection {
   std::vector<uint8_t> payload;
 };
 
+// Appends `PKTV` precomputed KV-cache voice sections for every catalog voice
+// whose language is in `languages`. Voices for languages whose Flow-LM weights
+// and tokenizer are not packed into the same container are skipped so the
+// runtime never advertises voices it cannot synthesize.
 void AppendPocketTtsVoiceSections(
-    absl::string_view hf_dir, std::vector<PendingLitertLmSection>& pending) {
+    absl::string_view hf_dir, absl::Span<const absl::string_view> languages,
+    std::vector<PendingLitertLmSection>& pending) {
   constexpr int kLayers = 6;
   constexpr int kDim = 1024;
   for (absl::string_view voice :
        {"alba", "marius", "javert", "jean", "fantine", "cosette", "eponine",
         "azelma", "estelle", "juergen", "lola", "rafael", "giovanni", "daan"}) {
+    const std::string voice_lang = ::mediapipe::tasks::audio::text_to_speech::
+        pocket_tts::GetPocketTtsVoiceLanguage(voice);
+    if (absl::c_find(languages, voice_lang) == languages.end()) {
+      continue;
+    }
     std::string v_path =
         absl::StrCat(hf_dir, "/embeddings/", voice, ".safetensors");
     if (!std::ifstream(v_path).good()) {
@@ -1288,7 +1173,7 @@ absl::Status WriteLitertLmContainerFile(
 absl::StatusOr<std::string> EnsurePocketTtsLitertLmModel() {
   std::string cache_dir = GetBenchmarkCacheDir();
   std::string output_path = absl::StrCat(cache_dir, "/", kPocketTtsModelName);
-  std::string marker_path = absl::StrCat(output_path, ".v3");
+  std::string marker_path = absl::StrCat(output_path, ".v4");
   if (std::ifstream(output_path).good() && std::ifstream(marker_path).good()) {
     return output_path;
   }
@@ -1306,7 +1191,11 @@ absl::StatusOr<std::string> EnsurePocketTtsLitertLmModel() {
   std::vector<uint8_t> sp_bytes((std::istreambuf_iterator<char>(sp_file)),
                                 std::istreambuf_iterator<char>());
 
+  // The container packs only the base (English) Flow-LM weights and tokenizer,
+  // so record that explicitly and pack only English voices.
   ::litert::lm::proto::Text2SpeechMetadata tts_meta;
+  tts_meta.set_output_sample_rate(kSampleRate24kHz);
+  tts_meta.add_supported_languages("en-US");
   std::string tts_meta_str = tts_meta.SerializeAsString();
   std::vector<uint8_t> tts_meta_bytes(tts_meta_str.begin(), tts_meta_str.end());
   ABSL_ASSIGN_OR_RETURN(std::vector<uint8_t> pocket_weights_bytes,
@@ -1322,18 +1211,19 @@ absl::StatusOr<std::string> EnsurePocketTtsLitertLmModel() {
                        kPocketTtsWeightsSectionName),
        std::move(pocket_weights_bytes)},
   };
-  AppendPocketTtsVoiceSections(hf_dir, pending);
+  static constexpr absl::string_view kPackedLanguages[] = {"en"};
+  AppendPocketTtsVoiceSections(hf_dir, kPackedLanguages, pending);
   ABSL_RETURN_IF_ERROR(WriteLitertLmContainerFile(output_path, pending));
 
   std::ofstream marker(marker_path, std::ios::binary | std::ios::trunc);
-  marker << "v3\n";
+  marker << "v4\n";
   return output_path;
 }
 
 absl::StatusOr<std::string> EnsurePhononLitertLmModel() {
   std::string cache_dir = GetBenchmarkCacheDir();
   std::string output_path = absl::StrCat(cache_dir, "/", kPhononModelName);
-  std::string marker_path = absl::StrCat(output_path, ".v3");
+  std::string marker_path = absl::StrCat(output_path, ".v4");
   if (std::ifstream(output_path).good() && std::ifstream(marker_path).good()) {
     return output_path;
   }
@@ -1351,7 +1241,10 @@ absl::StatusOr<std::string> EnsurePhononLitertLmModel() {
   std::vector<uint8_t> sp_bytes((std::istreambuf_iterator<char>(sp_file)),
                                 std::istreambuf_iterator<char>());
 
+  // Phonon-31M is English-only; all five bundled voices speak English.
   ::litert::lm::proto::Text2SpeechMetadata tts_meta;
+  tts_meta.set_output_sample_rate(kSampleRate24kHz);
+  tts_meta.add_supported_languages("en-US");
   std::string tts_meta_str = tts_meta.SerializeAsString();
   std::vector<uint8_t> tts_meta_bytes(tts_meta_str.begin(), tts_meta_str.end());
   ABSL_ASSIGN_OR_RETURN(std::vector<uint8_t> phonon_weights_bytes,
@@ -1365,12 +1258,6 @@ absl::StatusOr<std::string> EnsurePhononLitertLmModel() {
       {::litert::lm::schema::AnySectionDataType_TFLiteModel, "model_type",
        "tf_lite_text_embedding",
        BuildPhononTextEmbeddingTflite(safetensors_path)},
-      {::litert::lm::schema::AnySectionDataType_TFLiteModel, "model_type",
-       "tf_lite_acoustic", BuildPhononBackboneTflite()},
-      {::litert::lm::schema::AnySectionDataType_TFLiteModel, "model_type",
-       "tf_lite_mtp_drafter", BuildPhononFlowHeadTflite()},
-      {::litert::lm::schema::AnySectionDataType_TFLiteModel, "model_type",
-       "tf_lite_vocoder", BuildPhononCodecTflite()},
       {::litert::lm::schema::AnySectionDataType_GenericBinaryData, "name",
        std::string(::mediapipe::tasks::audio::text_to_speech::phonon::
                        kPhononWeightsSectionName),
@@ -1380,7 +1267,7 @@ absl::StatusOr<std::string> EnsurePhononLitertLmModel() {
   ABSL_RETURN_IF_ERROR(WriteLitertLmContainerFile(output_path, pending));
 
   std::ofstream marker(marker_path, std::ios::binary | std::ios::trunc);
-  marker << "v3\n";
+  marker << "v4\n";
   return output_path;
 }
 
