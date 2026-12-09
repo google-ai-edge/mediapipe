@@ -23,6 +23,7 @@ limitations under the License.
 #include "absl/status/status_macros.h"  // from @com_google_absl
 #include "absl/status/statusor.h"       // from @com_google_absl
 #include "mediapipe/calculators/tensor/image_to_tensor_calculator.pb.h"
+#include "mediapipe/calculators/tensor/inference_calculator.pb.h"
 #include "mediapipe/framework/api2/builder.h"
 #include "mediapipe/framework/api2/port.h"
 #include "mediapipe/framework/calculator_framework.h"
@@ -235,6 +236,16 @@ TEST_F(ConfigureTest, SucceedsWithFloatModelGpuBackend) {
                                   gpu_origin: TOP_LEFT
                                 }
                                 backend: GPU_BACKEND)pb"));
+}
+
+TEST_F(ConfigureTest, DeterminesGpuBackendForLiteRtGpu) {
+  core::proto::Acceleration acceleration;
+  acceleration.mutable_litert()->mutable_gpu();
+#if MEDIAPIPE_DISABLE_GPU
+  EXPECT_FALSE(DetermineImagePreprocessingGpuBackend(acceleration));
+#else
+  EXPECT_TRUE(DetermineImagePreprocessingGpuBackend(acceleration));
+#endif  // MEDIAPIPE_DISABLE_GPU
 }
 
 TEST_F(ConfigureTest, SucceedsGpuOriginConventional) {

@@ -119,8 +119,12 @@ absl::Status ConfigureImageToTensorCalculator(
 
 bool DetermineImagePreprocessingGpuBackend(
     const core::proto::Acceleration& acceleration) {
+#if !MEDIAPIPE_DISABLE_GPU
+  if (acceleration.has_litert() && acceleration.litert().has_gpu()) {
+    return true;
+  }
+#endif  // !MEDIAPIPE_DISABLE_GPU
   return acceleration.has_gpu() ||
-         (acceleration.has_litert() && acceleration.litert().has_gpu()) ||
          (acceleration.has_nnapi() &&
           acceleration.nnapi().accelerator_name() == "google-edgetpu");
 }
