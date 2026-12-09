@@ -1,8 +1,10 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
 package(default_visibility = ["//visibility:public"])
 
 licenses(["notice"])  # FFTPACKv5 License.
 
-exports_files(["LICENSE"])
+exports_files(["LICENSE.txt"])
 
 config_setting(
     name = "android-armv7",
@@ -13,15 +15,16 @@ config_setting(
 )
 
 cc_library(
-    name = "pffft_hdr",
-    hdrs = ["pffft.h"],
-    include_prefix = "pffft",
-)
-
-cc_library(
     name = "pffft",
-    srcs = ["pffft.c"],
-    hdrs = ["pffft.h"],
+    srcs = [
+        "src/pffft.c",
+        "src/pffft_common.c",
+        "src/pffft_priv_impl.h",
+        "src/sse2neon.h",
+    ] + glob([
+        "src/simd/*.h",
+    ]),
+    hdrs = ["include/pffft/pffft.h"],
     copts = select({
         "@bazel_tools//src/conditions:windows": [
             "/D_USE_MATH_DEFINES",
@@ -35,6 +38,10 @@ cc_library(
         ],
         "//conditions:default": [],
     }),
+    defines = ["PFFFT_STATIC_DEFINE"],
+    includes = [
+        "include",
+        "include/pffft",
+    ],
     visibility = ["//visibility:public"],
-    deps = [":pffft_hdr"],
 )

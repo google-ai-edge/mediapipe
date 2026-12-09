@@ -460,8 +460,9 @@ http_archive(
 http_archive(
     name = "pffft",
     build_file = "@//third_party:pffft.BUILD",
-    strip_prefix = "jpommier-pffft-7c3b5a7dc510",
-    urls = ["https://bitbucket.org/jpommier/pffft/get/7c3b5a7dc510.zip"],
+    sha256 = "e7e95e930fcaaeeef3c70d23f4d280fcbdd3767c7a2fdb6a7c8ef27157d13ae9",
+    strip_prefix = "pffft-1.3.2",
+    urls = ["https://github.com/marton78/pffft/archive/refs/tags/v1.3.2.tar.gz"],
 )
 
 # Sentencepiece
