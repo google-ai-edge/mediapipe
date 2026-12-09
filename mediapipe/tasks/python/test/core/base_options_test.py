@@ -82,6 +82,37 @@ class BaseOptionsTest(absltest.TestCase):
     )
     self.assertEqual(options_c.file_descriptor, -1)
 
+  def test_convert_to_ctypes_without_cpu_num_threads(self):
+    options = base_options_lib.BaseOptions(model_asset_path='/path/to/model')
+    options_c = options.to_ctypes()
+    self.assertEqual(options_c.cpu_num_threads, 0)
+
+  def test_convert_to_ctypes_with_cpu_num_threads(self):
+    options = base_options_lib.BaseOptions(
+        model_asset_path='/path/to/model', cpu_num_threads=4
+    )
+    options_c = options.to_ctypes()
+    self.assertEqual(options_c.cpu_num_threads, 4)
+    self.assertEqual(
+        options_c.delegate, base_options_lib.BaseOptions.Delegate.CPU
+    )
+
+  def test_convert_to_ctypes_with_zero_cpu_num_threads(self):
+    options = base_options_lib.BaseOptions(
+        model_asset_path='/path/to/model', cpu_num_threads=0
+    )
+    options_c = options.to_ctypes()
+    self.assertEqual(options_c.cpu_num_threads, 0)
+
+  def test_convert_to_ctypes_with_invalid_cpu_num_threads(self):
+    for cpu_num_threads in (-1, 2**31):
+      with self.subTest(cpu_num_threads=cpu_num_threads):
+        options = base_options_lib.BaseOptions(
+            model_asset_path='/path/to/model', cpu_num_threads=cpu_num_threads
+        )
+        with self.assertRaisesRegex(ValueError, 'cpu_num_threads'):
+          options.to_ctypes()
+
   def test_c_struct_layout_and_zero_initialization(self):
     self.assertLen(base_options_c_lib.MpBaseOptionsC._fields_, 21)
     if ctypes.sizeof(ctypes.c_void_p) == 8:
@@ -113,8 +144,14 @@ class BaseOptionsTest(absltest.TestCase):
         model_asset_path='/path/to/model',
         delegate=base_options_lib.BaseOptions.Delegate.GPU,
     )
+    options4 = base_options_lib.BaseOptions(
+        model_asset_path='/path/to/model',
+        delegate=base_options_lib.BaseOptions.Delegate.CPU,
+        cpu_num_threads=2,
+    )
     self.assertEqual(options1, options2)
     self.assertNotEqual(options1, options3)
+    self.assertNotEqual(options1, options4)
 
 
 if __name__ == '__main__':

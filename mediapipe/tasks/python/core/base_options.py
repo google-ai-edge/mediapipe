@@ -48,6 +48,9 @@ class _HostSystem(enum.IntEnum):
 
 
 
+# Largest value the C API's `int cpu_num_threads` can hold.
+_MAX_CPU_NUM_THREADS: int = 2**31 - 1
+
 _HOST_SYSTEM_BY_PLATFORM = types.MappingProxyType({
     'Darwin': _HostSystem.HOST_SYSTEM_MAC,
     'Windows': _HostSystem.HOST_SYSTEM_WINDOWS,
@@ -75,6 +78,9 @@ class BaseOptions:
       support is currently limited to Ubuntu platforms.
     npu_dispatch_library_dir: Optional directory containing the LiteRT NPU
       dispatch shared libraries.
+    cpu_num_threads: Number of CPU threads to run the model on. If unset or 0,
+      the default is used (one thread for most tasks). CPU delegate only; some
+      tasks ignore it.
   """
 
   class Delegate(enum.IntEnum):
@@ -88,10 +94,24 @@ class BaseOptions:
   model_asset_buffer: Optional[bytes] = None
   delegate: Optional[Delegate] = None
   npu_dispatch_library_dir: Optional[str] = None
+  cpu_num_threads: Optional[int] = None
 
   @doc_controls.do_not_generate_docs
   def to_ctypes(self) -> base_options_c_lib.MpBaseOptionsC:
-    """Creates a MpBaseOptionsC struct from the BaseOptions object."""
+    """Creates a MpBaseOptionsC struct from the BaseOptions object.
+
+    Returns:
+      The MpBaseOptionsC struct.
+
+    Raises:
+      ValueError: If `cpu_num_threads` is negative or does not fit a C int.
+    """
+    cpu_num_threads = self.cpu_num_threads or 0
+    if not 0 <= cpu_num_threads <= _MAX_CPU_NUM_THREADS:
+      raise ValueError(
+          'cpu_num_threads must be unset or between 0 and'
+          f' {_MAX_CPU_NUM_THREADS}, got {self.cpu_num_threads}.'
+      )
     ca_bundle_path = certifi.where()
     host_system = _HOST_SYSTEM_BY_PLATFORM.get(
         platform.system(), _HostSystem.HOST_SYSTEM_UNKNOWN
@@ -119,7 +139,7 @@ class BaseOptions:
         if self.npu_dispatch_library_dir
         else None
     )
-    options.cpu_num_threads = 0
+    options.cpu_num_threads = cpu_num_threads
     options.cpu_use_xnnpack = False
     options.gpu_cached_kernel_path = None
     options.gpu_serialized_model_dir = None
@@ -147,4 +167,5 @@ class BaseOptions:
         and self.model_asset_buffer == other.model_asset_buffer
         and self.delegate == other.delegate
         and self.npu_dispatch_library_dir == other.npu_dispatch_library_dir
+        and self.cpu_num_threads == other.cpu_num_threads
     )
