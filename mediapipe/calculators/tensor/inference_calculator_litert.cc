@@ -22,6 +22,7 @@
 #include "absl/status/status_macros.h"  // from @com_google_absl
 #include "absl/status/statusor.h"       // from @com_google_absl
 #include "absl/time/time.h"             // from @com_google_absl
+#include "litert/c/litert_common.h"     // from @litert  // IWYU pragma: keep
 #include "litert/cc/litert_macros.h"    // from @litert
 #include "litert/cc/litert_options.h"   // from @litert
 #include "litert/tflite_support/op_resolver/op_resolver.h"  // from @litert
@@ -112,13 +113,13 @@ absl::Status InferenceCalculatorLiteRtImpl::UpdateContract(
   cc->UseService(kMemoryManagerService).Optional();
   cc->UseService(kLiteRtService).Optional();
   if (UseGpu(options)) {
-#if MEDIAPIPE_DISABLE_GPU
+#if defined(LITERT_DISABLE_GPU)
     return absl::UnimplementedError(
         "InferenceCalculatorLiteRt was built without GPU support. Request the "
         "CPU accelerator instead.");
-#else
+#elif !MEDIAPIPE_DISABLE_GPU
     ABSL_RETURN_IF_ERROR(mediapipe::GlCalculatorHelper::UpdateContract(cc));
-#endif  // MEDIAPIPE_DISABLE_GPU
+#endif  // defined(LITERT_DISABLE_GPU)
   }
   return absl::OkStatus();
 }
