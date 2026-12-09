@@ -55,6 +55,7 @@ class TaskRunnerFake extends TaskRunner {
         'registerModelResourcesGraphService',
         'attachErrorListener',
         'getMediapipeApiKey',
+        'addBoolToStream',
       ]),
     );
     const graphRunner = this.graphRunner as jasmine.SpyObj<
@@ -83,6 +84,22 @@ class TaskRunnerFake extends TaskRunner {
 
   override finishProcessing(timestamp: number): void {
     super.finishProcessing(timestamp);
+  }
+
+  override setLatestOutputTimestamp(timestamp: number): void {
+    super.setLatestOutputTimestamp(timestamp);
+  }
+
+  override getSyntheticTimestamp(): number {
+    return super.getSyntheticTimestamp();
+  }
+
+  override freeKeepaliveStreams(): void {
+    super.freeKeepaliveStreams();
+  }
+
+  get fakeGraphRunner(): jasmine.SpyObj<Writeable<CachedGraphRunner>> {
+    return this.graphRunner as jasmine.SpyObj<Writeable<CachedGraphRunner>>;
   }
 
   override getTaskName(): string {
@@ -298,6 +315,22 @@ describe('TaskRunner', () => {
     expect(() => {
       taskRunner.setGraph(new Uint8Array(0), /* isBinary= */ true);
     }).not.toThrow();
+  });
+
+  it('resets latestOutputTimestamp when graph is replaced', () => {
+    taskRunner.setGraph(new Uint8Array(0), /* isBinary= */ true);
+    taskRunner.setLatestOutputTimestamp(10000);
+
+    taskRunner.setGraph(new Uint8Array(0), /* isBinary= */ true);
+    taskRunner.setLatestOutputTimestamp(33);
+    taskRunner.freeKeepaliveStreams();
+
+    expect(taskRunner.getSyntheticTimestamp()).toBe(34);
+    expect(taskRunner.fakeGraphRunner.addBoolToStream).toHaveBeenCalledOnceWith(
+      true,
+      'free_memory',
+      33,
+    );
   });
 
   it('verifies that at least one model asset option is provided', () => {

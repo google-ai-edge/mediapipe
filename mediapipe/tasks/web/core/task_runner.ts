@@ -294,6 +294,7 @@ export abstract class TaskRunner {
     this.graphRunner.setGraph(graphData, isBinary);
     this.logger?.logSessionStart();
     this.keepaliveNode = undefined;
+    this.latestOutputTimestamp = 0;
     this.handleErrors();
   }
 
