@@ -28,6 +28,44 @@ ts_declaration(
     ],
 )
 
+# Public types for Cross-Origin Storage
+ts_declaration(
+    name = "cross_origin_storage_types",
+    srcs = [
+        "cross_origin_storage_types.d.ts",
+    ],
+)
+
+# Helper for Cross-Origin Storage validation, lookup, verification, and caching
+ts_library(
+    name = "cross_origin_storage",
+    srcs = [
+        "cross_origin_storage.ts",
+    ],
+    deps = [
+        ":cross_origin_storage_types",
+    ],
+)
+
+ts_library(
+    name = "cross_origin_storage_test_lib",
+    testonly = True,
+    srcs = [
+        "cross_origin_storage_test.ts",
+    ],
+    deps = [
+        ":cross_origin_storage",
+        ":cross_origin_storage_types",
+    ],
+)
+
+jasmine_node_test(
+    name = "cross_origin_storage_test",
+    srcs = [
+        ":cross_origin_storage_test_lib",
+    ],
+)
+
 # Public API for GraphRunner creation factory functions
 ts_library(
     name = "graph_runner_factory_api",
