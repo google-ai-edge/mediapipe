@@ -32,8 +32,9 @@ namespace mediapipe::api3 {
 // legacy MediaPipe datatypes.
 //
 // Note:
-//   Data is automatically transferred to/from the CPU or GPU
-//   depending on output type.
+//   Data is copied (not transferred) between CPU and GPU as needed
+//   depending on output type, keeping existing storages on the input
+//   Image intact.
 //
 struct FromImageNode : Node<"FromImageCalculator"> {
   template <typename S>

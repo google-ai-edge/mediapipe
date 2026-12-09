@@ -1635,9 +1635,18 @@ cc_test(
     ] + select({
         "//mediapipe/gpu:disable_gpu": [],
         "//conditions:default": [
+            "//mediapipe/gpu:gl_base",
+            "//mediapipe/gpu:gl_context",
+            "//mediapipe/gpu:gl_texture_buffer",
+            "//mediapipe/gpu:gl_texture_util",
+            "//mediapipe/gpu:gl_texture_view",
             "//mediapipe/gpu:gpu_buffer",
+            "//mediapipe/gpu:gpu_buffer_format",
+            "//mediapipe/gpu:gpu_buffer_storage",
+            "//mediapipe/gpu:gpu_buffer_storage_image_frame",
             "//mediapipe/gpu:gpu_service",
             "//mediapipe/gpu:gpu_shared_data_internal",
+            "//mediapipe/gpu:image_frame_view",
         ],
     }),
 )

@@ -25,7 +25,9 @@
 #include "mediapipe/framework/api3/calculator_contract.h"
 #include "mediapipe/framework/api3/packet.h"
 #include "mediapipe/framework/formats/image.h"
+#include "mediapipe/framework/formats/image_format.pb.h"
 #include "mediapipe/framework/formats/image_frame.h"
+#include "mediapipe/gpu/gpu_buffer.h"
 
 #if !MEDIAPIPE_DISABLE_GPU
 #include "mediapipe/gpu/gl_calculator_helper.h"
@@ -93,17 +95,31 @@ absl::Status FromImageNodeImpl::Process(CalculatorContext<FromImageNode>& cc) {
   } else {
     // The input Image.
     const Image& input = cc.in_image.GetOrDie();
-    // Make a copy of the input packet to co-own the input Image.
-    auto* packet_copy_ptr =
-        new mediapipe::api3::Packet<Image>(cc.in_image.Packet());
-    // Create an output ImageFrame that points to the same pixel data as the
-    // input Image and also owns the packet copy. As a result, the output
-    // ImageFrame indirectly co-owns the input Image. This ensures a correct
-    // life span of the shared pixel data.
+    // A read view of the pixel data. Image::GetImageFrameSharedPtr() would take
+    // a write view, which drops the other storages of the Image, such as its GL
+    // texture, while other readers of the packet may still be using them.
+    std::shared_ptr<const mediapipe::ImageFrame> view =
+        input.GetGpuBuffer(/*upload_to_gpu=*/false)
+            .GetReadView<mediapipe::ImageFrame>();
+    if (view == nullptr) {
+      return absl::InternalError("Failed to get CPU read view of input Image.");
+    }
+    const mediapipe::ImageFormat::Format format = view->Format();
+    const int width = view->Width();
+    const int height = view->Height();
+    const int width_step = view->WidthStep();
+    auto* pixel_data = const_cast<uint8_t*>(view->PixelData());
+    // Create an output ImageFrame that shares the pixel data of `view` and
+    // co-owns both the input packet (preserving any Packet-level cleanup, e.g.
+    // PointToForeign) and `view` (preserving view-backed locks/buffers) for the
+    // output's lifetime.
     auto output = std::make_unique<mediapipe::ImageFrame>(
-        input.image_format(), input.width(), input.height(), input.step(),
-        const_cast<uint8_t*>(input.GetImageFrameSharedPtr()->PixelData()),
-        [packet_copy_ptr](uint8_t*) { delete packet_copy_ptr; });
+        format, width, height, width_step, pixel_data,
+        [input_packet = cc.in_image.Packet(),
+         view = std::move(view)](uint8_t*) mutable {
+          view.reset();
+          input_packet = mediapipe::api3::Packet<Image>();
+        });
     cc.out_image_cpu.Send(std::move(output));
   }
 
