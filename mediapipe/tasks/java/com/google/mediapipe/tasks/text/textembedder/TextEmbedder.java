@@ -407,7 +407,11 @@ public final class TextEmbedder implements AutoCloseable {
     public CalculatorOptions convertToCalculatorOptionsProto() {
       BaseOptionsProto.BaseOptions.Builder baseOptionsBuilder =
           BaseOptionsProto.BaseOptions.newBuilder();
-      baseOptionsBuilder.mergeFrom(convertBaseOptionsToProto(baseOptions(), /* useLiteRt= */ true));
+      // TODO: Temporarily use legacy TFLite until
+      // TFSentencepieceTokenizeOp and RaggedTensorToTensor custom ops are
+      // migrated to ABI-stable TfLiteOperator for dynamic LiteRT runtime
+      // compatibility.
+      baseOptionsBuilder.mergeFrom(convertBaseOptionsToProto(baseOptions(), /* useLiteRt= */ false));
       EmbedderOptionsProto.EmbedderOptions.Builder embedderOptionsBuilder =
           EmbedderOptionsProto.EmbedderOptions.newBuilder();
       embedderOptionsBuilder.setL2Normalize(l2Normalize());

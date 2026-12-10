@@ -53,8 +53,10 @@ cc_library(
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
-        # Registers InferenceCalculatorLiteRt, which this graph runs inference
-        # on.
+        # Registers InferenceCalculatorLiteRt (for TextClassifier) and
+        # InferenceCalculatorCpu (temporary fallback for LanguageDetector custom
+        # ops until migrated to ABI-stable TfLiteOperator).
+        "//mediapipe/calculators/tensor:inference_calculator_cpu",  # buildcleaner: keep
         "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
         "//mediapipe/framework:calculator_cc_proto",
         "//mediapipe/framework:calculator_framework",
