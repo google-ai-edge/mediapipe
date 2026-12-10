@@ -29,6 +29,8 @@ import com.google.mediapipe.tasks.components.containers.AudioData;
 import com.google.mediapipe.tasks.components.containers.proto.ClassificationsProto;
 import com.google.mediapipe.tasks.components.processors.proto.ClassifierOptionsProto;
 import com.google.mediapipe.tasks.core.BaseOptions;
+import com.google.mediapipe.tasks.core.BaseOptionsUtils;
+import com.google.mediapipe.tasks.core.Delegate;
 import com.google.mediapipe.tasks.core.ErrorListener;
 import com.google.mediapipe.tasks.core.OutputHandler;
 import com.google.mediapipe.tasks.core.OutputHandler.PureResultListener;
@@ -147,12 +149,20 @@ public final class AudioClassifier extends BaseAudioTaskApi {
 
   /**
    * Creates an {@link AudioClassifier} instance from an {@link AudioClassifierOptions} instance.
+   * Only the CPU delegate is supported.
    *
    * @param context an Android {@link Context}.
    * @param options an {@link AudioClassifierOptions} instance.
    * @throws MediaPipeException if there is an error during {@link AudioClassifier} creation.
    */
   public static AudioClassifier createFromOptions(Context context, AudioClassifierOptions options) {
+    // Audio classification models (e.g., YAMNet) contain spectrogram ops unsupported by the GPU
+    // delegate, which can abort during partial delegation under dynamic LiteRT GPU. Only the CPU
+    // delegate is accepted.
+    if (BaseOptionsUtils.getDelegate(options.baseOptions()) != Delegate.CPU) {
+      throw new MediaPipeException(
+          MediaPipeException.StatusCode.INVALID_ARGUMENT, "Only CPU delegate is supported.");
+    }
     OutputHandler<AudioClassifierResult, Void> handler = new OutputHandler<>();
     handler.setOutputPacketConverter(
         new OutputHandler.OutputPacketConverter<AudioClassifierResult, Void>() {
