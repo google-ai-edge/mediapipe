@@ -68,6 +68,8 @@ public struct UniversalEmbedderOptions: Sendable, Equatable, Hashable {
   public var visionDelegate: Delegate
   /// Hardware backend override for the audio encoder (`.default` inherits `baseOptions.delegate`).
   public var audioDelegate: Delegate
+  /// Whether to defer loading vision and audio encoders until first use (`false` by default).
+  public var lazyLoadMultimodalEncoders: Bool
 
   /// Creates configuration options for `UniversalEmbedder`.
   public init(
@@ -79,7 +81,8 @@ public struct UniversalEmbedderOptions: Sendable, Equatable, Hashable {
     cacheDirectory: String? = nil,
     textDelegate: Delegate = .default,
     visionDelegate: Delegate = .default,
-    audioDelegate: Delegate = .default
+    audioDelegate: Delegate = .default,
+    lazyLoadMultimodalEncoders: Bool = false
   ) {
     self.baseOptions = baseOptions
     self.l2Normalize = l2Normalize
@@ -90,6 +93,7 @@ public struct UniversalEmbedderOptions: Sendable, Equatable, Hashable {
     self.textDelegate = textDelegate
     self.visionDelegate = visionDelegate
     self.audioDelegate = audioDelegate
+    self.lazyLoadMultimodalEncoders = lazyLoadMultimodalEncoders
   }
 
   func withCOptions<R>(_ body: (inout MpUniversalEmbedderOptions) throws -> R) throws -> R {
@@ -107,7 +111,8 @@ public struct UniversalEmbedderOptions: Sendable, Equatable, Hashable {
           max_input_length: cMaxInputLength, vision_tokens_per_image: cVisionTokens,
           activation_data_type: activationDataType.cActivationDataType, cache_dir: cachePtr,
           text_delegate: textDelegate.cDelegate, vision_delegate: visionDelegate.cDelegate,
-          audio_delegate: audioDelegate.cDelegate)
+          audio_delegate: audioDelegate.cDelegate,
+          lazy_load_multimodal_encoders: lazyLoadMultimodalEncoders)
         return try body(&cOptions)
       }
     }

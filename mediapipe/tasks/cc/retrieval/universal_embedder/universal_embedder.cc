@@ -50,14 +50,21 @@ limitations under the License.
 #include "runtime/engine/embedding_engine_settings.h"  // from @litert_lm
 #include "runtime/engine/io_types.h"                   // from @litert_lm
 #include "runtime/executor/executor_settings_base.h"   // from @litert_lm
+#include "runtime/util/memory_mapped_file.h"           // from @litert_lm
 #ifdef __EMSCRIPTEN__
 #include "runtime/util/file_data_stream.h"  // from @litert_lm
+#else
+#include "absl/log/absl_log.h"              // from @com_google_absl
+#include "absl/strings/match.h"             // from @com_google_absl
+#include "absl/strings/str_split.h"         // from @com_google_absl
+#include "runtime/util/litert_lm_loader.h"  // from @litert_lm
+#include "runtime/util/scoped_file.h"       // from @litert_lm
 #endif
-#include "runtime/util/memory_mapped_file.h"  // from @litert_lm
 
 namespace mediapipe::tasks::retrieval::universal_embedder {
 namespace {
 
+using ::litert::lm::Backend;
 using ::litert::lm::EmbeddingEngineImpl;
 using ::litert::lm::EmbeddingEngineSettings;
 using ::litert::lm::EmbeddingOptions;
@@ -68,6 +75,12 @@ using ::litert::lm::InputText;
 using ::litert::lm::MemoryMappedFile;
 using ::litert::lm::ModelAssets;
 using ::mediapipe::tasks::components::utils::EncodeToTga;
+
+#ifndef __EMSCRIPTEN__
+using ::litert::lm::GetBackendString;
+using ::litert::lm::LitertLmLoader;
+using ::litert::lm::ScopedFile;
+#endif  // !__EMSCRIPTEN__
 
 // Returns true if `path` refers to an existing regular file that can be opened
 // for reading. This is checked up front so that a bad model path never reaches
@@ -82,7 +95,131 @@ bool IsReadableFile(const std::string& path) {
   return stream.good();
 }
 
+#ifndef __EMSCRIPTEN__
+struct LoadedModelAssets {
+  ModelAssets model_assets;
+  std::shared_ptr<MemoryMappedFile> shared_mmap;
+};
+
+// Opens `model_path` as a file-backed `ScopedFile` when NPU execution is
+// requested (avoiding a full-file mmap of large bundles) and as a
+// `MemoryMappedFile` otherwise.
+absl::StatusOr<LoadedModelAssets> LoadNativeModelAssets(
+    absl::string_view model_path, bool use_scoped_file) {
+  if (use_scoped_file) {
+    ABSL_ASSIGN_OR_RETURN(ScopedFile scoped_file, ScopedFile::Open(model_path));
+    auto shared_scoped_file =
+        std::make_shared<ScopedFile>(std::move(scoped_file));
+    ABSL_ASSIGN_OR_RETURN(ModelAssets model_assets,
+                          ModelAssets::Create(shared_scoped_file, model_path));
+    return LoadedModelAssets{
+        .model_assets = std::move(model_assets),
+        .shared_mmap = nullptr,
+    };
+  }
+  ABSL_ASSIGN_OR_RETURN(std::unique_ptr<MemoryMappedFile> mmap_file,
+                        MemoryMappedFile::Create(model_path));
+  auto shared_mmap = std::shared_ptr<MemoryMappedFile>(std::move(mmap_file));
+  ABSL_ASSIGN_OR_RETURN(ModelAssets model_assets,
+                        ModelAssets::Create(shared_mmap, model_path));
+  return LoadedModelAssets{
+      .model_assets = std::move(model_assets),
+      .shared_mmap = std::move(shared_mmap),
+  };
+}
+
+absl::StatusOr<std::unique_ptr<LitertLmLoader>> CreateHeaderLoader(
+    const ModelAssets& model_assets) {
+  if (model_assets.HasScopedFile()) {
+    ABSL_ASSIGN_OR_RETURN(std::shared_ptr<ScopedFile> scoped_file,
+                          model_assets.GetScopedFile());
+    return LitertLmLoader::Create(std::move(scoped_file));
+  }
+  ABSL_ASSIGN_OR_RETURN(std::shared_ptr<MemoryMappedFile> mmap_file,
+                        model_assets.GetMemoryMappedFile());
+  return LitertLmLoader::Create(std::move(mmap_file));
+}
+#endif  // !__EMSCRIPTEN__
+
 }  // namespace
+
+#ifndef __EMSCRIPTEN__
+bool UniversalEmbedder::ShouldUseScopedFile(Backend text_backend,
+                                            Backend vision_backend,
+                                            Backend audio_backend) {
+  return text_backend == Backend::NPU || vision_backend == Backend::NPU ||
+         audio_backend == Backend::NPU;
+}
+
+// Resolves an unset modality backend against the model's comma-separated
+// `backend_constraint`. Keeps `requested_backend` when unconstrained or
+// allowed, pins to `Backend::CPU` when the requested backend is disallowed but
+// `"cpu"` is allowed, and otherwise leaves `requested_backend` intact so
+// LiteRT-LM validation surfaces the mismatch.
+Backend UniversalEmbedder::ResolveModalityBackend(
+    Backend requested_backend,
+    const std::optional<std::string>& backend_constraint,
+    absl::string_view modality_name) {
+  if (!backend_constraint.has_value() || backend_constraint->empty()) {
+    return requested_backend;
+  }
+  const std::string requested_str = GetBackendString(requested_backend);
+  bool cpu_allowed = false;
+  // Match LiteRT-LM's ValidateBackendConstraint exact comma-split semantics
+  // (without trimming whitespace) so both layers agree on allowed backends.
+  for (absl::string_view token : absl::StrSplit(*backend_constraint, ',')) {
+    if (absl::EqualsIgnoreCase(token, requested_str)) {
+      return requested_backend;
+    }
+    if (absl::EqualsIgnoreCase(token, "cpu")) {
+      cpu_allowed = true;
+    }
+  }
+  if (cpu_allowed) {
+    ABSL_LOG(INFO) << "Model " << modality_name << " encoder constraint ["
+                   << *backend_constraint << "] does not include requested "
+                   << requested_str << " backend; pinning unset "
+                   << modality_name << " delegate to CPU.";
+    return Backend::CPU;
+  }
+  return requested_backend;
+}
+
+// Inspects the LiteRT-LM header to pin unset vision/audio delegates to CPU when
+// the bundle's backend constraints disallow `base_delegate` but permit CPU.
+// Explicit caller overrides and the primary text encoder are left untouched.
+void UniversalEmbedder::ResolveUnsetModalityBackends(
+    const UniversalEmbedderOptions& options, const ModelAssets& model_assets,
+    Backend& vision_backend, Backend& audio_backend) {
+  // Nothing to pin when unset modalities already inherit CPU or when both
+  // multimodal delegates were explicitly specified by the caller.
+  if (options.base_options.delegate == tasks::core::BaseOptions::CPU ||
+      (options.vision_delegate.has_value() &&
+       options.audio_delegate.has_value())) {
+    return;
+  }
+
+  absl::StatusOr<std::unique_ptr<LitertLmLoader>> loader =
+      CreateHeaderLoader(model_assets);
+  if (!loader.ok()) {
+    // Defer malformed-bundle error reporting to EmbeddingEngineImpl::Create.
+    return;
+  }
+
+  if (!options.vision_delegate.has_value()) {
+    std::optional<std::string> vision_constraint =
+        (*loader)->GetTFLiteModelBackendConstraint("tf_lite_vision_encoder");
+    vision_backend =
+        ResolveModalityBackend(vision_backend, vision_constraint, "Vision");
+  }
+  if (!options.audio_delegate.has_value()) {
+    std::optional<std::string> audio_constraint =
+        (*loader)->GetTFLiteModelBackendConstraint("tf_lite_audio_encoder_hw");
+    audio_backend =
+        ResolveModalityBackend(audio_backend, audio_constraint, "Audio");
+  }
+}
+#endif  // !__EMSCRIPTEN__
 
 UniversalEmbedder::UniversalEmbedder(
     std::shared_ptr<MemoryMappedFile> shared_mmap,
@@ -111,30 +248,39 @@ absl::StatusOr<std::unique_ptr<UniversalEmbedder>> UniversalEmbedder::Create(
         model_path));
   }
 
+  const tasks::core::BaseOptions::Delegate base_delegate =
+      options->base_options.delegate;
+  const Backend text_backend = tasks::core::ToLiteRtLmBackend(
+      options->text_delegate.value_or(base_delegate));
+  Backend vision_backend = tasks::core::ToLiteRtLmBackend(
+      options->vision_delegate.value_or(base_delegate));
+  Backend audio_backend = tasks::core::ToLiteRtLmBackend(
+      options->audio_delegate.value_or(base_delegate));
+
   std::shared_ptr<MemoryMappedFile> shared_mmap = nullptr;
 #ifdef __EMSCRIPTEN__
   ABSL_ASSIGN_OR_RETURN(auto file_stream,
                         ::litert::lm::FileDataStream::Create(model_path));
-  ABSL_ASSIGN_OR_RETURN(auto model_assets, ModelAssets::Create(file_stream));
+  ABSL_ASSIGN_OR_RETURN(ModelAssets model_assets,
+                        ModelAssets::Create(file_stream));
 #else
-  ABSL_ASSIGN_OR_RETURN(auto mmap_file, MemoryMappedFile::Create(model_path));
-  shared_mmap = std::shared_ptr<MemoryMappedFile>(std::move(mmap_file));
-  ABSL_ASSIGN_OR_RETURN(auto model_assets,
-                        ModelAssets::Create(shared_mmap, model_path));
+  const bool use_scoped_file =
+      ShouldUseScopedFile(text_backend, vision_backend, audio_backend);
+  ABSL_ASSIGN_OR_RETURN(LoadedModelAssets loaded_assets,
+                        LoadNativeModelAssets(model_path, use_scoped_file));
+  shared_mmap = std::move(loaded_assets.shared_mmap);
+  ModelAssets model_assets = std::move(loaded_assets.model_assets);
+  ResolveUnsetModalityBackends(*options, model_assets, vision_backend,
+                               audio_backend);
 #endif
 
-  const tasks::core::BaseOptions::Delegate base_delegate =
-      options->base_options.delegate;
-  ABSL_ASSIGN_OR_RETURN(
-      auto settings, EmbeddingEngineSettings::CreateDefault(
-                         std::move(model_assets),
-                         tasks::core::ToLiteRtLmBackend(
-                             options->text_delegate.value_or(base_delegate)),
-                         tasks::core::ToLiteRtLmBackend(
-                             options->vision_delegate.value_or(base_delegate)),
-                         tasks::core::ToLiteRtLmBackend(
-                             options->audio_delegate.value_or(base_delegate))));
+  ABSL_ASSIGN_OR_RETURN(EmbeddingEngineSettings settings,
+                        EmbeddingEngineSettings::CreateDefault(
+                            std::move(model_assets), text_backend,
+                            vision_backend, audio_backend));
 
+  settings.SetLazyLoadMultimodalEncoders(
+      options->lazy_load_multimodal_encoders);
   if (options->max_input_length.has_value()) {
     settings.SetMaxInputLength(options->max_input_length);
   }

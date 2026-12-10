@@ -52,6 +52,10 @@ cc_library(
         "//mediapipe:emscripten": [
             "@litert_lm//runtime/util:file_data_stream",
         ],
-        "//conditions:default": [],
+        "//conditions:default": [
+            "@com_google_absl//absl/log:absl_log",
+            "@litert_lm//runtime/util:litert_lm_loader",
+            "@litert_lm//runtime/util:scoped_file",
+        ],
     }),
 )

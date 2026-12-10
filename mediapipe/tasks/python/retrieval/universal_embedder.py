@@ -141,6 +141,7 @@ class _MpUniversalEmbedderOptionsC(ctypes.Structure):
       ('text_delegate', ctypes.c_int),
       ('vision_delegate', ctypes.c_int),
       ('audio_delegate', ctypes.c_int),
+      ('lazy_load_multimodal_encoders', ctypes.c_bool),
   ]
 
 
@@ -203,7 +204,25 @@ _CTYPES_SIGNATURES = (
 
 @dataclasses.dataclass
 class UniversalEmbedderOptions:
-  """Options for the universal embedder task."""
+  """Options for the universal embedder task.
+
+  Attributes:
+    base_options: Base options for the universal embedder task.
+    l2_normalize: Whether to L2-normalize the output embedding vector.
+    max_input_length: Optional maximum sequence length (in tokens) for text
+      encoder signatures.
+    vision_tokens_per_image: Optional vision tokens per image for vision encoder
+      signatures.
+    activation_data_type: Optional activation data type for model execution.
+    cache_dir: Optional directory path for storing compiled model cache
+      artifacts.
+    text_delegate: Optional delegate override for the text encoder.
+    vision_delegate: Optional delegate override for the vision encoder.
+    audio_delegate: Optional delegate override for the audio encoder.
+    lazy_load_multimodal_encoders: If True, defers compiling vision and audio
+      encoders until the first image or audio request instead of during
+      creation.
+  """
 
   base_options: base_options_module.BaseOptions
   l2_normalize: bool = True
@@ -214,6 +233,7 @@ class UniversalEmbedderOptions:
   text_delegate: Optional[base_options_module.BaseOptions.Delegate] = None
   vision_delegate: Optional[base_options_module.BaseOptions.Delegate] = None
   audio_delegate: Optional[base_options_module.BaseOptions.Delegate] = None
+  lazy_load_multimodal_encoders: bool = False
 
   def to_ctypes(self) -> _MpUniversalEmbedderOptionsC:
     """Generates a ctypes MpUniversalEmbedderOptionsC object."""
@@ -241,6 +261,7 @@ class UniversalEmbedderOptions:
         audio_delegate=self.audio_delegate.value
         if self.audio_delegate is not None
         else 0,
+        lazy_load_multimodal_encoders=bool(self.lazy_load_multimodal_encoders),
     )
 
 

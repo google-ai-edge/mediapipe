@@ -69,6 +69,10 @@ typedef struct MpUniversalEmbedderOptions {
   enum MpDelegate text_delegate;
   enum MpDelegate vision_delegate;
   enum MpDelegate audio_delegate;
+
+  // When true, vision and audio encoders are compiled on demand on the first
+  // image or audio request instead of during creation.
+  bool lazy_load_multimodal_encoders;
 } MpUniversalEmbedderOptions;
 
 // Type of part for multi-modal embedding content.

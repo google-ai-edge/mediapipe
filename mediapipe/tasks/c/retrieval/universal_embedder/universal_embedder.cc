@@ -124,6 +124,8 @@ absl::Status CppUniversalEmbedderCreate(
   cpp_options->text_delegate = ToOptionalDelegate(options.text_delegate);
   cpp_options->vision_delegate = ToOptionalDelegate(options.vision_delegate);
   cpp_options->audio_delegate = ToOptionalDelegate(options.audio_delegate);
+  cpp_options->lazy_load_multimodal_encoders =
+      options.lazy_load_multimodal_encoders;
   if (options.base_options.npu_dispatch_library_dir != nullptr &&
       options.base_options.npu_dispatch_library_dir[0] != '\0') {
     tasks::core::BaseOptions::NpuOptions npu_options;

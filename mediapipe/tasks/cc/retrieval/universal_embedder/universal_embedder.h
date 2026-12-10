@@ -30,8 +30,9 @@ limitations under the License.
 #include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/core/embedding_provider.h"
 #include "mediapipe/tasks/cc/core/logging/tasks_logger.h"
-#include "runtime/engine/embedding_engine.h"  // from @litert_lm
-#include "runtime/util/memory_mapped_file.h"  // from @litert_lm
+#include "runtime/engine/embedding_engine.h"          // from @litert_lm
+#include "runtime/executor/executor_settings_base.h"  // from @litert_lm
+#include "runtime/util/memory_mapped_file.h"          // from @litert_lm
 
 namespace mediapipe::tasks::retrieval::universal_embedder {
 
@@ -69,6 +70,11 @@ struct UniversalEmbedderOptions {
   std::optional<tasks::core::BaseOptions::Delegate> text_delegate;
   std::optional<tasks::core::BaseOptions::Delegate> vision_delegate;
   std::optional<tasks::core::BaseOptions::Delegate> audio_delegate;
+
+  // When true, vision and audio encoders are compiled on demand on the first
+  // image or audio request instead of during `Create()`, reducing
+  // initialization latency and memory footprint for text-only workloads.
+  bool lazy_load_multimodal_encoders = false;
 };
 
 // Performs multimodal embedding extraction on text, image, audio, or custom
@@ -132,6 +138,25 @@ class UniversalEmbedder {
       const components::containers::Embedding& v);
 
  private:
+  friend class UniversalEmbedderTestPeer;
+
+#ifndef __EMSCRIPTEN__
+  static bool ShouldUseScopedFile(::litert::lm::Backend text_backend,
+                                  ::litert::lm::Backend vision_backend,
+                                  ::litert::lm::Backend audio_backend);
+
+  static ::litert::lm::Backend ResolveModalityBackend(
+      ::litert::lm::Backend requested_backend,
+      const std::optional<std::string>& backend_constraint,
+      absl::string_view modality_name);
+
+  static void ResolveUnsetModalityBackends(
+      const UniversalEmbedderOptions& options,
+      const ::litert::lm::ModelAssets& model_assets,
+      ::litert::lm::Backend& vision_backend,
+      ::litert::lm::Backend& audio_backend);
+#endif
+
   explicit UniversalEmbedder(
       std::shared_ptr<::litert::lm::MemoryMappedFile> shared_mmap,
       std::unique_ptr<::litert::lm::EmbeddingEngine> engine, bool l2_normalize,
