@@ -42,8 +42,7 @@ def _register_windows_dll_dir(lib_path: str) -> None:
       `LOAD_LIBRARY_SEARCH_DEFAULT_DIRS` (such as Python's `ctypes.CDLL` and
       Dawn loading `dxcompiler.dll`), which ignore `PATH`.
     - Prepending to `PATH` is consulted by plain `LoadLibrary` callers (such as
-      LiteRT's fallback loader and DXC loading `dxil.dll`), which ignore
-      `os.add_dll_directory`.
+      LiteRT's fallback loader), which ignore `os.add_dll_directory`.
 
   Args:
     lib_path: Path to the native shared library.
