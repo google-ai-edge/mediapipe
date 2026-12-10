@@ -722,6 +722,15 @@ cc_library(
         ],
         "//conditions:default": [],
     }),
+    local_defines = select({
+        "@litert//litert:litert_runtime_link_mode_dynamic": [
+            "LITERT_DYNAMIC_RUNTIME",
+        ],
+        "@litert//litert:litert_runtime_link_mode_none": [
+            "LITERT_DYNAMIC_RUNTIME",
+        ],
+        "//conditions:default": [],
+    }),
     deps = [
         ":inference_calculator_interface",
         ":inference_interpreter_delegate_runner",

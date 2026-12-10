@@ -81,6 +81,7 @@ bool UseGpu(const mediapipe::InferenceCalculatorOptions& options) {
   return options.delegate().litert().has_gpu();
 }
 
+#if !defined(LITERT_DYNAMIC_RUNTIME)
 namespace {
 
 // Returns the OP_RESOLVER (or deprecated CUSTOM_OP_RESOLVER) side packet, or
@@ -101,6 +102,7 @@ absl::StatusOr<const tflite::MutableOpResolver*> GetOpResolver(
 }
 
 }  // namespace
+#endif  // !defined(LITERT_DYNAMIC_RUNTIME)
 
 absl::Status InferenceCalculatorLiteRtImpl::UpdateContract(
     CalculatorContract* cc) {
@@ -208,10 +210,11 @@ InferenceCalculatorLiteRtImpl::CreateInferenceRunner(CalculatorContext* cc) {
 
   std::optional<litert::Options> litert_options;
   // The OP_RESOLVER side packet replaces LiteRT's default builtin op resolver.
-  // The system LiteRT runtime is a separate binary and can't take an op
-  // resolver, so the OP_RESOLVER side packet is ignored with the system LiteRT
-  // runtime.
-  //
+  // A separate LiteRT runtime binary (system runtime or dynamic libLiteRt.so)
+  // cannot take a raw `tflite::MutableOpResolver*` via `SetOpResolver` because
+  // `LiteRtOptionsT` is not ABI-stable across shared library boundaries, so
+  // `OP_RESOLVER` is ignored in those modes.
+#if !defined(LITERT_DYNAMIC_RUNTIME)
   // Copies only the ops of the op resolver, not TFLite's default XNNPACK
   // delegate, which would otherwise run on top of the LiteRT accelerators.
   // This copy must outlive InferenceRunnerLiteRt::Create().
@@ -226,6 +229,15 @@ InferenceCalculatorLiteRtImpl::CreateInferenceRunner(CalculatorContext* cc) {
           *litert_options, &resolver_without_default_delegates));
     }
   }
+#else
+  if (InferenceCalculator::kSideInOpResolver(cc).IsConnected() ||
+      InferenceCalculator::kSideInCustomOpResolver(cc).IsConnected()) {
+    ABSL_LOG_FIRST_N(WARNING, 1)
+        << "Ignoring OP_RESOLVER/CUSTOM_OP_RESOLVER side packet under dynamic "
+           "LiteRT runtime because SetOpResolver is not ABI-stable across "
+           "shared library boundaries.";
+  }
+#endif  // !defined(LITERT_DYNAMIC_RUNTIME)
 
   return InferenceRunnerLiteRt::Create(
       std::move(model_packet), litert,
