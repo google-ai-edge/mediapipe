@@ -1,5 +1,6 @@
 #include "mediapipe/gpu/webgpu/webgpu_texture_buffer.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
@@ -229,15 +230,21 @@ static std::shared_ptr<GpuBufferStorageImageFrame> ConvertToImageFrame(
 
   const wgpu::Texture texture =
       frame->GetReadView(internal::types<WebGpuTextureView>()).texture();
+  const wgpu::TextureFormat texture_format = texture.GetFormat();
   const std::optional<wgpu::TextureFormat> expected_format =
       ExpectedTextureFormatForImageFormat(image_format);
   const bool has_copy_src =
       static_cast<bool>(texture.GetUsage() & wgpu::TextureUsage::CopySrc);
-  const bool can_read_directly = has_copy_src && expected_format.has_value() &&
-                                 texture.GetFormat() == *expected_format;
+  const bool needs_bgra_swizzle =
+      image_format == ImageFormat::SRGBA &&
+      texture_format == wgpu::TextureFormat::BGRA8Unorm;
+  const bool can_read_directly =
+      has_copy_src &&
+      ((expected_format.has_value() && texture_format == *expected_format) ||
+       needs_bgra_swizzle);
   ABSL_CHECK(can_read_directly)
       << "Cannot read WebGPU texture directly: format="
-      << static_cast<uint32_t>(texture.GetFormat())
+      << static_cast<uint32_t>(texture_format)
       << ", usage=" << static_cast<uint64_t>(texture.GetUsage())
       << " (readback requires CopySrc usage and matching format="
       << (expected_format.has_value()
@@ -253,6 +260,17 @@ static std::shared_ptr<GpuBufferStorageImageFrame> ConvertToImageFrame(
                                  frame->device().GetQueue(), texture, width,
                                  height, out_image_frame->WidthStep(),
                                  out_image_frame->MutablePixelData()));
+
+  if (needs_bgra_swizzle) {
+    uint8_t* row_data = out_image_frame->MutablePixelData();
+    const int width_step = out_image_frame->WidthStep();
+    for (uint32_t y = 0; y < height; ++y) {
+      uint8_t* pixel = row_data + static_cast<size_t>(y) * width_step;
+      for (uint32_t x = 0; x < width; ++x, pixel += 4) {
+        std::swap(pixel[0], pixel[2]);
+      }
+    }
+  }
 
   return std::make_shared<GpuBufferStorageImageFrame>(
       std::move(out_image_frame));
