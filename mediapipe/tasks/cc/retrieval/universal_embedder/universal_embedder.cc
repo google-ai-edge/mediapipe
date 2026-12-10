@@ -55,6 +55,7 @@ limitations under the License.
 #include "runtime/util/file_data_stream.h"  // from @litert_lm
 #else
 #include "absl/log/absl_log.h"              // from @com_google_absl
+#include "absl/strings/ascii.h"             // from @com_google_absl
 #include "absl/strings/match.h"             // from @com_google_absl
 #include "absl/strings/str_split.h"         // from @com_google_absl
 #include "runtime/util/litert_lm_loader.h"  // from @litert_lm
@@ -165,13 +166,12 @@ Backend UniversalEmbedder::ResolveModalityBackend(
   }
   const std::string requested_str = GetBackendString(requested_backend);
   bool cpu_allowed = false;
-  // Match LiteRT-LM's ValidateBackendConstraint exact comma-split semantics
-  // (without trimming whitespace) so both layers agree on allowed backends.
   for (absl::string_view token : absl::StrSplit(*backend_constraint, ',')) {
-    if (absl::EqualsIgnoreCase(token, requested_str)) {
+    const absl::string_view trimmed = absl::StripAsciiWhitespace(token);
+    if (absl::EqualsIgnoreCase(trimmed, requested_str)) {
       return requested_backend;
     }
-    if (absl::EqualsIgnoreCase(token, "cpu")) {
+    if (absl::EqualsIgnoreCase(trimmed, "cpu")) {
       cpu_allowed = true;
     }
   }
