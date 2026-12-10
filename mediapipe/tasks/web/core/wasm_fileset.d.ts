@@ -15,6 +15,9 @@
  */
 
 // Placeholder for internal dependency on trusted resource url
+import {CrossOriginStorageScope} from '../../../web/graph_runner/cross_origin_storage_types';
+
+export type {CrossOriginStorageScope};
 
 /** An object containing the locations of the Wasm assets */
 export declare interface WasmFileset {
@@ -26,4 +29,11 @@ export declare interface WasmFileset {
   assetLoaderPath?: string;
   /** The optional path to the assets binary. */
   assetBinaryPath?: string;
+  /**
+   * Shares the Wasm binary through Cross-Origin Storage with the given scope.
+   * Defaults to off (`undefined` / `false`).
+   *
+   * Experimental: Cross-Origin Storage is an evolving browser API.
+   */
+  crossOriginStorage?: CrossOriginStorageScope | false;
 }

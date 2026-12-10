@@ -56,6 +56,7 @@ ts_library(
     deps = [
         ":cross_origin_storage",
         ":cross_origin_storage_types",
+        ":graph_runner_ts",
     ],
 )
 
@@ -73,6 +74,7 @@ ts_library(
         "graph_runner_factory_api.d.ts",
     ],
     deps = [
+        ":cross_origin_storage_types",
         ":graph_runner_api",
         ":wasm_module_private",
     ],
@@ -94,6 +96,8 @@ ts_library(
     ],
     allow_unoptimized_namespaces = True,
     deps = [
+        ":cross_origin_storage",
+        ":cross_origin_storage_types",
         ":graph_runner_api",
         ":graph_runner_factory_api",
         ":listener_types",

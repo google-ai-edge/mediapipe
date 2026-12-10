@@ -467,3 +467,140 @@ export async function fetchStreamWithCrossOriginStorage(
 
   return {reader: consumerStream.getReader(), verifyComplete, contentLength};
 }
+
+/** Result returned by `createCrossOriginStorageWasmInstantiator`. */
+export interface CrossOriginStorageWasmInstantiator {
+  /** Emscripten `instantiateWasm` callback backed by a pre-compiled module. */
+  readonly instantiateWasm: (
+    imports: WebAssembly.Imports,
+    receiveInstance: (
+      instance: WebAssembly.Instance,
+      module?: WebAssembly.Module,
+    ) => void,
+  ) => WebAssembly.Exports;
+  /**
+   * Rejects if `WebAssembly.instantiate` fails, so callers can race
+   * Emscripten's `ModuleFactory` promise (which otherwise hangs when
+   * `instantiateWasm` fails asynchronously).
+   */
+  readonly failure: Promise<never>;
+  /**
+   * Cancels pending instantiation and drops references to the compiled module
+   * and failure promise once module loading settles.
+   */
+  cancel(): void;
+}
+
+/** Options for `createCrossOriginStorageWasmInstantiator`. */
+export interface CrossOriginStorageWasmInstantiatorOptions {
+  readonly scope?: CrossOriginStorageScope | false;
+  readonly wasmHash?: string;
+  readonly wasmLoaderScriptUrl?: string;
+  readonly locateFile?: (filename: string) => string;
+}
+
+function deriveWasmUrl(
+  wasmLoaderScriptUrl?: string,
+  locateFile?: (filename: string) => string,
+): string {
+  const loaderPath = wasmLoaderScriptUrl?.split(/[?#]/)[0];
+  const basename = loaderPath?.slice(loaderPath.lastIndexOf('/') + 1);
+  const wasmFilename =
+    basename && /\.m?js$/.test(basename)
+      ? basename.replace(/\.m?js$/, '.wasm')
+      : 'module.wasm';
+  if (locateFile) {
+    return locateFile(wasmFilename);
+  }
+  if (wasmLoaderScriptUrl && loaderPath !== undefined) {
+    const suffix = wasmLoaderScriptUrl.slice(loaderPath.length);
+    if (basename && /\.m?js$/.test(basename)) {
+      return `${loaderPath.replace(/\.m?js$/, '.wasm')}${suffix}`;
+    }
+    const dir = loaderPath.slice(0, loaderPath.lastIndexOf('/') + 1);
+    return `${dir}${wasmFilename}${suffix}`;
+  }
+  return wasmFilename;
+}
+
+/**
+ * Fetches and compiles a Wasm binary via Cross-Origin Storage and returns an
+ * Emscripten `instantiateWasm` hook, or `undefined` when COS is disabled,
+ * unavailable, or missing a hash.
+ *
+ * Performing fetch, hash verification, and `WebAssembly.compile` upfront
+ * ensures those errors reject directly before `ModuleFactory` is invoked.
+ */
+export async function createCrossOriginStorageWasmInstantiator(
+  options: CrossOriginStorageWasmInstantiatorOptions,
+): Promise<CrossOriginStorageWasmInstantiator | undefined> {
+  const scope = options.scope === false ? undefined : options.scope;
+  if (scope === undefined || !getCrossOriginStorageManager()) {
+    return undefined;
+  }
+  if (!options.wasmHash) {
+    console.warn(
+      'crossOriginStorage is enabled for Wasm fileset, but the Wasm loader ' +
+        'script does not carry an embedded wasmHash. Loading Wasm without ' +
+        'Cross-Origin Storage.',
+    );
+    return undefined;
+  }
+  const wasmUrl = deriveWasmUrl(
+    options.wasmLoaderScriptUrl,
+    options.locateFile,
+  );
+  const bytes = await fetchBytesWithCrossOriginStorage(
+    wasmUrl,
+    options.wasmHash,
+    scope,
+    'Failed to fetch Wasm binary:',
+  );
+  let compiledModule: WebAssembly.Module | undefined =
+    await WebAssembly.compile(toArrayBuffer(bytes));
+
+  let canceled = false;
+  let rejectFailure: ((err: unknown) => void) | undefined;
+  const failure = new Promise<never>((_, reject) => {
+    rejectFailure = reject;
+  });
+  // Prevent unhandledRejection if ModuleFactory throws synchronously before
+  // Promise.race attaches a handler.
+  void failure.catch(() => {});
+  const instantiateWasm: CrossOriginStorageWasmInstantiator['instantiateWasm'] =
+    (imports, receiveInstance) => {
+      const moduleToInstantiate = compiledModule;
+      if (canceled || !moduleToInstantiate) {
+        return {};
+      }
+      void (async () => {
+        try {
+          const instance = await WebAssembly.instantiate(
+            moduleToInstantiate,
+            imports,
+          );
+          if (canceled) {
+            return;
+          }
+          receiveInstance(instance, moduleToInstantiate);
+        } catch (err) {
+          if (!canceled) {
+            rejectFailure?.(err);
+          }
+        } finally {
+          rejectFailure = undefined;
+          compiledModule = undefined;
+        }
+      })();
+      return {};
+    };
+  return {
+    instantiateWasm,
+    failure,
+    cancel() {
+      canceled = true;
+      rejectFailure = undefined;
+      compiledModule = undefined;
+    },
+  };
+}

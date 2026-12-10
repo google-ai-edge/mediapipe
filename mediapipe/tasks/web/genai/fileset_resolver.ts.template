@@ -17,7 +17,9 @@
 // Placeholder for internal dependency on trusted resource url
 // Placeholder for internal dependency on trusted resource url
 
-import {WasmFileset} from '../../../tasks/web/core/wasm_fileset';
+import {CrossOriginStorageScope, WasmFileset} from '../../../tasks/web/core/wasm_fileset';
+
+export type {CrossOriginStorageScope, WasmFileset};
 
 /** The categories of tasks supported by MediaPipe. */
 type MediaPipeTaskCategory =

@@ -1,4 +1,9 @@
 // Placeholder for internal dependency on assertTruthy
+import {
+  createCrossOriginStorageWasmInstantiator,
+  type CrossOriginStorageWasmInstantiator,
+} from '../../web/graph_runner/cross_origin_storage';
+import {CrossOriginStorageScope} from '../../web/graph_runner/cross_origin_storage_types';
 import {supportsOffscreenCanvas} from '../../web/graph_runner/platform_utils';
 import {runScript} from '../../web/graph_runner/run_script_helper';
 // Placeholder for internal dependency on trusted resource url
@@ -8,7 +13,9 @@ import {
   CreateGraphRunnerApi,
   CreateMediaPipeLibApi,
   FileLocator,
+  InstantiateWasmCallback,
   WasmMediaPipeConstructor,
+  WasmModuleFactory,
 } from './graph_runner_factory_api';
 import {
   EmptyPacketListener,
@@ -24,10 +31,12 @@ import {WasmModule} from './wasm_module';
 // First we re-export all of our imported public types/defines, so that users
 // can import everything they need from here directly.
 export {
+  type CrossOriginStorageScope,
   type EmptyPacketListener,
   type ErrorListener,
   type FileLocator,
   type ImageSource,
+  type InstantiateWasmCallback,
   type SimpleListener,
   type VectorListener,
   type WasmMediaPipeConstructor,
@@ -51,7 +60,7 @@ declare global {
     // Created by us using wasm-runner script
     Module?: WasmModule | FileLocator;
     // Created by wasm-runner script
-    ModuleFactory?: (fileLocator: FileLocator) => Promise<WasmModule>;
+    ModuleFactory?: WasmModuleFactory;
   }
 }
 
@@ -1186,32 +1195,93 @@ export const createMediaPipeLib: CreateMediaPipeLibApi = async <LibType>(
     throw new Error('ModuleFactory not set.');
   }
 
-  // Run asset-loader script here; must be run after wasm-loader script if we
-  // are re-wrapping the existing MODULARIZE export.
-  if (assetLoaderScript) {
-    await runScript(assetLoaderScript);
-    if (!self.ModuleFactory) {
-      throw new Error('ModuleFactory not set.');
-    }
-  }
+  let cosHook: CrossOriginStorageWasmInstantiator | undefined;
+  let module: WasmModule;
+  let factoryCleared = false;
+  let moduleCaptured = false;
+  let moduleSeed: FileLocator | undefined;
+  try {
+    // Capture any build-time Wasm hash before assetLoaderScript wraps
+    // ModuleFactory.
+    const wasmHash = self.ModuleFactory.wasmHash;
 
-  // Until asset scripts work nicely with MODULARIZE, when we are given both
-  // self.Module and a fileLocator, we manually merge them into self.Module and
-  // use that. TODO: Remove this when asset scripts are fixed.
-  if (self.Module && fileLocator) {
-    const moduleFileLocator = self.Module as FileLocator;
-    moduleFileLocator.locateFile = fileLocator.locateFile;
-    if (fileLocator.mainScriptUrlOrBlob) {
-      moduleFileLocator.mainScriptUrlOrBlob = fileLocator.mainScriptUrlOrBlob;
+    // Run asset-loader script here; must be run after wasm-loader script if we
+    // are re-wrapping the existing MODULARIZE export.
+    if (assetLoaderScript) {
+      await runScript(assetLoaderScript);
+      if (!self.ModuleFactory) {
+        throw new Error('ModuleFactory not set.');
+      }
+    }
+
+    const moduleFactory = self.ModuleFactory;
+    moduleSeed = self.Module as FileLocator | undefined;
+    moduleCaptured = true;
+    // Clear ModuleFactory once captured; keep self.Module alive until finally
+    // because unwrapped Emscripten file_packager scripts read global Module
+    // asynchronously during fetchRemotePackage / preRun.
+    self.ModuleFactory = undefined;
+    factoryCleared = true;
+
+    if (
+      fileLocator &&
+      fileLocator.crossOriginStorage !== undefined &&
+      fileLocator.crossOriginStorage !== false &&
+      !fileLocator.instantiateWasm &&
+      !moduleSeed?.instantiateWasm
+    ) {
+      const originalLocator = fileLocator;
+      const boundLocateFile =
+        typeof originalLocator.locateFile === 'function'
+          ? (filename: string) => originalLocator.locateFile(filename)
+          : undefined;
+      cosHook = await createCrossOriginStorageWasmInstantiator({
+        scope: fileLocator.crossOriginStorage,
+        wasmHash,
+        wasmLoaderScriptUrl: wasmLoaderScript?.toString(),
+        locateFile: boundLocateFile,
+      });
+      if (cosHook) {
+        fileLocator = {
+          ...originalLocator,
+          ...(boundLocateFile ? {locateFile: boundLocateFile} : {}),
+          instantiateWasm: cosHook.instantiateWasm,
+        };
+      }
+    }
+
+    // Until asset scripts work nicely with MODULARIZE, when we are given both
+    // self.Module and a fileLocator, we manually merge them into self.Module
+    // and use that. TODO: Remove this when asset scripts are
+    // fixed.
+    if (moduleSeed && fileLocator) {
+      moduleSeed.locateFile = fileLocator.locateFile;
+      if (fileLocator.mainScriptUrlOrBlob) {
+        moduleSeed.mainScriptUrlOrBlob = fileLocator.mainScriptUrlOrBlob;
+      }
+      if (fileLocator.instantiateWasm) {
+        moduleSeed.instantiateWasm = fileLocator.instantiateWasm;
+      }
+    }
+    // TODO: Ensure that fileLocator is passed in by all users
+    // and make it required
+    const modulePromise = moduleFactory(moduleSeed ?? fileLocator);
+    module = cosHook
+      ? await Promise.race([modulePromise, cosHook.failure])
+      : await modulePromise;
+  } finally {
+    cosHook?.cancel();
+    // Only clear globals that still belong to this invocation.
+    if (!factoryCleared) {
+      self.ModuleFactory = undefined;
+    }
+    if (
+      !moduleCaptured ||
+      (moduleSeed !== undefined && self.Module === moduleSeed)
+    ) {
+      self.Module = undefined;
     }
   }
-  // TODO: Ensure that fileLocator is passed in by all users
-  // and make it required
-  const module = await self.ModuleFactory(
-    (self.Module as FileLocator) || fileLocator,
-  );
-  // Don't reuse factory or module seed
-  self.ModuleFactory = self.Module = undefined;
   return new constructorFcn(module, glCanvas);
 };
 

@@ -12,6 +12,7 @@ ts_declaration(
         "task_runner_options.d.ts",
         "wasm_fileset.d.ts",
     ],
+    deps = ["//mediapipe/web/graph_runner:cross_origin_storage_types"],
 )
 
 ts_library(
@@ -135,6 +136,7 @@ ts_library(
     ],
     deps = [
         ":core",
+        ":fileset_resolver",
         ":task_runner",
         ":task_runner_test_utils",
         "//mediapipe/calculators/tensor:inference_calculator_jspb_proto",

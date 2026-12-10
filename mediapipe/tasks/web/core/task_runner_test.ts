@@ -28,6 +28,7 @@ import * as graphRunner from '../../../web/graph_runner/graph_runner';
 import {ErrorListener} from '../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource URL builder
 
+import {FilesetResolver} from './fileset_resolver';
 import {CachedGraphRunner, createTaskRunner} from './task_runner';
 import type {TaskRunnerOptions} from './task_runner_options';
 import {WasmFileset} from './wasm_fileset';
@@ -568,5 +569,61 @@ describe('TaskRunner', () => {
     expect(taskRunner.baseOptions.toObject()).toEqual(
       mockBytesResultWithGpuDelegate,
     );
+  });
+
+  describe('Cross-Origin Storage', () => {
+    it('leaves FilesetResolver filesets without crossOriginStorage by default', async () => {
+      const fileset = await FilesetResolver.forVisionTasks(
+        `https://example.com/wasm`,
+      );
+
+      expect(fileset.crossOriginStorage).toBeUndefined();
+    });
+
+    it('forwards FilesetResolver crossOriginStorage override to fileLocator', async () => {
+      const fileset = await FilesetResolver.forVisionTasks(
+        `https://example.com/wasm`,
+      );
+      fileset.crossOriginStorage = '*';
+
+      const runner = await createTaskRunner(TaskRunnerFake, null, fileset, {
+        baseOptions: {modelAssetBuffer: new Uint8Array(mockBytes)},
+      });
+
+      expect(runner).toBeDefined();
+      expect(locator?.crossOriginStorage).toEqual('*');
+    });
+
+    it('leaves omitted manual WasmFileset crossOriginStorage unset on fileLocator', async () => {
+      const manualFileset: WasmFileset = {
+        wasmLoaderPath: `wasm.js`,
+        wasmBinaryPath: `a/b/c/wasm.wasm`,
+      };
+
+      const runner = await createTaskRunner(
+        TaskRunnerFake,
+        null,
+        manualFileset,
+        {baseOptions: {modelAssetBuffer: new Uint8Array(mockBytes)}},
+      );
+
+      expect(runner).toBeDefined();
+      expect(locator?.crossOriginStorage).toBeUndefined();
+    });
+
+    it('forwards explicit manual WasmFileset crossOriginStorage to fileLocator', async () => {
+      const fileset: WasmFileset = {
+        wasmLoaderPath: `wasm.js`,
+        wasmBinaryPath: `a/b/c/wasm.wasm`,
+        crossOriginStorage: false,
+      };
+
+      const runner = await createTaskRunner(TaskRunnerFake, null, fileset, {
+        baseOptions: {modelAssetBuffer: new Uint8Array(mockBytes)},
+      });
+
+      expect(runner).toBeDefined();
+      expect(locator?.crossOriginStorage).toBeFalse();
+    });
   });
 });

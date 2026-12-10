@@ -79,6 +79,9 @@ export async function createTaskRunner<T extends TaskRunner>(
       }
       return file;
     },
+    ...(fileset.crossOriginStorage !== undefined
+      ? {crossOriginStorage: fileset.crossOriginStorage}
+      : {}),
   };
 
   const instance = await createMediaPipeLib(

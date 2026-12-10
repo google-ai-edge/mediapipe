@@ -74,6 +74,9 @@ export class DefaultTextChunker implements TextChunker {
         }
         return file;
       },
+      ...(wasmFileset.crossOriginStorage !== undefined
+        ? {crossOriginStorage: wasmFileset.crossOriginStorage}
+        : {}),
     };
 
     const instance = await createMediaPipeLib(

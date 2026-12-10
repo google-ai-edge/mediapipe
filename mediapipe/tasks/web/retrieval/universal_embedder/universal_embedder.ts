@@ -228,6 +228,9 @@ export class UniversalEmbedder {
         }
         return file;
       },
+      ...(wasmFileset.crossOriginStorage !== undefined
+        ? {crossOriginStorage: wasmFileset.crossOriginStorage}
+        : {}),
     };
 
     const instance = await createMediaPipeLib(

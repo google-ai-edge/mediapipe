@@ -17,6 +17,7 @@
 import 'jasmine';
 
 import {
+  createCrossOriginStorageWasmInstantiator,
   fetchBytesWithCrossOriginStorage,
   fetchStreamWithCrossOriginStorage,
   validateModelCrossOriginStorageOptions,
@@ -28,6 +29,12 @@ import type {
   CrossOriginStorageManager,
   CrossOriginStorageWritable,
 } from '../../web/graph_runner/cross_origin_storage_types';
+import {
+  createMediaPipeLib,
+  FileLocator,
+  InstantiateWasmCallback,
+  WasmModule,
+} from '../../web/graph_runner/graph_runner';
 
 const VALID_SHA256 = 'a'.repeat(64);
 const VALID_SHA256_UPPER = 'A'.repeat(64);
@@ -1082,5 +1089,692 @@ describe('fetchStreamWithCrossOriginStorage', () => {
     expect(warnSpy).toHaveBeenCalled();
     expect(await readAllChunks(secondResult.reader)).toEqual(fullBytes);
     await expectAsync(secondResult.verifyComplete).toBeResolved();
+  });
+});
+
+describe('createMediaPipeLib Wasm Cross-Origin Storage hook', () => {
+  // Minimal valid empty WebAssembly module: "\0asm\x01\0\0\0"
+  const minimalWasmBytes = new Uint8Array([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+  ]);
+  const minimalWasmHash = VALID_SHA256;
+  let originalSelfDescriptor: PropertyDescriptor | undefined;
+  let originalFetch: typeof fetch;
+  let restoreNavigator: (() => void) | undefined;
+
+  class FakeLib {
+    constructor(readonly wasmModule: WasmModule) {}
+  }
+
+  beforeEach(() => {
+    originalSelfDescriptor = Object.getOwnPropertyDescriptor(
+      globalThis,
+      'self',
+    );
+    originalFetch = globalThis.fetch;
+    Object.defineProperty(globalThis, 'self', {
+      value: {},
+      configurable: true,
+      writable: true,
+    });
+  });
+
+  afterEach(() => {
+    if (originalSelfDescriptor) {
+      Object.defineProperty(globalThis, 'self', originalSelfDescriptor);
+    } else {
+      Reflect.deleteProperty(globalThis, 'self');
+    }
+    globalThis.fetch = originalFetch;
+    restoreNavigator?.();
+    restoreNavigator = undefined;
+  });
+
+  it('skips silently when COS is unavailable and warns when COS is available without wasmHash', async () => {
+    const warnSpy = spyOn(console, 'warn');
+    restoreNavigator = mockNavigatorCrossOriginStorage(undefined);
+    let receivedLocator: FileLocator | undefined;
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    selfObj['ModuleFactory'] = async (locator?: FileLocator) => {
+      receivedLocator = locator;
+      return {} as WasmModule;
+    };
+
+    await createMediaPipeLib(FakeLib, null, null, null, {
+      locateFile: () => 'https://example.com/vision.wasm',
+      crossOriginStorage: '*',
+    });
+    expect(warnSpy).not.toHaveBeenCalled();
+    expect(receivedLocator?.instantiateWasm).toBeUndefined();
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+
+    restoreNavigator();
+    restoreNavigator = mockNavigatorCrossOriginStorage({
+      getFileHandle:
+        jasmine.createSpy<CrossOriginStorageManager['getFileHandle']>(
+          'getFileHandle',
+        ),
+    });
+    selfObj['ModuleFactory'] = async (locator?: FileLocator) => {
+      receivedLocator = locator;
+      return {} as WasmModule;
+    };
+
+    await createMediaPipeLib(FakeLib, null, null, null, {
+      locateFile: () => 'https://example.com/vision.wasm',
+      crossOriginStorage: '*',
+    });
+    expect(warnSpy).toHaveBeenCalled();
+    expect(receivedLocator?.instantiateWasm).toBeUndefined();
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+  });
+
+  it('leaves fileLocator untouched when crossOriginStorage is omitted', async () => {
+    const warnSpy = spyOn(console, 'warn');
+    restoreNavigator = mockNavigatorCrossOriginStorage({
+      getFileHandle:
+        jasmine.createSpy<CrossOriginStorageManager['getFileHandle']>(
+          'getFileHandle',
+        ),
+    });
+    const inputLocator: FileLocator = {
+      locateFile: () => 'https://example.com/vision.wasm',
+    };
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    let receivedLocator: FileLocator | undefined;
+    selfObj['ModuleFactory'] = Object.assign(
+      async (locator?: FileLocator) => {
+        receivedLocator = locator;
+        return {} as WasmModule;
+      },
+      {wasmHash: minimalWasmHash},
+    );
+
+    await createMediaPipeLib(FakeLib, null, null, null, inputLocator);
+
+    expect(receivedLocator).toBe(inputLocator);
+    expect(receivedLocator?.instantiateWasm).toBeUndefined();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('leaves fileLocator untouched when crossOriginStorage is false', async () => {
+    const warnSpy = spyOn(console, 'warn');
+    restoreNavigator = mockNavigatorCrossOriginStorage({
+      getFileHandle:
+        jasmine.createSpy<CrossOriginStorageManager['getFileHandle']>(
+          'getFileHandle',
+        ),
+    });
+    const inputLocator: FileLocator = {
+      locateFile: () => 'https://example.com/vision.wasm',
+      crossOriginStorage: false,
+    };
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    let receivedLocator: FileLocator | undefined;
+    selfObj['ModuleFactory'] = Object.assign(
+      async (locator?: FileLocator) => {
+        receivedLocator = locator;
+        return {} as WasmModule;
+      },
+      {wasmHash: minimalWasmHash},
+    );
+
+    await createMediaPipeLib(FakeLib, null, null, null, inputLocator);
+
+    expect(receivedLocator).toBe(inputLocator);
+    expect(receivedLocator?.instantiateWasm).toBeUndefined();
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('preserves caller-supplied instantiateWasm and merges it into self.Module', async () => {
+    restoreNavigator = mockNavigatorCrossOriginStorage({
+      getFileHandle:
+        jasmine.createSpy<CrossOriginStorageManager['getFileHandle']>(
+          'getFileHandle',
+        ),
+    });
+    const callerInstantiateWasm = jasmine
+      .createSpy<InstantiateWasmCallback>('instantiateWasm')
+      .and.returnValue({});
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    let receivedLocator: FileLocator | undefined;
+    selfObj['ModuleFactory'] = Object.assign(
+      async (locator?: FileLocator) => {
+        receivedLocator = locator;
+        return {} as WasmModule;
+      },
+      {wasmHash: minimalWasmHash},
+    );
+    selfObj['Module'] = {};
+
+    await createMediaPipeLib(FakeLib, null, null, null, {
+      locateFile: () => 'https://example.com/vision.wasm',
+      crossOriginStorage: '*',
+      instantiateWasm: callerInstantiateWasm,
+    });
+    expect(receivedLocator?.instantiateWasm).toBe(callerInstantiateWasm);
+  });
+
+  it('downloads, stores into COS, and instantiates Wasm on COS miss', async () => {
+    let capture: FakeWritableCapture | undefined;
+    const manager: CrossOriginStorageManager = {
+      getFileHandle: jasmine
+        .createSpy<CrossOriginStorageManager['getFileHandle']>('getFileHandle')
+        .and.callFake(
+          async (
+            _hash: CrossOriginStorageHash,
+            opts?: CrossOriginStorageGetFileHandleOptions,
+          ) => {
+            if (!opts?.create) {
+              throw makeDomError('NotFoundError');
+            }
+            capture = createFakeWritable();
+            return {
+              getFile: async () => makeBlobFromBytes(minimalWasmBytes),
+              createWritable: async () => capture!.writable,
+            };
+          },
+        ),
+    };
+    restoreNavigator = mockNavigatorCrossOriginStorage(manager);
+    const fetchSpy = jasmine
+      .createSpy<typeof fetch>('fetch')
+      .and.resolveTo(new Response(new Uint8Array(minimalWasmBytes)));
+    globalThis.fetch = fetchSpy;
+
+    let instantiatedInstance: WebAssembly.Instance | undefined;
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    selfObj['ModuleFactory'] = Object.assign(
+      async (locator?: FileLocator) => {
+        await new Promise<void>((resolve) => {
+          locator!.instantiateWasm!({}, (inst) => {
+            instantiatedInstance = inst;
+            resolve();
+          });
+        });
+        return {} as WasmModule;
+      },
+      {wasmHash: minimalWasmHash},
+    );
+
+    const lib = await createMediaPipeLib(FakeLib, null, null, null, {
+      locateFile: () => 'https://example.com/vision.wasm',
+      crossOriginStorage: '*',
+    });
+    expect(lib).toBeInstanceOf(FakeLib);
+    expect(fetchSpy).toHaveBeenCalledOnceWith('https://example.com/vision.wasm');
+    expect(capture?.closed).toBeTrue();
+    expect(capture?.chunks).toEqual([minimalWasmBytes]);
+    expect(instantiatedInstance).toBeInstanceOf(WebAssembly.Instance);
+  });
+
+  it('cancels pending instantiation and cleans up globals on early rejection or sync throw', async () => {
+    const manager: CrossOriginStorageManager = {
+      getFileHandle: jasmine
+        .createSpy<CrossOriginStorageManager['getFileHandle']>('getFileHandle')
+        .and.callFake(async () => ({
+          getFile: async () => makeBlobFromBytes(minimalWasmBytes),
+          createWritable: async () => createFakeWritable().writable,
+        })),
+    };
+    restoreNavigator = mockNavigatorCrossOriginStorage(manager);
+
+    let resolveInstantiate: ((inst: WebAssembly.Instance) => void) | undefined;
+    const instantiateSpy = spyOn(WebAssembly, 'instantiate').and.callFake((() =>
+      new Promise<WebAssembly.Instance>((resolve) => {
+        resolveInstantiate = resolve;
+      })) as unknown as typeof WebAssembly.instantiate);
+
+    const receiveInstanceSpy =
+      jasmine.createSpy<Parameters<InstantiateWasmCallback>[1]>(
+        'receiveInstance',
+      );
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    selfObj['ModuleFactory'] = Object.assign(
+      (locator?: FileLocator) => {
+        locator!.instantiateWasm!({}, receiveInstanceSpy);
+        return Promise.reject(new Error('Asset load failed'));
+      },
+      {wasmHash: minimalWasmHash},
+    );
+    selfObj['Module'] = {};
+
+    await expectAsync(
+      createMediaPipeLib(FakeLib, null, null, null, {
+        locateFile: () => 'https://example.com/vision.wasm',
+        crossOriginStorage: '*',
+      }),
+    ).toBeRejectedWithError('Asset load failed');
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+    expect(selfObj['Module']).toBeUndefined();
+
+    resolveInstantiate?.({} as WebAssembly.Instance);
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 0);
+    });
+    expect(receiveInstanceSpy).not.toHaveBeenCalled();
+
+    // Verify synchronous throw from ModuleFactory after instantiateWasm starts
+    // cleans up globals without an unhandled rejection.
+    selfObj['ModuleFactory'] = Object.assign(
+      (locator?: FileLocator) => {
+        locator!.instantiateWasm!({}, receiveInstanceSpy);
+        throw new Error('Sync ModuleFactory error');
+      },
+      {wasmHash: minimalWasmHash},
+    );
+    selfObj['Module'] = {};
+    await expectAsync(
+      createMediaPipeLib(FakeLib, null, null, null, {
+        locateFile: () => 'https://example.com/vision.wasm',
+        crossOriginStorage: '*',
+      }),
+    ).toBeRejectedWithError('Sync ModuleFactory error');
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+    expect(selfObj['Module']).toBeUndefined();
+
+    // Verify WebAssembly.instantiate failure rejects via cosHook.failure even
+    // when ModuleFactory wraps instantiateWasm in a never-rejecting Promise.
+    instantiateSpy.and.rejectWith(new WebAssembly.LinkError('bad import'));
+    selfObj['ModuleFactory'] = Object.assign(
+      (locator?: FileLocator) =>
+        new Promise<WasmModule>((resolve) => {
+          locator!.instantiateWasm!({}, () => {
+            resolve({} as WasmModule);
+          });
+        }),
+      {wasmHash: minimalWasmHash},
+    );
+    selfObj['Module'] = {};
+    await expectAsync(
+      createMediaPipeLib(FakeLib, null, null, null, {
+        locateFile: () => 'https://example.com/vision.wasm',
+        crossOriginStorage: '*',
+      }),
+    ).toBeRejectedWithError(WebAssembly.LinkError, /bad import/);
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+    expect(selfObj['Module']).toBeUndefined();
+
+    // Verify locateFile failure also cleans up self.ModuleFactory / self.Module.
+    selfObj['ModuleFactory'] = Object.assign(async () => ({}) as WasmModule, {
+      wasmHash: minimalWasmHash,
+    });
+    selfObj['Module'] = {};
+    await expectAsync(
+      createMediaPipeLib(FakeLib, null, null, null, {
+        locateFile: () => {
+          throw new Error('locateFile boom');
+        },
+        crossOriginStorage: '*',
+      }),
+    ).toBeRejectedWithError('locateFile boom');
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+    expect(selfObj['Module']).toBeUndefined();
+  });
+
+  const locateFileCases = [
+    {
+      name: '.js loader with query and hash',
+      wasmLoaderScriptUrl: 'https://cdn.example/dir/vision.js?v=1#frag',
+      expectedLocateArg: 'vision.wasm',
+      expectedUrl: 'https://cdn.example/vision.wasm',
+    },
+    {
+      name: '.mjs loader with query',
+      wasmLoaderScriptUrl: 'https://cdn.example/dir/vision.mjs?v=2',
+      expectedLocateArg: 'vision.wasm',
+      expectedUrl: 'https://cdn.example/vision.wasm',
+    },
+    {
+      name: 'non-.js loader falling back to module.wasm',
+      wasmLoaderScriptUrl: 'https://cdn.example/dir/loader.bin',
+      expectedLocateArg: 'module.wasm',
+      expectedUrl: 'https://cdn.example/module.wasm',
+    },
+  ];
+
+  for (const tc of locateFileCases) {
+    it(`derives Wasm filename via locateFile for ${tc.name}`, async () => {
+      const manager: CrossOriginStorageManager = {
+        getFileHandle: jasmine
+          .createSpy<CrossOriginStorageManager['getFileHandle']>(
+            'getFileHandle',
+          )
+          .and.rejectWith(makeDomError('NotFoundError')),
+      };
+      restoreNavigator = mockNavigatorCrossOriginStorage(manager);
+      const fetchSpy = jasmine
+        .createSpy<typeof fetch>('fetch')
+        .and.callFake(async () => new Response(new Uint8Array(minimalWasmBytes)));
+      globalThis.fetch = fetchSpy;
+      const locateSpy = jasmine
+        .createSpy<FileLocator['locateFile']>('locateFile')
+        .and.callFake((file: string) => `https://cdn.example/${file}`);
+
+      const hook = await createCrossOriginStorageWasmInstantiator({
+        scope: '*',
+        wasmHash: minimalWasmHash,
+        wasmLoaderScriptUrl: tc.wasmLoaderScriptUrl,
+        locateFile: locateSpy,
+      });
+
+      expect(hook).toBeDefined();
+      expect(locateSpy).toHaveBeenCalledOnceWith(tc.expectedLocateArg);
+      expect(fetchSpy).toHaveBeenCalledOnceWith(tc.expectedUrl);
+    });
+  }
+
+  it('derives Wasm URL directly from .mjs loader URL when locateFile is omitted', async () => {
+    const manager: CrossOriginStorageManager = {
+      getFileHandle: jasmine
+        .createSpy<CrossOriginStorageManager['getFileHandle']>('getFileHandle')
+        .and.rejectWith(makeDomError('NotFoundError')),
+    };
+    restoreNavigator = mockNavigatorCrossOriginStorage(manager);
+    const fetchSpy = jasmine
+      .createSpy<typeof fetch>('fetch')
+      .and.callFake(async () => new Response(new Uint8Array(minimalWasmBytes)));
+    globalThis.fetch = fetchSpy;
+
+    const hook = await createCrossOriginStorageWasmInstantiator({
+      scope: '*',
+      wasmHash: minimalWasmHash,
+      wasmLoaderScriptUrl: 'https://cdn.example/dir/text.mjs?v=3',
+    });
+
+    expect(hook).toBeDefined();
+    expect(fetchSpy).toHaveBeenCalledOnceWith(
+      'https://cdn.example/dir/text.wasm?v=3',
+    );
+  });
+
+  const omittedLocateFileFallbackCases = [
+    {
+      name: 'non-.js loader path falls back to module.wasm in same directory',
+      wasmLoaderScriptUrl: 'https://cdn.example/dir/loader.bin?v=3',
+      expectedUrl: 'https://cdn.example/dir/module.wasm?v=3',
+    },
+    {
+      name: 'query parameter ending in .js is preserved unmodified',
+      wasmLoaderScriptUrl: 'https://cdn.example/loader?entry=foo.js',
+      expectedUrl: 'https://cdn.example/module.wasm?entry=foo.js',
+    },
+  ];
+
+  for (const tc of omittedLocateFileFallbackCases) {
+    it(`derives fallback Wasm URL without locateFile when ${tc.name}`, async () => {
+      const manager: CrossOriginStorageManager = {
+        getFileHandle: jasmine
+          .createSpy<CrossOriginStorageManager['getFileHandle']>(
+            'getFileHandle',
+          )
+          .and.rejectWith(makeDomError('NotFoundError')),
+      };
+      restoreNavigator = mockNavigatorCrossOriginStorage(manager);
+      const fetchSpy = jasmine
+        .createSpy<typeof fetch>('fetch')
+        .and.callFake(
+          async () => new Response(new Uint8Array(minimalWasmBytes)),
+        );
+      globalThis.fetch = fetchSpy;
+
+      const hook = await createCrossOriginStorageWasmInstantiator({
+        scope: '*',
+        wasmHash: minimalWasmHash,
+        wasmLoaderScriptUrl: tc.wasmLoaderScriptUrl,
+      });
+
+      expect(hook).toBeDefined();
+      expect(fetchSpy).toHaveBeenCalledOnceWith(tc.expectedUrl);
+    });
+  }
+
+  it('preserves this binding and prototype locateFile on class-instance fileLocator', async () => {
+    const manager: CrossOriginStorageManager = {
+      getFileHandle: jasmine
+        .createSpy<CrossOriginStorageManager['getFileHandle']>('getFileHandle')
+        .and.rejectWith(makeDomError('NotFoundError')),
+    };
+    restoreNavigator = mockNavigatorCrossOriginStorage(manager);
+    const fetchSpy = jasmine
+      .createSpy<typeof fetch>('fetch')
+      .and.callFake(async () => new Response(new Uint8Array(minimalWasmBytes)));
+    globalThis.fetch = fetchSpy;
+
+    class CustomLocator implements FileLocator {
+      readonly crossOriginStorage = '*' as const;
+      constructor(private readonly prefix: string) {}
+      locateFile(filename: string): string {
+        return `${this.prefix}/${filename}`;
+      }
+    }
+
+    let locatedFromModule: string | undefined;
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    selfObj['ModuleFactory'] = Object.assign(
+      async (locator?: FileLocator) => {
+        locatedFromModule = locator?.locateFile('asset.data');
+        return {} as WasmModule;
+      },
+      {wasmHash: minimalWasmHash},
+    );
+
+    await createMediaPipeLib(
+      FakeLib,
+      null,
+      null,
+      null,
+      new CustomLocator('https://cdn.example/custom'),
+    );
+
+    expect(fetchSpy).toHaveBeenCalledOnceWith(
+      'https://cdn.example/custom/module.wasm',
+    );
+    expect(locatedFromModule).toEqual('https://cdn.example/custom/asset.data');
+  });
+
+  it('skips COS and preserves pre-seeded self.Module.instantiateWasm', async () => {
+    const getFileHandleSpy =
+      jasmine.createSpy<CrossOriginStorageManager['getFileHandle']>(
+        'getFileHandle',
+      );
+    restoreNavigator = mockNavigatorCrossOriginStorage({
+      getFileHandle: getFileHandleSpy,
+    });
+    const preSeededInstantiateWasm = jasmine
+      .createSpy<InstantiateWasmCallback>('preSeededInstantiateWasm')
+      .and.returnValue({});
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    let receivedLocator: FileLocator | undefined;
+    selfObj['ModuleFactory'] = Object.assign(
+      async (locator?: FileLocator) => {
+        receivedLocator = locator;
+        return {} as WasmModule;
+      },
+      {wasmHash: minimalWasmHash},
+    );
+    selfObj['Module'] = {instantiateWasm: preSeededInstantiateWasm};
+
+    await createMediaPipeLib(FakeLib, null, null, null, {
+      locateFile: () => 'https://example.com/vision.wasm',
+      crossOriginStorage: '*',
+    });
+
+    expect(getFileHandleSpy).not.toHaveBeenCalled();
+    expect(receivedLocator?.instantiateWasm).toBe(preSeededInstantiateWasm);
+  });
+
+  it('keeps self.Module alive until ModuleFactory settles and does not clobber concurrent globals', async () => {
+    restoreNavigator = mockNavigatorCrossOriginStorage(undefined);
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    const firstModuleSeed = {};
+    const secondModuleFactory = async () => ({}) as WasmModule;
+    const secondModuleSeed = {};
+    let moduleDuringFactory: unknown;
+    let resolveFactoryStarted: (() => void) | undefined;
+    const factoryStarted = new Promise<void>((resolve) => {
+      resolveFactoryStarted = resolve;
+    });
+    let resolveFirstFactory: ((mod: WasmModule) => void) | undefined;
+    selfObj['ModuleFactory'] = () => {
+      moduleDuringFactory = selfObj['Module'];
+      resolveFactoryStarted?.();
+      return new Promise<WasmModule>((resolve) => {
+        resolveFirstFactory = resolve;
+      });
+    };
+    selfObj['Module'] = firstModuleSeed;
+
+    const firstCall = createMediaPipeLib(FakeLib, null, null, null, {
+      locateFile: () => 'https://example.com/vision.wasm',
+    });
+    await factoryStarted;
+    expect(moduleDuringFactory).toBe(firstModuleSeed);
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+    expect(selfObj['Module']).toBe(firstModuleSeed);
+
+    // Simulate a second concurrent call populating globals before the first
+    // call resolves.
+    selfObj['ModuleFactory'] = secondModuleFactory;
+    selfObj['Module'] = secondModuleSeed;
+    resolveFirstFactory?.({} as WasmModule);
+    await firstCall;
+
+    expect(selfObj['ModuleFactory']).toBe(secondModuleFactory);
+    expect(selfObj['Module']).toBe(secondModuleSeed);
+  });
+
+  it('installs instantiateWasm hook on COS hit and merges into self.Module', async () => {
+    const manager: CrossOriginStorageManager = {
+      getFileHandle: jasmine
+        .createSpy<CrossOriginStorageManager['getFileHandle']>('getFileHandle')
+        .and.callFake(async () => ({
+          getFile: async () => makeBlobFromBytes(minimalWasmBytes),
+          createWritable: async () => createFakeWritable().writable,
+        })),
+    };
+    restoreNavigator = mockNavigatorCrossOriginStorage(manager);
+    const fetchSpy = jasmine.createSpy<typeof fetch>('fetch');
+    globalThis.fetch = fetchSpy;
+
+    let instantiatedInstance: WebAssembly.Instance | undefined;
+    let instantiatedModule: WebAssembly.Module | undefined;
+    const moduleFactory = Object.assign(
+      async (locator?: FileLocator) => {
+        expect(locator?.instantiateWasm).toBeDefined();
+        await new Promise<void>((resolve) => {
+          locator!.instantiateWasm!({}, (inst, mod) => {
+            instantiatedInstance = inst;
+            instantiatedModule = mod;
+            resolve();
+          });
+        });
+        return {} as WasmModule;
+      },
+      {wasmHash: minimalWasmHash},
+    );
+
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    selfObj['ModuleFactory'] = moduleFactory;
+    // Simulate assetLoaderScript populating self.Module.
+    selfObj['Module'] = {};
+
+    const lib = await createMediaPipeLib(FakeLib, null, null, null, {
+      locateFile: () => 'https://example.com/vision.wasm',
+      crossOriginStorage: '*',
+    });
+    expect(lib).toBeInstanceOf(FakeLib);
+    expect(instantiatedInstance).toBeInstanceOf(WebAssembly.Instance);
+    expect(instantiatedModule).toBeInstanceOf(WebAssembly.Module);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+    expect(selfObj['Module']).toBeUndefined();
+  });
+
+  it('rejects before calling ModuleFactory when Wasm hash check or compile fails', async () => {
+    const manager: CrossOriginStorageManager = {
+      getFileHandle: jasmine
+        .createSpy<CrossOriginStorageManager['getFileHandle']>('getFileHandle')
+        .and.callFake(
+          async (
+            _hash: CrossOriginStorageHash,
+            opts?: CrossOriginStorageGetFileHandleOptions,
+          ) => {
+            if (!opts?.create) {
+              throw makeDomError('NotFoundError');
+            }
+            const capture = createFakeWritable(() => {
+              throw makeDomError('DataError');
+            });
+            return {
+              getFile: async () => makeBlobFromBytes(minimalWasmBytes),
+              createWritable: async () => capture.writable,
+            };
+          },
+        ),
+    };
+    restoreNavigator = mockNavigatorCrossOriginStorage(manager);
+    const wrongBytes = new Uint8Array([1, 2, 3, 4]);
+    globalThis.fetch = jasmine
+      .createSpy<typeof fetch>('fetch')
+      .and.resolveTo(new Response(new Uint8Array(wrongBytes)));
+
+    const moduleFactorySpy =
+      jasmine.createSpy<(locator?: FileLocator) => Promise<WasmModule>>(
+        'ModuleFactory',
+      );
+    const selfObj = (globalThis as unknown as {self: Record<string, unknown>})
+      .self;
+    selfObj['ModuleFactory'] = Object.assign(moduleFactorySpy, {
+      wasmHash: minimalWasmHash,
+    });
+    selfObj['Module'] = {};
+
+    await expectAsync(
+      createMediaPipeLib(FakeLib, null, null, null, {
+        locateFile: () => 'https://example.com/mismatched.wasm',
+        crossOriginStorage: '*',
+      }),
+    ).toBeRejectedWithError(
+      new RegExp(`https://example\\.com/mismatched\\.wasm.*${minimalWasmHash}`),
+    );
+    expect(moduleFactorySpy).not.toHaveBeenCalled();
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+    expect(selfObj['Module']).toBeUndefined();
+
+    // Verify invalid Wasm bytes fail WebAssembly.compile before ModuleFactory.
+    restoreNavigator();
+    restoreNavigator = mockNavigatorCrossOriginStorage({
+      getFileHandle: jasmine
+        .createSpy<CrossOriginStorageManager['getFileHandle']>('getFileHandle')
+        .and.callFake(async () => ({
+          getFile: async () => makeBlobFromBytes(wrongBytes),
+          createWritable: async () => createFakeWritable().writable,
+        })),
+    });
+    selfObj['ModuleFactory'] = Object.assign(moduleFactorySpy, {
+      wasmHash: minimalWasmHash,
+    });
+    selfObj['Module'] = {};
+
+    await expectAsync(
+      createMediaPipeLib(FakeLib, null, null, null, {
+        locateFile: () => 'https://example.com/corrupt.wasm',
+        crossOriginStorage: '*',
+      }),
+    ).toBeRejectedWithError(WebAssembly.CompileError);
+    expect(moduleFactorySpy).not.toHaveBeenCalled();
+    expect(selfObj['ModuleFactory']).toBeUndefined();
+    expect(selfObj['Module']).toBeUndefined();
   });
 });
