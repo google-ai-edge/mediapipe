@@ -11,10 +11,10 @@ import "mediapipe/framework/formats/image_format.proto";
 // 2) Scale and convert the image to fit inside target_width x target_height
 //    using the specified scaling algorithm.  (maintaining the aspect
 //    ratio if preserve_aspect_ratio is true).
-// The output width and height will be divisible by 2, by default. It is
-// possible to output width and height that are odd numbers when the output
-// format is SRGB and the aspect ratio is left unpreserved. See
-// scale_to_multiple_of for details.
+// The output width and height will be divisible by 2, by default (unless a
+// dimension is clamped to 1 or upscaling is disallowed on an odd-sized input).
+// Odd output dimensions can also be configured when the aspect ratio is left
+// unpreserved; see scale_to_multiple_of for details.
 message ScaleImageCalculatorOptions {
   extend CalculatorOptions {
     optional ScaleImageCalculatorOptions ext = 66237115;
@@ -107,7 +107,6 @@ message ScaleImageCalculatorOptions {
   // preserve_aspect_ratio must be false and the target width and height will be
   // rounded-down to multiples of the given value. If set to any value less than
   // 1, it will be treated like 1.
-  // NOTE: If set to an odd number, the output format must be SRGB.
   optional int32 scale_to_multiple_of = 13 [default = 2];
 
   // If true, assume the input YUV is BT.709 (this is the HDTV standard, so most

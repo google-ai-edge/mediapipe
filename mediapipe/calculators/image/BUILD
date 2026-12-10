@@ -503,6 +503,7 @@ cc_test(
         "//mediapipe/framework:packet",
         "//mediapipe/framework:timestamp",
         "//mediapipe/framework/formats:image_frame",
+        "//mediapipe/framework/formats:video_stream_header",
         "//mediapipe/framework/formats:yuv_image",
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/framework/port:parse_text_proto",
