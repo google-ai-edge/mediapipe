@@ -87,3 +87,51 @@ del interactive_segmenter
 del object_detector
 del pose_landmarker
 del mediapipe
+
+# Explicitly list public exports so side-effect submodules (such as
+# `gesture_recognizer_result`) are excluded from API docs without removing
+# runtime attributes. Keep in sync with the public exports above.
+__all__ = [
+    "FaceDetector",
+    "FaceDetectorOptions",
+    "FaceDetectorResult",
+    "FaceLandmarker",
+    "FaceLandmarkerOptions",
+    "FaceLandmarkerResult",
+    "FaceLandmarksConnections",
+    "GestureRecognizer",
+    "GestureRecognizerOptions",
+    "GestureRecognizerResult",
+    "HandLandmarker",
+    "HandLandmarkerOptions",
+    "HandLandmarkerResult",
+    "HandLandmarksConnections",
+    "HolisticLandmarker",
+    "HolisticLandmarkerOptions",
+    "HolisticLandmarkerResult",
+    "ImageClassifier",
+    "ImageClassifierOptions",
+    "ImageClassifierResult",
+    "ImageEmbedder",
+    "ImageEmbedderOptions",
+    "ImageEmbedderResult",
+    "ImageProcessingOptions",
+    "ImageSegmenter",
+    "ImageSegmenterOptions",
+    "InteractiveSegmenter",
+    "InteractiveSegmenterBrushMode",
+    "InteractiveSegmenterOptions",
+    "InteractiveSegmenterStroke",
+    "InteractiveSegmenterStrokePoint",
+    "ObjectDetector",
+    "ObjectDetectorOptions",
+    "ObjectDetectorResult",
+    "PoseLandmark",
+    "PoseLandmarker",
+    "PoseLandmarkerOptions",
+    "PoseLandmarkerResult",
+    "PoseLandmarksConnections",
+    "RunningMode",
+    "drawing_styles",
+    "drawing_utils",
+]

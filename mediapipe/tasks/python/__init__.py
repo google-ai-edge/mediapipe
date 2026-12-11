@@ -12,7 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""MediaPipe Tasks API."""
+"""MediaPipe Tasks API.
+
+Access symbols as attributes on `mediapipe` (`import mediapipe as mp;
+mp.tasks.vision.ImageProcessingOptions`), or import submodules directly from
+`mediapipe.tasks.python` (`from mediapipe.tasks.python import vision`).
+"""
 
 from . import audio
 from . import components

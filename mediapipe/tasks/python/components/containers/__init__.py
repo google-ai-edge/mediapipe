@@ -20,6 +20,7 @@ import mediapipe.tasks.python.components.containers.category
 import mediapipe.tasks.python.components.containers.classification_result
 import mediapipe.tasks.python.components.containers.detections
 import mediapipe.tasks.python.components.containers.embedding_result
+import mediapipe.tasks.python.components.containers.keypoint
 import mediapipe.tasks.python.components.containers.landmark
 import mediapipe.tasks.python.components.containers.landmark_detection_result
 import mediapipe.tasks.python.components.containers.rect
@@ -35,12 +36,17 @@ DetectionResult = detections.DetectionResult
 Embedding = embedding_result.Embedding
 EmbeddingResult = embedding_result.EmbeddingResult
 Landmark = landmark.Landmark
+NormalizedKeypoint = keypoint.NormalizedKeypoint
 NormalizedLandmark = landmark.NormalizedLandmark
 LandmarksDetectionResult = landmark_detection_result.LandmarksDetectionResult
 Rect = rect.Rect
+RectF = rect.RectF
 NormalizedRect = rect.NormalizedRect
 
 # Remove unnecessary modules to avoid duplication in API docs.
+# Keep `keypoint` accessible at runtime for backward compatibility with
+# `mp.tasks.components.containers.keypoint.NormalizedKeypoint`; `__all__`
+# excludes it from API docs.
 del audio_data
 del bounding_box
 del category
@@ -51,3 +57,24 @@ del landmark
 del landmark_detection_result
 del rect
 del mediapipe
+
+# Keep in sync with the public exports above.
+__all__ = [
+    "AudioData",
+    "AudioDataFormat",
+    "BoundingBox",
+    "Category",
+    "ClassificationResult",
+    "Classifications",
+    "Detection",
+    "DetectionResult",
+    "Embedding",
+    "EmbeddingResult",
+    "Landmark",
+    "LandmarksDetectionResult",
+    "NormalizedKeypoint",
+    "NormalizedLandmark",
+    "NormalizedRect",
+    "Rect",
+    "RectF",
+]
