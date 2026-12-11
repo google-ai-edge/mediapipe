@@ -37,16 +37,16 @@ and also as a "proto" provider, for use by any rules that would normally depend
 on proto_library.
 
 The dependency tree is explored using an aspect, transitive_protos_aspect. This
-aspect propagates across two attributes, "deps" and "hdrs". The latter is used
-for compatibility with portable_proto_library; see comments below and in that
-file for more details.
+aspect propagates across "deps", "implementation_deps", "option_deps" and
+"hdrs". "hdrs" is used for compatibility with portable_proto_library; see
+comments below and in that file for more details.
 
 At each visited node in the tree, the aspect collects protos:
 - direct_sources from the proto provider in the current node. This is filled in
   by proto_library nodes, and also by piggyback_header nodes (see
   portable_proto_build_defs.bzl).
-- protos from the transitive_protos provider in dependency nodes, found from
-  both the "deps" and the "hdrs" aspect.
+- protos from the transitive_protos provider in dependency nodes, found through
+  any of these attributes.
 Then it puts all the protos in the protos field of the transitive_protos
 provider which it generates. This is how each node sends its gathered protos up
 the tree.
@@ -121,6 +121,7 @@ def _transitive_protos_aspect_impl(target, ctx):
         descriptors = []
 
     deps = ctx.rule.attr.deps[:] if hasattr(ctx.rule.attr, "deps") else []
+    deps += getattr(ctx.rule.attr, "implementation_deps", [])
     option_deps = ctx.rule.attr.option_deps[:] if hasattr(ctx.rule.attr, "option_deps") else []
 
     proto_libs = []
@@ -141,7 +142,7 @@ def _transitive_protos_aspect_impl(target, ctx):
 
 transitive_protos_aspect = aspect(
     implementation = _transitive_protos_aspect_impl,
-    attr_aspects = ["deps", "option_deps", "hdrs"],
+    attr_aspects = ["deps", "implementation_deps", "option_deps", "hdrs"],
     attrs = {},
 )
 
