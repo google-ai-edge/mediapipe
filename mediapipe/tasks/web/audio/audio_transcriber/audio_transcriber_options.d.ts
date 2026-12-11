@@ -43,9 +43,17 @@ export declare interface AudioTranscriberOptions extends TaskRunnerOptions {
   modelArchitecture?: AudioTranscriberModelArchitecture | number;
 
   /**
-   * Optional system or user prompt override for generative ASR models.
+   * Optional system or user prompt override for generative ASR models. Mutually
+   * exclusive with `language`.
    */
   prompt?: string;
+
+  /**
+   * Optional BCP-47 language tag (e.g. `'en-US'`, `'fr'`, `'ja-JP'`) to pin
+   * generative ASR decoding to a specific spoken language. Mutually exclusive
+   * with `prompt`. Ignored on Omni models.
+   */
+  language?: string;
 
   /**
    * Optional byte length of `baseOptions.modelAssetBuffer` when provided as a

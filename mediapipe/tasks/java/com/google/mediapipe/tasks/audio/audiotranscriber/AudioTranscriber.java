@@ -103,6 +103,7 @@ public final class AudioTranscriber implements AutoCloseable {
             delegate,
             options.modelArchitecture().value(),
             options.prompt().orElse(null),
+            options.language().orElse(null),
             options.cacheDir().orElse(null),
             appId,
             appVersion);
@@ -223,8 +224,18 @@ public final class AudioTranscriber implements AutoCloseable {
       /** Sets the model architecture family (defaults to {@link ModelArchitecture#AUTO}). */
       public abstract Builder setModelArchitecture(ModelArchitecture modelArchitecture);
 
-      /** Sets the optional system/user prompt override for generative ASR models. */
+      /**
+       * Sets the optional system/user prompt override for generative ASR models. Mutually exclusive
+       * with {@link #setLanguage}.
+       */
       public abstract Builder setPrompt(String prompt);
+
+      /**
+       * Sets an optional BCP-47 language tag (e.g. {@code "en-US"}, {@code "fr"}, {@code "ja-JP"})
+       * to pin generative ASR decoding to a specific spoken language. Mutually exclusive with
+       * {@link #setPrompt}. Ignored on Omni models.
+       */
+      public abstract Builder setLanguage(String language);
 
       /** Sets the optional directory path for caching compiled model artifacts. */
       public abstract Builder setCacheDir(String cacheDir);
@@ -239,6 +250,12 @@ public final class AudioTranscriber implements AutoCloseable {
           throw new IllegalArgumentException(
               "sampleRateHz must be positive, got: " + options.sampleRateHz());
         }
+        boolean hasPrompt = !options.prompt().orElse("").isEmpty();
+        boolean hasLanguage = !options.language().orElse("").isEmpty();
+        if (hasPrompt && hasLanguage) {
+          throw new IllegalArgumentException(
+              "Cannot set both prompt and language in AudioTranscriberOptions.");
+        }
         return options;
       }
     }
@@ -252,6 +269,8 @@ public final class AudioTranscriber implements AutoCloseable {
     public abstract ModelArchitecture modelArchitecture();
 
     public abstract Optional<String> prompt();
+
+    public abstract Optional<String> language();
 
     public abstract Optional<String> cacheDir();
 
@@ -271,6 +290,7 @@ public final class AudioTranscriber implements AutoCloseable {
       int delegate,
       int modelArchitecture,
       String prompt,
+      String language,
       String cacheDir,
       String appId,
       String appVersion);

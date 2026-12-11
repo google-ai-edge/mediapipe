@@ -52,8 +52,13 @@ public struct AudioTranscriberOptions: Sendable, Equatable, Hashable {
   /// Backend model architecture family used by the transcriber.
   public var modelArchitecture: AudioTranscriberModelArchitecture
 
-  /// Optional prompt override for generative ASR models.
+  /// Optional prompt override for generative ASR models. Mutually exclusive with `language`.
   public var prompt: String?
+
+  /// Optional BCP-47 language tag (e.g., `"en-US"`, `"fr"`, `"ja-JP"`) to pin generative ASR
+  /// decoding to a specific spoken language. Mutually exclusive with `prompt`. Ignored on Omni
+  /// models.
+  public var language: String?
 
   /// Optional directory path for caching compiled model artifacts (`":nocache"` disables caching).
   public var cacheDirectory: String?
@@ -65,6 +70,7 @@ public struct AudioTranscriberOptions: Sendable, Equatable, Hashable {
     enableInterimResults: Bool = false,
     modelArchitecture: AudioTranscriberModelArchitecture = .auto,
     prompt: String? = nil,
+    language: String? = nil,
     cacheDirectory: String? = nil
   ) {
     self.baseOptions = baseOptions
@@ -72,6 +78,7 @@ public struct AudioTranscriberOptions: Sendable, Equatable, Hashable {
     self.enableInterimResults = enableInterimResults
     self.modelArchitecture = modelArchitecture
     self.prompt = prompt
+    self.language = language
     self.cacheDirectory = cacheDirectory
   }
 
@@ -86,18 +93,22 @@ public struct AudioTranscriberOptions: Sendable, Equatable, Hashable {
       )
     }
     let optionalPrompt = (prompt?.isEmpty == false) ? prompt : nil
+    let optionalLanguage = (language?.isEmpty == false) ? language : nil
     let optionalCacheDirectory = (cacheDirectory?.isEmpty == false) ? cacheDirectory : nil
     return try baseOptions.withCOptions { cBaseOptions in
       try optionalPrompt.withCString { promptPtr in
-        try optionalCacheDirectory.withCString { cacheDirPtr in
-          var cOptions = MpAudioTranscriberOptions()
-          cOptions.base_options = cBaseOptions
-          cOptions.sample_rate_hz = cSampleRate
-          cOptions.enable_interim_results = enableInterimResults
-          cOptions.model_architecture = modelArchitecture.cModelArchitecture
-          cOptions.prompt = promptPtr
-          cOptions.cache_dir = cacheDirPtr
-          return try body(cOptions)
+        try optionalLanguage.withCString { languagePtr in
+          try optionalCacheDirectory.withCString { cacheDirPtr in
+            var cOptions = MpAudioTranscriberOptions()
+            cOptions.base_options = cBaseOptions
+            cOptions.sample_rate_hz = cSampleRate
+            cOptions.enable_interim_results = enableInterimResults
+            cOptions.model_architecture = modelArchitecture.cModelArchitecture
+            cOptions.prompt = promptPtr
+            cOptions.language = languagePtr
+            cOptions.cache_dir = cacheDirPtr
+            return try body(cOptions)
+          }
         }
       }
     }

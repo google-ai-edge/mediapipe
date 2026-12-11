@@ -68,6 +68,7 @@ declare interface AudioTranscriberWasmModule {
     enableInterimResults: boolean,
     modelArchitecture: number,
     prompt: string,
+    language: string,
   ): Promise<number>;
 
   deleteAudioTranscriber(transcriberPtr: number): void;
@@ -87,6 +88,8 @@ declare interface AudioTranscriberWasmModule {
   validateAudioTranscriberOptions?(
     sampleRateHz: number,
     modelArchitecture: number,
+    prompt: string,
+    language: string,
   ): void;
 }
 
@@ -145,6 +148,7 @@ export class AudioTranscriber extends TaskRunner {
   private enableInterimResults = false;
   private modelArchitecture = 0;
   private prompt = '';
+  private language = '';
   private transcriberPtr = 0;
   private isClosed = false;
   private activeWork = 0;
@@ -311,18 +315,22 @@ export class AudioTranscriber extends TaskRunner {
     const enableInterimResults = options.enableInterimResults ?? false;
     const modelArchitecture = parseModelArchitecture(options.modelArchitecture);
     const prompt = options.prompt ?? '';
+    const language = options.language ?? '';
 
     const wasmModule = this.graphRunner
       .wasmModule as unknown as AudioTranscriberWasmModule;
     wasmModule.validateAudioTranscriberOptions?.(
       sampleRateHz,
       modelArchitecture,
+      prompt,
+      language,
     );
 
     this.sampleRateHz = sampleRateHz;
     this.enableInterimResults = enableInterimResults;
     this.modelArchitecture = modelArchitecture;
     this.prompt = prompt;
+    this.language = language;
 
     this.activeWork++;
     const initPromise = this.initializeEngine(wasmModule, options);
@@ -371,6 +379,7 @@ export class AudioTranscriber extends TaskRunner {
         this.enableInterimResults,
         this.modelArchitecture,
         this.prompt,
+        this.language,
       );
       if (this.isClosed) {
         if (ptr !== 0) {

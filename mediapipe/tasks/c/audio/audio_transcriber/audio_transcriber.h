@@ -57,10 +57,17 @@ struct MpAudioTranscriberOptions {
   enum MpAudioTranscriberModelArchitecture model_architecture;
 
   // Optional system/user prompt override for generative ASR models (nullable).
+  // Mutually exclusive with `language`.
   const char* prompt;
 
   // Optional directory path for caching compiled model artifacts (nullable).
   const char* cache_dir;
+
+  // Optional BCP-47 language tag (e.g. "en-US", "fr", "ja-JP") to pin
+  // generative ASR decoding to a specific spoken language (nullable; empty or
+  // NULL uses automatic multilingual mode). Mutually exclusive with `prompt`.
+  // Ignored on Omni models.
+  const char* language;
 };
 
 // The result of an AudioTranscriber invocation.

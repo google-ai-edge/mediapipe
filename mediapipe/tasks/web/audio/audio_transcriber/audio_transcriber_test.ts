@@ -141,6 +141,8 @@ describe('AudioTranscriber', () => {
     expect(mockModule['validateAudioTranscriberOptions']).toHaveBeenCalledWith(
       16000,
       0,
+      '',
+      '',
     );
     expect(mockModule['createAudioTranscriber']).toHaveBeenCalledWith(
       '/model.litertlm',
@@ -148,6 +150,7 @@ describe('AudioTranscriber', () => {
       16000,
       false,
       0,
+      '',
       '',
     );
   });
@@ -176,7 +179,7 @@ describe('AudioTranscriber', () => {
       );
       expect(
         gpuTranscriber.mockModule['createAudioTranscriber'],
-      ).toHaveBeenCalledWith('/model.litertlm', 0, 16000, false, 0, '');
+      ).toHaveBeenCalledWith('/model.litertlm', 0, 16000, false, 0, '', '');
 
       await gpuTranscriber.transcribe(new Float32Array([0.1, 0.2]));
       expect(fakeLogger.recordGpuInputArrival).toHaveBeenCalledWith(0);
@@ -252,8 +255,11 @@ describe('AudioTranscriber', () => {
       sampleRateHz: 24000,
       enableInterimResults: true,
       modelArchitecture: 'OMNI',
-      prompt: 'Transcribe English audio:',
+      prompt: 'Custom prompt',
     });
+    expect(
+      customTranscriber.mockModule['validateAudioTranscriberOptions'],
+    ).toHaveBeenCalledWith(24000, 1, 'Custom prompt', '');
     expect(
       customTranscriber.mockModule['createAudioTranscriber'],
     ).toHaveBeenCalledWith(
@@ -262,9 +268,25 @@ describe('AudioTranscriber', () => {
       24000,
       true,
       1,
-      'Transcribe English audio:',
+      'Custom prompt',
+      '',
     );
     customTranscriber.close();
+  });
+
+  it('forwards language option to validation and creation', async () => {
+    const languageTranscriber = await AudioTranscriberFake.create({
+      baseOptions: {delegate: 'CPU'},
+      sampleRateHz: 16000,
+      language: 'en-US',
+    });
+    expect(
+      languageTranscriber.mockModule['validateAudioTranscriberOptions'],
+    ).toHaveBeenCalledWith(16000, 0, '', 'en-US');
+    expect(
+      languageTranscriber.mockModule['createAudioTranscriber'],
+    ).toHaveBeenCalledWith('/model.litertlm', -1, 16000, false, 0, '', 'en-US');
+    languageTranscriber.close();
   });
 
   it('transcribes unary and streaming audio chunks and finishes stream', async () => {
@@ -415,6 +437,7 @@ describe('AudioTranscriber', () => {
       16000,
       false,
       0,
+      '',
       '',
     );
     bufferTranscriber.close();

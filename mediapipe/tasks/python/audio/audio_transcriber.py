@@ -60,6 +60,7 @@ class _MpAudioTranscriberOptionsC(ctypes.Structure):
       ('model_architecture', ctypes.c_int),
       ('prompt', ctypes.c_char_p),
       ('cache_dir', ctypes.c_char_p),
+      ('language', ctypes.c_char_p),
   ]
 
 
@@ -170,8 +171,12 @@ class AudioTranscriberOptions:
     model_architecture: ASR model family routing (`AUTO`, `OMNI`, or
       `TINY_GEMMA`).
     prompt: Optional decoding prompt override; `None` uses the model default.
+      Mutually exclusive with `language`.
     cache_dir: Optional directory path for compiled weight/program caches;
       `None` disables disk caching.
+    language: Optional BCP-47 language tag (e.g. `'en-US'`, `'fr'`, `'ja-JP'`)
+      to pin generative ASR decoding to a specific spoken language. Mutually
+      exclusive with `prompt`. Ignored on Omni models.
   """
 
   base_options: _BaseOptions
@@ -180,6 +185,7 @@ class AudioTranscriberOptions:
   model_architecture: ModelArchitecture = ModelArchitecture.AUTO
   prompt: Optional[str] = None
   cache_dir: Optional[str] = None
+  language: Optional[str] = None
 
 
 class AudioTranscriber:
@@ -202,6 +208,9 @@ class AudioTranscriber:
     lib = _get_lib()
     c_base = options.base_options.to_ctypes()
     prompt_bytes = options.prompt.encode('utf-8') if options.prompt else None
+    language_bytes = (
+        options.language.encode('utf-8') if options.language else None
+    )
     cache_bytes = (
         options.cache_dir.encode('utf-8') if options.cache_dir else None
     )
@@ -211,6 +220,7 @@ class AudioTranscriber:
         enable_interim_results=options.enable_interim_results,
         model_architecture=int(options.model_architecture),
         prompt=prompt_bytes,
+        language=language_bytes,
         cache_dir=cache_bytes,
     )
     handle = ctypes.c_void_p()
@@ -227,13 +237,27 @@ class AudioTranscriber:
       model_path: str,
       delegate: _BaseOptions.Delegate = _BaseOptions.Delegate.CPU,
       sample_rate_hz: int = 16000,
+      language: Optional[str] = None,
   ) -> 'AudioTranscriber':
-    """Creates an AudioTranscriber from a `.litertlm` model path."""
+    """Creates an AudioTranscriber from a `.litertlm` model path.
+
+    Args:
+      model_path: Path to the `.litertlm` model file.
+      delegate: Execution delegate (CPU or GPU).
+      sample_rate_hz: Input audio sample rate in Hz.
+      language: Optional BCP-47 language tag (e.g. `"en-US"`) to pin ASR
+        decoding to a specific language. When `None`, uses automatic
+        multilingual mode.
+
+    Returns:
+      An initialized `AudioTranscriber` instance.
+    """
     opts = AudioTranscriberOptions(
         base_options=_BaseOptions(
             model_asset_path=model_path, delegate=delegate
         ),
         sample_rate_hz=sample_rate_hz,
+        language=language,
     )
     return cls.create_from_options(opts)
 
