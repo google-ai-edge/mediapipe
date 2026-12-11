@@ -177,6 +177,23 @@ package struct VisionTaskRunner: Sendable {
 /// Decodes `CResult` synchronously before the C pointers expire and delivers the outcome on a
 /// private serial queue.
 package final class VisionLiveStreamContext<CResult>: Sendable {
+  /// Thread-safe monotonic reset epoch counter. Uses `@unchecked Sendable` with `NSLock` because
+  /// all mutable state (`epoch`) is lock-guarded and `OSAllocatedUnfairLock` is unavailable on
+  /// older Apple deployment targets and Linux host tests.
+  private final class EpochState: @unchecked Sendable {
+    private let lock = NSLock()
+    private var epoch: UInt64 = 0
+
+    var current: UInt64 {
+      lock.withLock { epoch }
+    }
+
+    func advance() {
+      lock.withLock { epoch &+= 1 }
+    }
+  }
+
+  private let epochState: EpochState
   private let deliver:
     @Sendable (MpStatus, UnsafePointer<CChar>?, UnsafePointer<CResult>?, MpImagePtr?, Int64) -> Void
 
@@ -187,10 +204,13 @@ package final class VisionLiveStreamContext<CResult>: Sendable {
     decode: @escaping @Sendable (UnsafePointer<CResult>, MpImagePtr?, Int) throws -> SwiftResult,
     handler: @escaping @Sendable (Result<SwiftResult, any Error>, Int) -> Void
   ) {
+    let epochState = EpochState()
+    self.epochState = epochState
     let queue = DispatchQueue(
       label: "com.mediapipe.tasks.vision.\(queueLabelSuffix).\(UUID().uuidString)"
     )
     deliver = { status, errorMessage, cResult, cImage, timestampMs in
+      let deliveryEpoch = epochState.current
       let timestamp = Int(clamping: timestampMs)
       let outcome: Result<SwiftResult, any Error>
       if status != kMpOk {
@@ -209,8 +229,16 @@ package final class VisionLiveStreamContext<CResult>: Sendable {
           TasksError.internalError("Live-stream callback received kMpOk with a null result.")
         )
       }
-      queue.async { handler(outcome, timestamp) }
+      queue.async {
+        guard epochState.current == deliveryEpoch else { return }
+        handler(outcome, timestamp)
+      }
     }
+  }
+
+  /// Drops any results or errors that were already received and queued before this call.
+  package func invalidatePendingResults() {
+    epochState.advance()
   }
 
   /// The value for `result_callback_user_data` in the C options. Does not retain `self`.

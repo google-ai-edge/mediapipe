@@ -393,6 +393,59 @@ struct VisionCoreTests {
   }
 
   @Test
+  func `VisionLiveStreamContext drops results and errors invalidated before delivery`() async {
+    let gate = DispatchSemaphore(value: 0)
+    let (deliveredStream, deliveredContinuation) = AsyncStream<Int>.makeStream()
+
+    let context = VisionLiveStreamContext<MpRectF>(
+      queueLabelSuffix: "test_invalidate",
+      decode: { rectPtr, _, _ in rectPtr.pointee.left },
+      handler: { _, ts in
+        deliveredContinuation.yield(ts)
+        if ts == 1 {
+          gate.wait()
+        }
+      }
+    )
+
+    var iterator = deliveredStream.makeAsyncIterator()
+    var rect = MpRectF(left: 0.5, top: 0.0, bottom: 1.0, right: 1.0)
+    defer { gate.signal() }
+
+    // Block the serial queue inside the handler for ts=1 so ts=2 (result) and ts=3 (error) stay
+    // queued when `invalidatePendingResults()` runs.
+    withExtendedLifetime(context) {
+      withUnsafePointer(to: &rect) { rectPtr in
+        VisionLiveStreamContext.receive(
+          userData: context.userData, status: kMpOk, errorMessage: nil, result: rectPtr,
+          image: nil, timestampMs: 1)
+      }
+    }
+    #expect(await iterator.next() == 1)
+
+    withExtendedLifetime(context) {
+      withUnsafePointer(to: &rect) { rectPtr in
+        VisionLiveStreamContext.receive(
+          userData: context.userData, status: kMpOk, errorMessage: nil, result: rectPtr,
+          image: nil, timestampMs: 2)
+        "stale error".withCString { msg in
+          VisionLiveStreamContext<MpRectF>.receive(
+            userData: context.userData, status: kMpInternal, errorMessage: msg, result: nil,
+            image: nil, timestampMs: 3)
+        }
+        context.invalidatePendingResults()
+        // Post-invalidation result must still be delivered.
+        VisionLiveStreamContext.receive(
+          userData: context.userData, status: kMpOk, errorMessage: nil, result: rectPtr,
+          image: nil, timestampMs: 4)
+      }
+    }
+    gate.signal()
+
+    #expect(await iterator.next() == 4)
+  }
+
+  @Test
   func `MPImage cMaskImage converts VEC32F1 and SRGBA with stride and orientation`() throws {
     let vecFloats: [Float] = [0.0, 0.25, 0.5, 0.75, 0.125, 1.0]
 
