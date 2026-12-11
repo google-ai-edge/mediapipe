@@ -38,6 +38,20 @@ export declare interface DecisionContextInput {
 export type InputPrompt = 'CLASSIFICATION' | 'NONE';
 
 /**
+ * Candidate scoring mode for categorical choice questions.
+ * - `'AUTO'`: Library-selected scoring strategy (default).
+ * - `'SINGLE_TOKEN'`: Fast O(1) single-pass surrogate token scoring.
+ * - `'FULL_OPTION'`: Shared-prefix full-option scoring.
+ * - `'ANCHORED_TOURNAMENT'`: Shared-anchor tournament scoring across
+ *   overlapping heats of <= 20 options.
+ */
+export type ScoringMode =
+  | 'AUTO'
+  | 'SINGLE_TOKEN'
+  | 'FULL_OPTION'
+  | 'ANCHORED_TOURNAMENT';
+
+/**
  * A single candidate option for binary, categorical, or ordinal questions.
  */
 export declare interface ClassifierOption {
@@ -93,6 +107,11 @@ export declare interface ClassifierQuestion {
    * calibrated temperature is used.
    */
   temperature?: number;
+  /**
+   * Candidate scoring mode for categorical choice questions. Defaults to
+   * `'AUTO'`.
+   */
+  scoringMode?: ScoringMode;
   /** Whether to normalize against the empty-context ("[None]") prior. */
   normalizePrior?: boolean;
   /**
@@ -234,10 +253,9 @@ export declare interface ChoiceQuestion {
   /** Optional domain or schema context prepended to instructions. */
   context?: string;
   /**
-   * Scoring mode (0=SCORING_AUTO, 1=SCORING_SINGLE_TOKEN,
-   * 2=SCORING_FULL_OPTION). Defaults to 0 (SCORING_AUTO).
+   * Candidate scoring mode for choice options. Defaults to `'AUTO'`.
    */
-  scoringMode?: number;
+  scoringMode?: ScoringMode;
   /**
    * Subtracts the memoized empty-context ("[None]") prior distribution in
    * log-probability space to eliminate positional or label bias.

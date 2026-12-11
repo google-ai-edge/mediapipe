@@ -39,6 +39,7 @@ import type {
   DecisionMakerOptions,
   InputPrompt,
   ScoreQuestion,
+  ScoringMode,
 } from './decision_maker_options';
 import type {
   BooleanResult,
@@ -68,6 +69,7 @@ export type {
   InputPrompt,
   ScoreQuestion,
   ScoreResult,
+  ScoringMode,
 };
 
 /**
@@ -85,6 +87,10 @@ const CPU_DELEGATE_BACKEND_TYPE = -1;
 
 type RawWasmChoiceResult = Omit<ChoiceResult, 'predictionSet'> & {
   predictionSet?: string[];
+};
+
+type WasmClassifierQuestion = Omit<ClassifierQuestion, 'scoringMode'> & {
+  scoringMode?: number;
 };
 
 /**
@@ -221,7 +227,7 @@ declare interface DecisionMakerWasmModule {
   prewarmSchema?(
     makerPtr: number,
     schemaContext: string,
-    questions: ClassifierQuestion[],
+    questions: WasmClassifierQuestion[],
   ): Promise<boolean>;
 
   exportFittedHeadBoolean?(
@@ -246,21 +252,21 @@ declare interface DecisionMakerWasmModule {
   exportFittedHeads?(
     makerPtr: number,
     schemaContext: string,
-    questions: ClassifierQuestion[],
+    questions: WasmClassifierQuestion[],
   ): Promise<Record<string, Uint8Array>>;
 
   evaluateSchema(
     makerPtr: number,
     text: string,
     schemaContext: string,
-    questions: ClassifierQuestion[],
+    questions: WasmClassifierQuestion[],
   ): Promise<ClassifierResult>;
 
   evaluateContextSchema(
     makerPtr: number,
     text: string,
     schemaContext: string,
-    questions: ClassifierQuestion[],
+    questions: WasmClassifierQuestion[],
     media: {imageBytes?: Uint8Array; audioSamples?: Float32Array},
   ): Promise<ClassifierResult>;
 }
@@ -273,13 +279,48 @@ declare interface WasmBooleanExamples {
   inputPrompt?: InputPrompt;
 }
 
-/** Example fields passed to the Wasm Choice functions. */
+/** Example and choice option fields passed to the Wasm Choice functions. */
 declare interface WasmChoiceExamples {
   /** Choice key to examples; empty when the question has no examples. */
   examples: Record<string, string[]>;
   /** Unset leaves the prompt unspecified. */
   inputPrompt?: InputPrompt;
   balanceClassWeights: boolean;
+  /** Mapped `MpChoiceScoringMode` integer when `scoringMode` is specified. */
+  scoringMode?: number;
+}
+
+const SCORING_MODE_TO_C_VALUE: Record<ScoringMode, number> = {
+  'AUTO': 0,
+  'SINGLE_TOKEN': 1,
+  'FULL_OPTION': 2,
+  'ANCHORED_TOURNAMENT': 3,
+};
+
+function mapScoringModeToNumber(scoringMode?: ScoringMode): number {
+  if (scoringMode == null) {
+    return SCORING_MODE_TO_C_VALUE['AUTO'];
+  }
+  const mapped = getOwn(SCORING_MODE_TO_C_VALUE, scoringMode);
+  if (mapped === undefined) {
+    throw new Error(`Unsupported scoringMode: ${String(scoringMode)}`);
+  }
+  return mapped;
+}
+
+function mapSchemaQuestionsForWasm(
+  questions: ClassifierQuestion[],
+): WasmClassifierQuestion[] {
+  return questions.map((question) => {
+    const {scoringMode, ...rest} = question;
+    if (scoringMode == null) {
+      return rest;
+    }
+    return {
+      ...rest,
+      scoringMode: mapScoringModeToNumber(scoringMode),
+    };
+  });
 }
 
 function hasBooleanExamples(question: {
@@ -381,10 +422,15 @@ function resolveChoiceExamples(
     throw new Error('ChoiceQuestion must contain at least 1 choice.');
   }
   validateChoiceExamples(keys, examples);
+  const scoringMode =
+    question.scoringMode !== undefined
+      ? mapScoringModeToNumber(question.scoringMode)
+      : undefined;
   return {
     examples,
     inputPrompt: question.inputPrompt,
     balanceClassWeights: question.balanceClassWeights ?? true,
+    ...(scoringMode !== undefined ? {scoringMode} : {}),
   };
 }
 
@@ -895,6 +941,7 @@ export class DecisionMaker extends TaskRunner {
     const questions = schema.questions ?? [];
     if (questions.length === 0) return;
     validateSchemaExamples(questions);
+    const wasmQuestions = mapSchemaQuestionsForWasm(questions);
     const wasmModule = this.graphRunner
       .wasmModule as unknown as DecisionMakerWasmModule;
     if (typeof wasmModule.prewarmSchema === 'function') {
@@ -902,7 +949,7 @@ export class DecisionMaker extends TaskRunner {
         wasmModule.prewarmSchema!(
           this.makerPtr,
           schema.context ?? '',
-          questions,
+          wasmQuestions,
         ),
       );
     } else {
@@ -911,7 +958,7 @@ export class DecisionMaker extends TaskRunner {
           this.makerPtr,
           '__PREWARM__',
           schema.context ?? '',
-          questions,
+          wasmQuestions,
         ),
       );
     }
@@ -977,6 +1024,9 @@ export class DecisionMaker extends TaskRunner {
           prompt: baseInstructions,
           options,
           temperature: question.temperature,
+          ...(question.scoringMode !== undefined
+            ? {scoringMode: question.scoringMode}
+            : {}),
           normalizePrior: question.normalizePrior,
           ...(question.inputPrompt !== undefined
             ? {inputPrompt: question.inputPrompt}
@@ -1179,6 +1229,9 @@ export class DecisionMaker extends TaskRunner {
       examples: examplesByKeySnapshot,
       inputPrompt: examples.inputPrompt,
       balanceClassWeights: examples.balanceClassWeights,
+      ...(examples.scoringMode !== undefined
+        ? {scoringMode: examples.scoringMode}
+        : {}),
     };
     const temperature = question.temperature ?? 0;
     const normalizePrior = question.normalizePrior ?? false;
@@ -1297,6 +1350,7 @@ export class DecisionMaker extends TaskRunner {
     if (questionsSnapshot.length === 0) {
       return {};
     }
+    const wasmQuestionsSnapshot = mapSchemaQuestionsForWasm(questionsSnapshot);
     const schemaContext = schema.context ?? '';
     const wasmModule = this.graphRunner
       .wasmModule as unknown as DecisionMakerWasmModule;
@@ -1310,7 +1364,7 @@ export class DecisionMaker extends TaskRunner {
       return wasmModule.exportFittedHeads!(
         this.makerPtr,
         schemaContext,
-        questionsSnapshot,
+        wasmQuestionsSnapshot,
       );
     });
   }
@@ -1914,6 +1968,7 @@ export class DecisionMaker extends TaskRunner {
       return {};
     }
     validateSchemaExamples(questions);
+    const wasmQuestions = mapSchemaQuestionsForWasm(questions);
     const hasOptionMedia = questions.some((q) =>
       (q.options ?? []).some(
         (o) =>
@@ -1928,7 +1983,7 @@ export class DecisionMaker extends TaskRunner {
               this.makerPtr,
               stateText,
               schemaContext ?? '',
-              questions,
+              wasmQuestions,
               {imageBytes: norm.imageBytes, audioSamples: norm.audioSamples},
             ),
           )
@@ -1937,7 +1992,7 @@ export class DecisionMaker extends TaskRunner {
               this.makerPtr,
               stateText,
               schemaContext ?? '',
-              questions,
+              wasmQuestions,
             ),
           );
     return enrichClassifierResult(raw, questions);

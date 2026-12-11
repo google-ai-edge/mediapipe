@@ -22,6 +22,7 @@ import {
   ChoiceResult,
   DecisionMaker,
   ScoreResult,
+  ScoringMode,
 } from './decision_maker';
 
 // Example arguments that the Wasm functions get for questions without examples.
@@ -2224,5 +2225,189 @@ describe('DecisionMaker', () => {
         ],
       }),
     ).toBeRejectedWithError('Decision is already closed.');
+  });
+
+  it('maps ScoringMode values to C API numbers across choice evaluation, batching, prewarm, and schema', async () => {
+    const criteria: Record<string, string> = {
+      'cloud': 'Complex cloud query',
+      'device': 'Fast on-device task',
+    };
+    const sampleImage = new Uint8Array([137, 80, 78, 71]);
+
+    await decisionMaker.evaluateChoice('Auto route', {
+      criteria,
+      scoringMode: 'AUTO',
+    });
+
+    expect(mockModule['evaluateChoice']).toHaveBeenCalledWith(
+      54321,
+      'Auto route',
+      criteria,
+      0,
+      '',
+      false,
+      {...NO_CHOICE_EXAMPLES, scoringMode: 0},
+    );
+
+    mockModule['evaluateChoice'].calls.reset();
+
+    await decisionMaker.evaluateChoice('Route this request', {
+      criteria,
+      temperature: 0.6,
+      instructions: 'Select route',
+      scoringMode: 'ANCHORED_TOURNAMENT',
+      normalizePrior: true,
+    });
+
+    expect(mockModule['evaluateChoice']).toHaveBeenCalledWith(
+      54321,
+      'Route this request',
+      criteria,
+      0.6,
+      'Select route',
+      true,
+      {...NO_CHOICE_EXAMPLES, scoringMode: 3},
+    );
+
+    await decisionMaker.evaluateChoice(
+      {text: 'Multimodal route', imageBytes: sampleImage},
+      {
+        criteria,
+        temperature: 0.5,
+        instructions: 'Select route',
+        scoringMode: 'FULL_OPTION',
+        normalizePrior: true,
+      },
+    );
+
+    expect(mockModule['evaluateContextChoice']).toHaveBeenCalledWith(
+      54321,
+      'Multimodal route',
+      criteria,
+      [],
+      0.5,
+      'Select route',
+      {imageBytes: sampleImage, audioSamples: undefined},
+      true,
+      {...NO_CHOICE_EXAMPLES, scoringMode: 2},
+    );
+
+    await decisionMaker.evaluateChoiceBatch(
+      ['item 1', 'item 2'],
+      {
+        criteria,
+        temperature: 0.4,
+        instructions: 'Batch route',
+        scoringMode: 'SINGLE_TOKEN',
+        normalizePrior: true,
+      },
+      'Batch prefix',
+    );
+
+    expect(mockModule['evaluateChoiceBatch']).toHaveBeenCalledWith(
+      54321,
+      ['item 1', 'item 2'],
+      criteria,
+      0.4,
+      'Batch route',
+      'Batch prefix',
+      true,
+      {...NO_CHOICE_EXAMPLES, scoringMode: 1},
+    );
+
+    mockModule['prewarmChoice'] = jasmine
+      .createSpy('prewarmChoice')
+      .and.resolveTo(true);
+
+    await decisionMaker.prewarmChoice({
+      criteria,
+      temperature: 0.3,
+      instructions: 'Prewarm route',
+      scoringMode: 'ANCHORED_TOURNAMENT',
+      normalizePrior: true,
+    });
+
+    expect(mockModule['prewarmChoice']).toHaveBeenCalledWith(
+      54321,
+      criteria,
+      [],
+      0.3,
+      'Prewarm route',
+      true,
+      {...NO_CHOICE_EXAMPLES, scoringMode: 3},
+    );
+
+    delete mockModule['prewarmChoice'];
+    mockModule['prewarmSchema'] = jasmine
+      .createSpy('prewarmSchema')
+      .and.resolveTo(true);
+
+    await decisionMaker.prewarmChoice({
+      criteria,
+      temperature: 0.3,
+      instructions: 'Fallback prewarm route',
+      scoringMode: 'FULL_OPTION',
+      normalizePrior: true,
+    });
+
+    expect(mockModule['prewarmSchema']).toHaveBeenCalledWith(54321, '', [
+      {
+        id: '__choice__',
+        type: 'choice',
+        prompt: 'Fallback prewarm route',
+        options: [
+          {label: 'cloud', description: 'Complex cloud query'},
+          {label: 'device', description: 'Fast on-device task'},
+        ],
+        temperature: 0.3,
+        scoringMode: 2,
+        normalizePrior: true,
+      },
+    ]);
+
+    mockModule['evaluateSchema'].calls.reset();
+
+    await decisionMaker.evaluate('Production outage', {
+      context: 'Support triage',
+      questions: [
+        {
+          id: 'route',
+          type: 'categorical',
+          prompt: 'Which queue?',
+          options: [
+            {label: 'cloud', description: 'Complex cloud query'},
+            {label: 'device', description: 'Fast on-device task'},
+          ],
+          scoringMode: 'ANCHORED_TOURNAMENT',
+          normalizePrior: true,
+        },
+      ],
+    });
+
+    expect(mockModule['evaluateSchema']).toHaveBeenCalledWith(
+      54321,
+      'Production outage',
+      'Support triage',
+      [
+        {
+          id: 'route',
+          type: 'categorical',
+          prompt: 'Which queue?',
+          options: [
+            {label: 'cloud', description: 'Complex cloud query'},
+            {label: 'device', description: 'Fast on-device task'},
+          ],
+          scoringMode: 3,
+          normalizePrior: true,
+        },
+      ],
+    );
+
+    expect(() =>
+      decisionMaker.evaluateChoice('Invalid mode', {
+        criteria,
+        scoringMode: 'INVALID' as unknown as ScoringMode,
+      }),
+    ).toThrowError('Unsupported scoringMode: INVALID');
   });
 });
