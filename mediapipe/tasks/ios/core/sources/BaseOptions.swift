@@ -29,6 +29,27 @@ public enum Delegate: Int, Sendable, Equatable, Hashable {
   /// Executes inference on the NPU / Neural Engine.
   case npu = 5
 
+  /// Whether this build and host OS support Apple Core AI / Neural Engine (NPU) execution.
+  ///
+  /// Returns `true` when Apple Core AI dispatch is enabled in this build (without NPU disabled by
+  /// build configuration) and the current process runs on an arm64 iOS 27.0+ device or arm64 macOS
+  /// 27.0+ host. Individual task targets must still link an NPU-capable runtime and load an
+  /// NPU-compiled model.
+  public static var isNPUAvailable: Bool {
+    #if !MEDIAPIPE_DISABLE_NPU && MEDIAPIPE_HAS_APPLE_COREAI_DISPATCH && arch(arm64)
+      #if os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
+        if #available(iOS 27.0, *) {
+          return true
+        }
+      #elseif os(macOS)
+        if #available(macOS 27.0, *) {
+          return true
+        }
+      #endif
+    #endif
+    return false
+  }
+
   /// The underlying C delegate representation.
   package var cDelegate: MpDelegate {
     switch self {

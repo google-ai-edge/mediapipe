@@ -46,6 +46,7 @@ final class MediaPipeTasksSPMSmokeTest: XCTestCase {
   private func verifySharedTypesUnambiguous() throws {
     let baseOptions = BaseOptions(modelAssetPath: "/nonexistent/smoke.task", delegate: .cpu)
     XCTAssertEqual(baseOptions.delegate, .cpu)
+    _ = Delegate.isNPUAvailable
 
     let error = TasksError.invalidArgument("smoke")
     XCTAssertEqual(error.code, .invalidArgument)

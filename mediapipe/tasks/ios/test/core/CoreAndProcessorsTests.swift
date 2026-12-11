@@ -99,12 +99,35 @@ struct CoreAndProcessorsTests {
     #expect(Delegate.default.rawValue == 0)
     #expect(Delegate.cpu.rawValue == 1)
     #expect(Delegate.gpu.rawValue == 2)
+    #expect(Delegate.npu.rawValue == 5)
     #expect(Delegate.default.cDelegate == MP_DELEGATE_DEFAULT)
     #expect(Delegate.default.cDelegate.rawValue == 0)
     #expect(Delegate.cpu.cDelegate == MP_DELEGATE_CPU)
     #expect(Delegate.cpu.cDelegate.rawValue == 1)
     #expect(Delegate.gpu.cDelegate == MP_DELEGATE_GPU)
     #expect(Delegate.gpu.cDelegate.rawValue == 2)
+    #expect(Delegate.npu.cDelegate == MP_DELEGATE_NPU)
+    #expect(Delegate.npu.cDelegate.rawValue == 5)
+  }
+
+  @Test
+  func `Delegate.isNPUAvailable matches compile-time and runtime Apple NPU gating`() {
+    var expected = false
+    #if !MEDIAPIPE_DISABLE_NPU && MEDIAPIPE_HAS_APPLE_COREAI_DISPATCH && arch(arm64)
+      #if os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
+        if #available(iOS 27.0, *) {
+          expected = true
+        }
+      #elseif os(macOS)
+        if #available(macOS 27.0, *) {
+          expected = true
+        }
+      #endif
+    #endif
+    #expect(Delegate.isNPUAvailable == expected)
+    #if os(Linux) || targetEnvironment(simulator) || targetEnvironment(macCatalyst) || !arch(arm64)
+      #expect(Delegate.isNPUAvailable == false)
+    #endif
   }
 
   @Test
