@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -57,14 +58,12 @@
 
 namespace mediapipe {
 
-#if !MEDIAPIPE_METAL_ENABLED
 namespace {
-// Extra bytes allocated after a malloc-backed CPU buffer. Matches XNNPACK's
-// XNN_EXTRA_BYTES, the number of bytes its kernels may read past the end of a
-// tensor.
+// Extra bytes allocated after CPU / virtual-memory tensor buffers. Matches
+// XNNPACK's XNN_EXTRA_BYTES, the number of bytes its kernels may read past the
+// end of a tensor.
 constexpr size_t kCpuBufferPaddingBytes = 16;
 }  // namespace
-#endif  // !MEDIAPIPE_METAL_ENABLED
 
 // Zero and negative values are not checked here.
 bool IsPowerOfTwo(int v) { return (v & (v - 1)) == 0; }
@@ -107,6 +106,16 @@ size_t AlignToPageSize(size_t size) {
   return (size + page_size - 1) / page_size * page_size;
 }
 
+size_t PaddedVirtualMemorySize(int num_bytes) {
+  ABSL_CHECK_GE(num_bytes, 0) << "Tensor byte size must be non-negative.";
+  const size_t size = static_cast<size_t>(num_bytes);
+  const size_t page_size = static_cast<size_t>(getpagesize());
+  ABSL_CHECK_LE(size, std::numeric_limits<size_t>::max() -
+                          kCpuBufferPaddingBytes - (page_size - 1))
+      << "Tensor padded virtual memory size overflows size_t.";
+  return AlignToPageSize(size + kCpuBufferPaddingBytes);
+}
+
 void* AllocateVirtualMemory(size_t size) {
   vm_address_t data;
   auto error = vm_allocate(mach_task_self(), &data, AlignToPageSize(size),
@@ -125,14 +134,15 @@ void DeallocateVirtualMemory(void* pointer, size_t size) {
 void MtlBufferView::AllocateMtlBuffer(const Tensor& tensor,
                                       id<MTLDevice> device) {
   tensor.mtl_resources_->device = device;
+  const size_t padded_size = PaddedVirtualMemorySize(tensor.bytes());
   if (!tensor.cpu_buffer_) {
     // It also means that the metal buffer is not allocated yet.
-    tensor.cpu_buffer_ = AllocateVirtualMemory(tensor.bytes());
+    tensor.cpu_buffer_ = AllocateVirtualMemory(padded_size);
   }
   if (!tensor.mtl_resources_->metal_buffer) {
     tensor.mtl_resources_->metal_buffer = [tensor.mtl_resources_->device
         newBufferWithBytesNoCopy:tensor.cpu_buffer_
-                          length:AlignToPageSize(tensor.bytes())
+                          length:padded_size
                          options:MTLResourceStorageModeShared |
                                  MTLResourceCPUCacheModeDefaultCache
                      deallocator:^(void* pointer, NSUInteger length) {
@@ -569,7 +579,7 @@ absl::Status Tensor::Invalidate() {
     // If memory is allocated and not owned by the metal buffer.
     // TODO: Re-design cpu buffer memory management.
     if (cpu_buffer_ && !mtl_resources_->metal_buffer) {
-      DeallocateVirtualMemory(cpu_buffer_, AlignToPageSize(bytes()));
+      DeallocateVirtualMemory(cpu_buffer_, PaddedVirtualMemorySize(bytes()));
     }
     cpu_buffer_ = nullptr;
     // This becomes NULL if the tensor is moved.
@@ -830,9 +840,10 @@ absl::Status Tensor::AllocateCpuBuffer() const {
     if (use_ahwb_ && AllocateAHardwareBuffer().ok()) return absl::OkStatus();
 #endif  // MEDIAPIPE_TENSOR_USE_AHWB
 #if MEDIAPIPE_METAL_ENABLED
-    // AllocateVirtualMemory allocates memory aligned to the size of a virtual
-    // memory page which should match common alignment requirements.
-    cpu_buffer_ = AllocateVirtualMemory(bytes());
+    // AllocateVirtualMemory allocates zero-filled virtual memory aligned to
+    // the page size, padded by kCpuBufferPaddingBytes so page-multiple tensors
+    // still have trailing bytes for XNNPACK vectorized reads.
+    cpu_buffer_ = AllocateVirtualMemory(PaddedVirtualMemorySize(bytes()));
 #else
     // The buffer may be handed to an inference runtime without a copy. XNNPACK
     // kernels may read up to kCpuBufferPaddingBytes past the end of a tensor,
