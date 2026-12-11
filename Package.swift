@@ -1,11 +1,12 @@
-// swift-tools-version: 5.8
+// swift-tools-version: 6.2
 
 import PackageDescription
 
 let package = Package(
     name: "MediaPipeTasks",
     platforms: [
-        .iOS(.v15)
+        .iOS(.v15),
+        .macOS(.v14),
     ],
     products: [
         .library(
@@ -60,33 +61,33 @@ let package = Package(
     targets: [
         .binaryTarget(
             name: "MediaPipeTasksCommonBinary",
-            url: "https://dl.google.com/cpdc/20261202-152103/MediaPipeTasksCommon-1.3.0.xcframework.zip",
-            checksum: "a60b7c89a32e8abfda9f0872dc9123c6f1553c9f2f428a7907783f046ffc563a"
+            url: "https://dl.google.com/cpdc/20261211-085441/MediaPipeTasksCommon-1.4.0.xcframework.zip",
+            checksum: "9f97eae4fbf608692e7d412be9f5143542eedef42cac8a033b581d6a9d1ee9f6"
         ),
         .binaryTarget(
             name: "MediaPipeTasksVision",
-            url: "https://dl.google.com/cpdc/20261202-152103/MediaPipeTasksVision-1.3.0.xcframework.zip",
-            checksum: "d93cb1dfb570fb9dc5ee339825ab2f5f06013ab9d7e0b87efb4ae0c4084e2888"
+            url: "https://dl.google.com/cpdc/20261211-085441/MediaPipeTasksVision-1.4.0.xcframework.zip",
+            checksum: "05de3d0dc8fe2ee7493c95562b9e6745e9749cff29dedcb7bd13c0cdbf86e62c"
         ),
         .binaryTarget(
             name: "MediaPipeTasksText",
-            url: "https://dl.google.com/cpdc/20261202-152103/MediaPipeTasksText-1.3.0.xcframework.zip",
-            checksum: "312eeb54b59e2d687f7fbff8afaada9d5410e41b3a617ed9fa92dd1be1e94687"
+            url: "https://dl.google.com/cpdc/20261211-085441/MediaPipeTasksText-1.4.0.xcframework.zip",
+            checksum: "51bf3e01b98e0ff753b583c5d292f3f5be687774fea7678748fc2ef36532772d"
         ),
         .binaryTarget(
             name: "MediaPipeTasksAudio",
-            url: "https://dl.google.com/cpdc/20261202-152103/MediaPipeTasksAudio-1.3.0.xcframework.zip",
-            checksum: "cd80ed33773236eb3ff54a26bb50d9342ce7a020971034a4a21cc6f43a9ff282"
+            url: "https://dl.google.com/cpdc/20261211-085441/MediaPipeTasksAudio-1.4.0.xcframework.zip",
+            checksum: "b157f117e67d3797300fbf726535657c8596229cd4c606252fa5da7b78b8eb46"
         ),
         .binaryTarget(
             name: "MediaPipeTasksRetrieval",
-            url: "https://dl.google.com/cpdc/20261202-152103/MediaPipeTasksRetrieval-1.3.0.xcframework.zip",
-            checksum: "b541258195797217288e02af5ecb03c4013d4f46d2eb5c7c505c81b6c73b99df"
+            url: "https://dl.google.com/cpdc/20261211-085441/MediaPipeTasksRetrieval-1.4.0.xcframework.zip",
+            checksum: "51cf6c668c63a0b478a496f8e3bcb86d1817e9973ebad045a33a498040070413"
         ),
         .binaryTarget(
             name: "MediaPipeTasksDecision",
-            url: "https://dl.google.com/cpdc/20261202-152103/MediaPipeTasksDecision-1.3.0.xcframework.zip",
-            checksum: "f125f886013d69d987bb235c420303fbc74e86bebd65b5bbf10a42608f5dd03d"
+            url: "https://dl.google.com/cpdc/20261211-085441/MediaPipeTasksDecision-1.4.0.xcframework.zip",
+            checksum: "82b1e59061b1eb658d491a14171dce5dab22b8458781e35d37755d416ba9349f"
         ),
         .target(
             name: "MediaPipeTasksLinker",
@@ -108,7 +109,11 @@ let package = Package(
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("CoreImage"),
                 .linkedFramework("CoreVideo"),
+                .linkedFramework("ImageIO"),
+                .linkedFramework("Metal"),
                 .linkedFramework("QuartzCore"),
+                .linkedFramework("AppKit", .when(platforms: [.macOS])),
+                .linkedFramework("UIKit", .when(platforms: [.iOS])),
             ]
         ),
     ]
