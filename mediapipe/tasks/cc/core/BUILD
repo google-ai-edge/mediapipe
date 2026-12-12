@@ -493,3 +493,17 @@ cc_library(
         "@litert_lm//runtime/util:scoped_file",
     ],
 )
+
+# Provides InferenceCalculatorLiteRt plus (in default/static builds) the legacy
+# InferenceCalculator implementations for 1P/Web callers that do not pass
+# LiteRT acceleration. Under `--define=litert_runtime_link_mode=dynamic`
+# (decoupled Android Maven builds), omits legacy TFLite Gl/Cpu/Xnnpack
+# calculators to avoid linking duplicate runtimes.
+cc_library(
+    name = "tasks_inference_calculator",
+    deps = [
+        "//mediapipe/calculators/tensor:inference_calculator",
+        "//mediapipe/calculators/tensor:inference_calculator_litert",
+    ],
+    alwayslink = 1,
+)
