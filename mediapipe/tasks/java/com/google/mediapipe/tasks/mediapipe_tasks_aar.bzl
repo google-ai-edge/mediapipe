@@ -418,6 +418,7 @@ origdir=$$PWD
 cd $$(mktemp -d)
 unzip $$origdir/$(location :{name}_dummy_app_unsigned.apk) "lib/*"
 find lib -name *_dummy_app.so -delete
+find lib -name 'libLiteRt*.so' -delete
 {exclude_jni_cmd}
 cp -r lib jni
 mkdir -p META-INF
