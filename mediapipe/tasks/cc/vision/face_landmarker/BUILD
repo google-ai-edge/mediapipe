@@ -48,6 +48,8 @@ cc_library(
         "//mediapipe/calculators/core:split_proto_list_calculator",
         "//mediapipe/calculators/core:split_vector_calculator",
         "//mediapipe/calculators/core:split_vector_calculator_cc_proto",
+        "//mediapipe/calculators/tensor:inference_calculator",
+        "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
         "//mediapipe/calculators/tensor:landmarks_to_tensor_calculator",
         "//mediapipe/calculators/tensor:landmarks_to_tensor_calculator_cc_proto",
         "//mediapipe/calculators/tensor:tensors_to_classification_calculator",
@@ -60,7 +62,6 @@ cc_library(
         "//mediapipe/tasks/cc/core:model_asset_bundle_resources",
         "//mediapipe/tasks/cc/core:model_resources_cache",
         "//mediapipe/tasks/cc/core:model_task_graph",
-        "//mediapipe/tasks/cc/core:tasks_inference_calculator",  # buildcleaner: keep
         "//mediapipe/tasks/cc/vision/face_landmarker/proto:face_blendshapes_graph_options_cc_proto",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:status_macros",
@@ -82,6 +83,8 @@ cc_library(
         "//mediapipe/calculators/core:split_vector_calculator_cc_proto",
         "//mediapipe/calculators/image:image_properties_calculator",
         "//mediapipe/calculators/tensor:image_to_tensor_calculator_cc_proto",
+        "//mediapipe/calculators/tensor:inference_calculator",
+        "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
         "//mediapipe/calculators/tensor:tensors_to_floats_calculator",
         "//mediapipe/calculators/tensor:tensors_to_floats_calculator_cc_proto",
         "//mediapipe/calculators/tensor:tensors_to_landmarks_calculator",
@@ -111,7 +114,6 @@ cc_library(
         "//mediapipe/tasks/cc/components/utils:gate",
         "//mediapipe/tasks/cc/core:model_resources",
         "//mediapipe/tasks/cc/core:model_task_graph",
-        "//mediapipe/tasks/cc/core:tasks_inference_calculator",  # buildcleaner: keep
         "//mediapipe/tasks/cc/core:utils",
         "//mediapipe/tasks/cc/vision/face_landmarker/proto:face_blendshapes_graph_options_cc_proto",
         "//mediapipe/tasks/cc/vision/face_landmarker/proto:face_landmarks_detector_graph_options_cc_proto",

@@ -88,7 +88,10 @@ _OBJECT_DETECTOR_GRAPH_DEPS = [
 cc_library(
     name = "object_detector_graph",
     srcs = ["object_detector_graph.cc"],
-    deps = _OBJECT_DETECTOR_GRAPH_DEPS + ["//mediapipe/tasks/cc/core:tasks_inference_calculator"],
+    deps = _OBJECT_DETECTOR_GRAPH_DEPS + [
+        "//mediapipe/calculators/tensor:inference_calculator",
+        "//mediapipe/calculators/tensor:inference_calculator_litert",
+    ],
     alwayslink = 1,
 )
 
