@@ -61,6 +61,9 @@ absl::Status ValidateMesh3d(const proto::Mesh3d& mesh_3d) {
   const std::size_t vertex_size = GetVertexSize(mesh_3d.vertex_type());
   const std::size_t primitive_type = GetPrimitiveSize(mesh_3d.primitive_type());
 
+  RET_CHECK_GT(vertex_size, 0u) << "Unsupported vertex type!";
+  RET_CHECK_GT(primitive_type, 0u) << "Unsupported primitive type!";
+
   RET_CHECK_EQ(mesh_3d.vertex_buffer_size() % vertex_size, 0)
       << "Vertex buffer size must a multiple of the vertex size!";
 

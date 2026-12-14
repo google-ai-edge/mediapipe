@@ -291,6 +291,7 @@ std::string ValuesString(const Tensor& tensor, int max_num_elements) {
                                  reinterpret_cast<const bool*>(data));
       break;
   }
+  return "<invalid>";
 }
 
 // A class that computes a histogram of the tensor values.

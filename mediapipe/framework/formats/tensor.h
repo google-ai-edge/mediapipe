@@ -508,6 +508,7 @@ class Tensor {
       case ElementType::kBool:
         return sizeof(bool);
     }
+    return 0;
   }
   int bytes() const { return shape_.num_elements() * element_size(); }
 

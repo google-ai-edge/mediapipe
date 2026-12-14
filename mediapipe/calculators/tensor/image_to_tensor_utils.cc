@@ -250,6 +250,7 @@ BorderMode GetBorderMode(
     case mediapipe::ImageToTensorCalculatorOptions_BorderMode_BORDER_REPLICATE:
       return BorderMode::kReplicate;
   }
+  return BorderMode::kReplicate;
 }
 
 int GetNumOutputChannels(const mediapipe::Image& image,

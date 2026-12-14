@@ -37,6 +37,7 @@ cv::BorderTypes GetBorderModeForOpenCv(
     case AffineTransformation::BorderMode::kReplicate:
       return cv::BORDER_REPLICATE;
   }
+  return cv::BORDER_CONSTANT;
 }
 
 int GetInterpolationForOpenCv(
@@ -49,6 +50,7 @@ int GetInterpolationForOpenCv(
     case AffineTransformation::Interpolation::kNearest:
       return cv::INTER_NEAREST;
   }
+  return cv::INTER_LINEAR;
 }
 
 class OpenCvRunner
