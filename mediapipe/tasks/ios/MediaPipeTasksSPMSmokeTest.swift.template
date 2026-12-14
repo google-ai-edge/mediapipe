@@ -293,11 +293,10 @@ final class MediaPipeTasksSPMSmokeTest: XCTestCase {
   }
 
   private func verifyDecisionRegistration() {
-    // The Decision Maker is a Swift-only module backed by the C API in
-    // MediaPipeTasksCommon. Creating it with a nonexistent model proves the
-    // Swift module and the C symbols (MpDecisionMakerCreate) are linked in:
-    // the call must reach the engine and fail with an engine initialization
-    // error, not a missing symbol / module error.
+    // DecisionMaker is a dynamic framework backed by its own C API.
+    // Creating it with a nonexistent model proves the Swift module and C symbols
+    // (MpDecisionMakerCreate) are linked in: the call must reach the engine and
+    // fail with an engine initialization error, not a missing symbol / module error.
     do {
       _ = try DecisionMaker(modelPath: "/nonexistent/decision.task")
       XCTFail("Decision - DecisionMaker: Expected asset error, but init succeeded.")

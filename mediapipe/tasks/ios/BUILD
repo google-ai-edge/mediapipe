@@ -15,7 +15,6 @@
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load(
     ":ios_build_rules.bzl",
-    "mediapipe_dynamic_xcframework",
     "mediapipe_static_xcframework",
 )
 
@@ -91,11 +90,9 @@ config_setting(
 )
 
 # Targets here are force loaded to avoid stripping.
-CALCULATORS_AND_GRAPHS = [
+# Split per domain so each domain XCFramework ships only its own graphs and runtimes.
+VISION_CALCULATORS_AND_GRAPHS = [
     "//mediapipe/calculators/core:flow_limiter_calculator",
-    "//mediapipe/tasks/cc/audio/audio_classifier:audio_classifier_graph",
-    "//mediapipe/tasks/cc/text/text_classifier:text_classifier_graph",
-    "//mediapipe/tasks/cc/text/text_embedder:text_embedder_graph",
     "//mediapipe/tasks/cc/vision/face_detector:face_detector_graph",
     "//mediapipe/tasks/cc/vision/face_landmarker:face_landmarker_graph",
     "//mediapipe/tasks/cc/vision/hand_landmarker:hand_landmarker_graph",
@@ -111,7 +108,31 @@ CALCULATORS_AND_GRAPHS = [
     # accelerator, which self-registers and must be force loaded. See
     # //mediapipe/calculators/tensor:inference_calculator_litert.
     "//mediapipe/calculators/tensor:inference_calculator_litert",
+]
+
+TEXT_CALCULATORS_AND_GRAPHS = [
+    "//mediapipe/tasks/cc/text/text_classifier:text_classifier_graph",
+    "//mediapipe/tasks/cc/text/text_embedder:text_embedder_graph",
+    "//mediapipe/calculators/tensor:inference_calculator_litert",
     # LiteRT-LM CPU engine uses static self-registration that gets stripped unless force loaded.
+    "@litert_lm//c:engine_cpu",
+]
+
+AUDIO_CALCULATORS_AND_GRAPHS = [
+    "//mediapipe/calculators/core:flow_limiter_calculator",
+    "//mediapipe/tasks/cc/audio/audio_classifier:audio_classifier_graph",
+    "//mediapipe/calculators/tensor:inference_calculator_litert",
+    "@litert_lm//c:engine_cpu",
+]
+
+RETRIEVAL_CALCULATORS_AND_GRAPHS = [
+    "@litert_lm//runtime/executor:default_gpu_accelerator",
+]
+
+CALCULATORS_AND_GRAPHS = VISION_CALCULATORS_AND_GRAPHS + [
+    "//mediapipe/tasks/cc/audio/audio_classifier:audio_classifier_graph",
+    "//mediapipe/tasks/cc/text/text_classifier:text_classifier_graph",
+    "//mediapipe/tasks/cc/text/text_embedder:text_embedder_graph",
     "@litert_lm//c:engine_cpu",
 ]
 
@@ -137,13 +158,6 @@ objc_library(
     alwayslink = 1,
 )
 
-MEDIAPIPE_TASKS_COMMON_DEPS = TENSORFLOW_LITE_C_DEPS + [
-    ":OpenCV",
-    "//mediapipe/gpu:metal_shared_resources",
-]
-
-MEDIAPIPE_TASKS_RRA_PLATFORM_DEPS = []
-
 objc_library(
     name = "MediaPipeTaskGraphs",
     deps = CALCULATORS_AND_GRAPHS,
@@ -156,26 +170,4 @@ mediapipe_static_xcframework(
     macos = None,
     strip_rust_metadata = True,
     deps = [":MediaPipeTaskGraphs"],
-)
-
-# Dynamic XCFramework housing shared pure-Swift core types (`MediaPipeTasksCommon`), all C/C++
-# task implementations, and force-loaded calculator graphs so host apps, app extensions, and
-# hosted XCTest bundles load one runtime copy per process without duplicate registration crashes
-# or consumer `-all_load` linker flags.
-mediapipe_dynamic_xcframework(
-    name = "MediaPipeTasksCommon_framework",
-    bundle_id = "com.google.mediapipe.tasks.common",
-    bundle_name = "MediaPipeTasksCommon",
-    exported_symbols_lists = [":MediaPipeTasksCommon.exported_symbols"],
-    # `-x` strips non-global local symbols (~17 MiB per slice in `__LINKEDIT`) because
-    # `rules_apple` and Xcode's `Embed Frameworks` phase do not strip dynamic frameworks.
-    linkopts = [
-        "-dead_strip",
-        "-x",
-        "-headerpad_max_install_names",
-        "-lsqlite3",
-    ],
-    deps = MEDIAPIPE_TASKS_COMMON_DEPS + [
-        ":MediaPipeTaskGraphs",
-    ] + MEDIAPIPE_TASKS_RRA_PLATFORM_DEPS,
 )

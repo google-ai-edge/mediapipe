@@ -12,13 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package import third_party_mediapipe_tasks_c_core_mp_status
-package import third_party_mediapipe_tasks_c_vision_core_image
-
-#if !MEDIAPIPE_SINGLE_MODULE
-  import MediaPipeTasksCore
-#endif
-
 /// Underlying element type of a MediaPipe segmentation mask.
 @frozen public enum MaskDataType: Int, Sendable, Equatable, Hashable, CaseIterable {
   /// Single-channel 8-bit unsigned integer values in `0...255`.
@@ -122,41 +115,6 @@ public final class MPMask: Sendable {
       dataType: .float32,
       storage: .float32(Array(UnsafeBufferPointer(start: float32Data, count: count)))
     )
-  }
-
-  /// Creates a mask by copying a C `MpImagePtr` (`kMpImageFormatVec32F1` or
-  /// `kMpImageFormatGray8`).
-  package convenience init(copyingCImage cImage: MpImagePtr) throws {
-    let width = Int(MpImageGetWidth(cImage))
-    let height = Int(MpImageGetHeight(cImage))
-    let format = MpImageGetFormat(cImage)
-
-    switch format {
-    case kMpImageFormatVec32F1:
-      var floatDataPtr: UnsafePointer<Float>?
-      try MpStatus.check(defaultMessage: "Failed to read float32 mask data.") { errorMessage in
-        MpImageDataFloat32(cImage, &floatDataPtr, &errorMessage)
-      }
-      guard let floatDataPtr else {
-        throw TasksError.internalError("Failed to read float32 mask data.")
-      }
-      self.init(float32Data: floatDataPtr, width: width, height: height)
-
-    case kMpImageFormatGray8:
-      var uint8DataPtr: UnsafePointer<UInt8>?
-      try MpStatus.check(defaultMessage: "Failed to read uint8 mask data.") { errorMessage in
-        MpImageDataUint8(cImage, &uint8DataPtr, &errorMessage)
-      }
-      guard let uint8DataPtr else {
-        throw TasksError.internalError("Failed to read uint8 mask data.")
-      }
-      self.init(uint8Data: uint8DataPtr, width: width, height: height)
-
-    default:
-      throw TasksError.internalError(
-        "Unsupported C MpImage format (\(format.rawValue)) for MPMask."
-      )
-    }
   }
 
   /// Invokes `body` with an `UnsafeBufferPointer<UInt8>` covering all `width * height` pixels.

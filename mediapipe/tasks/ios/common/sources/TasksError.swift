@@ -13,7 +13,6 @@
 // limitations under the License.
 
 import Foundation
-package import third_party_mediapipe_tasks_c_core_common
 package import third_party_mediapipe_tasks_c_core_mp_status
 
 /// Error codes thrown by the MediaPipe Tasks library.
@@ -246,7 +245,9 @@ extension MpStatus {
   ) throws {
     defer {
       if let errorMessage {
-        MpErrorFree(errorMessage)
+        // Equivalent to `MpErrorFree`, avoiding a C-library link dependency in
+        // pure-Swift `MediaPipeTasksCommon`.
+        free(errorMessage)
       }
     }
     guard self == kMpOk else {

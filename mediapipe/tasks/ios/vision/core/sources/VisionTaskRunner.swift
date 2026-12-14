@@ -23,6 +23,29 @@ package import third_party_mediapipe_tasks_c_vision_core_image_processing_option
   import MediaPipeTasksCore
 #endif
 
+extension VisionRunningMode {
+  #if MEDIAPIPE_SINGLE_MODULE
+    /// The underlying C running mode representation. Kept internal in single-module
+    /// domain frameworks so C-interop helpers stay out of `MediaPipeTasksVision`'s
+    /// exported dylib ABI.
+    var cRunningMode: MpRunningMode { cRunningModeImpl }
+  #else
+    /// The underlying C running mode representation.
+    package var cRunningMode: MpRunningMode { cRunningModeImpl }
+  #endif
+
+  private var cRunningModeImpl: MpRunningMode {
+    switch self {
+    case .image:
+      return MP_RUNNING_MODE_IMAGE
+    case .video:
+      return MP_RUNNING_MODE_VIDEO
+    case .liveStream:
+      return MP_RUNNING_MODE_LIVE_STREAM
+    }
+  }
+}
+
 /// Shared running-mode, orientation, region-of-interest, and C image-preparation helper for
 /// MediaPipe Vision Tasks.
 package struct VisionTaskRunner: Sendable {

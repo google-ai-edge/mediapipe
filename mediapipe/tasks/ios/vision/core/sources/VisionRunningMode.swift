@@ -12,8 +12,6 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-package import third_party_mediapipe_tasks_c_vision_core_image
-
 /// Execution modes for MediaPipe Vision Tasks.
 @frozen public enum VisionRunningMode: Int, Sendable, Equatable, Hashable, CaseIterable {
   /// Runs inference on single, standalone image inputs.
@@ -34,18 +32,6 @@ package import third_party_mediapipe_tasks_c_vision_core_image
       return "Video"
     case .liveStream:
       return "Live Stream"
-    }
-  }
-
-  /// The underlying C running mode representation.
-  package var cRunningMode: MpRunningMode {
-    switch self {
-    case .image:
-      return MP_RUNNING_MODE_IMAGE
-    case .video:
-      return MP_RUNNING_MODE_VIDEO
-    case .liveStream:
-      return MP_RUNNING_MODE_LIVE_STREAM
     }
   }
 }
