@@ -107,15 +107,29 @@ public abstract class BaseOptions {
     }
   }
 
-  abstract Optional<String> modelAssetPath();
+  /**
+   * Returns the model path to a model asset file in the Android app assets folder, if set. See
+   * {@link Builder#setModelAssetPath}.
+   */
+  public abstract Optional<String> modelAssetPath();
 
-  abstract Optional<Integer> modelAssetFileDescriptor();
+  /**
+   * Returns the native file descriptor of a model asset file, if set. See {@link
+   * Builder#setModelAssetFileDescriptor}.
+   */
+  public abstract Optional<Integer> modelAssetFileDescriptor();
 
-  abstract Optional<ByteBuffer> modelAssetBuffer();
+  /**
+   * Returns the direct {@link ByteBuffer} or {@link MappedByteBuffer} of a model asset file, if
+   * set. See {@link Builder#setModelAssetBuffer}.
+   */
+  public abstract Optional<ByteBuffer> modelAssetBuffer();
 
-  abstract Delegate delegate();
+  /** Returns the device delegate used to run the MediaPipe pipeline. */
+  public abstract Delegate delegate();
 
-  abstract Optional<DelegateOptions> delegateOptions();
+  /** Returns the advanced config options for the chosen delegate, if set. */
+  public abstract Optional<DelegateOptions> delegateOptions();
 
   /** Advanced config options for the used delegate. */
   public abstract static class DelegateOptions {
@@ -123,12 +137,14 @@ public abstract class BaseOptions {
     /** Options for CPU. */
     @AutoValue
     public abstract static class CpuOptions extends DelegateOptions {
-      // The number of threads to be used. If -1, by default, it tries to choose
-      // optimal number of threads depending on the device. Only used if use_xnnpack is true.
-      abstract int numThreads();
+      /**
+       * Returns the number of threads to be used. If -1, by default, it tries to choose the optimal
+       * number of threads depending on the device. Only used if {@link #useXnnpack} is true.
+       */
+      public abstract int numThreads();
 
-      // Whether to use xnnpack as the backend.
-      abstract boolean useXnnpack();
+      /** Returns whether to use XNNPACK as the backend. */
+      public abstract boolean useXnnpack();
 
       public static Builder builder() {
         Builder builder = new AutoValue_BaseOptions_DelegateOptions_CpuOptions.Builder();
@@ -150,30 +166,37 @@ public abstract class BaseOptions {
     /** Options for GPU. */
     @AutoValue
     public abstract static class GpuOptions extends DelegateOptions {
-      // Load pre-compiled serialized binary cache to accelerate init process.
-      // Only available on Android. Kernel caching will only be enabled if this
-      // path is set. NOTE: binary cache usage may be skipped if valid serialized
-      // model, specified by "serialized_model_dir", exists.
-      //
-      // Only applies to the GPU delegate. The LiteRT GPU accelerator has no
-      // separate kernel binary cache and ignores this field, logging a warning
-      // if it is set; use "serializedModelDir" there instead.
-      abstract Optional<String> cachedKernelPath();
+      /**
+       * Returns the path to a pre-compiled serialized binary cache used to accelerate
+       * initialization, if set. Only available on Android. Kernel caching is only enabled if this
+       * path is set.
+       *
+       * <p>Note: binary cache usage may be skipped if a valid serialized model, specified by {@link
+       * #serializedModelDir}, exists.
+       *
+       * <p>Only applies to the GPU delegate. The LiteRT GPU accelerator has no separate kernel
+       * binary cache and ignores this field, logging a warning if it is set; use {@link
+       * #serializedModelDir} there instead.
+       */
+      public abstract Optional<String> cachedKernelPath();
 
-      // A dir to load from and save to a pre-compiled serialized model used to
-      // accelerate init process.
-      // NOTE: serialized model takes precedence over binary cache
-      // specified by "cached_kernel_path", which still can be used if
-      // serialized model is invalid or missing.
-      //
-      // On the LiteRT GPU accelerator this is the only supported serialization
-      // location.
-      abstract Optional<String> serializedModelDir();
+      /**
+       * Returns the directory to load from and save to a pre-compiled serialized model used to
+       * accelerate initialization, if set.
+       *
+       * <p>Note: the serialized model takes precedence over the binary cache specified by {@link
+       * #cachedKernelPath}, which can still be used if the serialized model is invalid or missing.
+       *
+       * <p>On the LiteRT GPU accelerator this is the only supported serialization location.
+       */
+      public abstract Optional<String> serializedModelDir();
 
-      // Unique token identifying the model. Used in conjunction with
-      // "serialized_model_dir". It is the caller's responsibility to ensure
-      // there is no clash of the tokens.
-      abstract Optional<String> modelToken();
+      /**
+       * Returns the unique token identifying the model, if set. Used in conjunction with {@link
+       * #serializedModelDir}. It is the caller's responsibility to ensure there is no clash of
+       * tokens.
+       */
+      public abstract Optional<String> modelToken();
 
       public static Builder builder() {
         return new AutoValue_BaseOptions_DelegateOptions_GpuOptions.Builder();
@@ -195,11 +218,11 @@ public abstract class BaseOptions {
     /** Options for NPU. */
     @AutoValue
     public abstract static class NpuOptions extends DelegateOptions {
-      // The directory containing the NPU dispatch library.
-      abstract String dispatchLibraryDirectory();
+      /** Returns the directory containing the NPU dispatch library. */
+      public abstract String dispatchLibraryDirectory();
 
-      // The directory containing the NPU compiler plugin library.
-      abstract String compilerPluginLibraryDirectory();
+      /** Returns the directory containing the NPU compiler plugin library. */
+      public abstract String compilerPluginLibraryDirectory();
 
       public static Builder builder() {
         return new AutoValue_BaseOptions_DelegateOptions_NpuOptions.Builder()

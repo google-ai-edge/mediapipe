@@ -36,6 +36,30 @@ cc_library(
     }),
 )
 
+cc_library(
+    name = "base_options_jni",
+    srcs = ["base_options_jni.cc"],
+    hdrs = ["base_options_jni.h"],
+    deps = [
+        "//mediapipe/java/com/google/mediapipe/framework/jni:jni_util",
+        "//mediapipe/tasks/c/core:base_options",
+        "//mediapipe/tasks/c/core:base_options_converter",
+        "@com_google_absl//absl/base:nullability",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+    ] + select({
+        "//conditions:default": [
+        ],
+        "//mediapipe:android": [
+            "//mediapipe/framework/port:singleton",
+            "//mediapipe/util/android:asset_manager_util",
+            "@com_google_absl//absl/base:core_headers",
+            "@com_google_absl//absl/synchronization",
+        ],
+    }),
+)
+
 cc_library_with_tflite(
     name = "model_resources_cache_jni",
     srcs = [
