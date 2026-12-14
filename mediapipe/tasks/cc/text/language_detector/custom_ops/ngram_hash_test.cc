@@ -41,6 +41,11 @@ using ::mediapipe::tasks::text::language_detector::custom_ops::hash::
 using ::testing::ElementsAreArray;
 using ::testing::Message;
 
+int ComputeNGramHash(const std::string& str, uint64_t seed, int vocab_size) {
+  const auto hash_value = MurmurHash64WithSeed(str.c_str(), str.size(), seed);
+  return static_cast<int>((hash_value % vocab_size) + 1);
+}
+
 // Helper class for testing the op.
 class NGramHashModel : public tflite::SingleOpModel {
  public:
@@ -120,10 +125,8 @@ TEST(NGramHashTest, ReturnsExpectedValueWhenInputIsSane) {
 
   // A hash function that maps the given string to an index in the embedding
   // table denoted by `vocab_idx`.
-  auto hash = [vocab_sizes, kSeed](std::string str, const int vocab_idx) {
-    const auto hash_value =
-        MurmurHash64WithSeed(str.c_str(), str.size(), kSeed);
-    return static_cast<int>((hash_value % vocab_sizes[vocab_idx]) + 1);
+  auto hash = [vocab_sizes](const std::string& str, const int vocab_idx) {
+    return ComputeNGramHash(str, kSeed, vocab_sizes[vocab_idx]);
   };
   const std::vector<std::vector<int>> expected_testcase_outputs({
       {// Unigram & Bigram output for "hi".
@@ -242,6 +245,70 @@ TEST(NGramHashTest, MismatchNgramLengthsAndVocabSizes) {
                      /*vocab_sizes=*/{1, 2, 3});
     EXPECT_EQ(m.InvokeUnchecked("hi"), kTfLiteError);
   }
+}
+
+TEST(NGramHashTest, ShrinkingLowercaseUnicodeDoesNotReadOutOfBounds) {
+  const uint64_t kSeed = 123;
+  const std::vector<int> ngram_lengths({1, 2});
+  const std::vector<int> vocab_sizes({100, 200});
+
+  // 60 x U+212A KELVIN SIGN (E2 84 AA) = 180 bytes, lowercases to 60 x 'k' (60
+  // bytes). Passing the original length (180) to Tokenize() triggers a heap
+  // buffer over-read.
+  std::string input;
+  for (int i = 0; i < 60; ++i) {
+    input += "\xE2\x84\xAA";
+  }
+
+  NGramHashModel m(kSeed, ngram_lengths, vocab_sizes);
+  m.Invoke(input);
+
+  EXPECT_THAT(m.GetOutputShape(), ElementsAreArray({1, 2, 62}));
+
+  std::vector<int> expected_output;
+  expected_output.reserve(62 * 2);
+  // Unigrams: "^", 60 x "k", "$".
+  expected_output.push_back(ComputeNGramHash("^", kSeed, vocab_sizes[0]));
+  for (int i = 0; i < 60; ++i) {
+    expected_output.push_back(ComputeNGramHash("k", kSeed, vocab_sizes[0]));
+  }
+  expected_output.push_back(ComputeNGramHash("$", kSeed, vocab_sizes[0]));
+  // Bigrams: "^k", 59 x "kk", "k$", "$".
+  expected_output.push_back(ComputeNGramHash("^k", kSeed, vocab_sizes[1]));
+  for (int i = 0; i < 59; ++i) {
+    expected_output.push_back(ComputeNGramHash("kk", kSeed, vocab_sizes[1]));
+  }
+  expected_output.push_back(ComputeNGramHash("k$", kSeed, vocab_sizes[1]));
+  expected_output.push_back(ComputeNGramHash("$", kSeed, vocab_sizes[1]));
+
+  EXPECT_THAT(m.GetOutput<int>(), ElementsAreArray(expected_output));
+}
+
+TEST(NGramHashTest, TruncatedTrailingUtf8DoesNotHang) {
+  const uint64_t kSeed = 123;
+  const std::vector<int> ngram_lengths({1, 2});
+  const std::vector<int> vocab_sizes({100, 200});
+
+  NGramHashModel m(kSeed, ngram_lengths, vocab_sizes);
+  m.Invoke("HI\xC2");
+  EXPECT_THAT(m.GetOutputShape(), ElementsAreArray({1, 2, 4}));
+  EXPECT_THAT(m.GetOutput<int>(),
+              ElementsAreArray({ComputeNGramHash("^", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("h", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("i", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("$", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("^h", kSeed, vocab_sizes[1]),
+                                ComputeNGramHash("hi", kSeed, vocab_sizes[1]),
+                                ComputeNGramHash("i$", kSeed, vocab_sizes[1]),
+                                ComputeNGramHash("$", kSeed, vocab_sizes[1])}));
+
+  m.Invoke("\xC2");
+  EXPECT_THAT(m.GetOutputShape(), ElementsAreArray({1, 2, 2}));
+  EXPECT_THAT(m.GetOutput<int>(),
+              ElementsAreArray({ComputeNGramHash("^", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("$", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("^$", kSeed, vocab_sizes[1]),
+                                ComputeNGramHash("$", kSeed, vocab_sizes[1])}));
 }
 
 }  // namespace

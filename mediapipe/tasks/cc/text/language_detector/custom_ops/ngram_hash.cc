@@ -38,6 +38,8 @@ using ::flexbuffers::GetRoot;
 using ::flexbuffers::Map;
 using ::flexbuffers::TypedVector;
 using ::mediapipe::tasks::text::language_detector::custom_ops::
+    kMaxTokenizeInputLength;
+using ::mediapipe::tasks::text::language_detector::custom_ops::
     LowercaseUnicodeStr;
 using ::mediapipe::tasks::text::language_detector::custom_ops::Tokenize;
 using ::mediapipe::tasks::text::language_detector::custom_ops::TokenizedOutput;
@@ -118,9 +120,14 @@ class NGramHashParams {
     if (lower_case_input_) {
       std::string lower_cased_str;
       LowercaseUnicodeStr(inputref.str, inputref.len, &lower_cased_str);
+      if (lower_cased_str.size() > kMaxTokenizeInputLength) {
+        context->ReportError(context, "Lowercased input exceeds max length.");
+        return kTfLiteError;
+      }
 
       tokenized_output_ =
-          Tokenize(lower_cased_str.c_str(), inputref.len, max_splits_,
+          Tokenize(lower_cased_str.c_str(),
+                   static_cast<int>(lower_cased_str.size()), max_splits_,
                    /*exclude_nonalphaspace_tokens=*/true);
     } else {
       tokenized_output_ = Tokenize(inputref.str, inputref.len, max_splits_,
