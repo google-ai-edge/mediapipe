@@ -15,6 +15,7 @@ ts_library(
         "//mediapipe/tasks/web/core",
         "//mediapipe/tasks/web/core:task_runner",
         "//mediapipe/tasks/web/core:webgpu_device",
+        "//mediapipe/web/graph_runner:cross_origin_storage",
         "//mediapipe/web/graph_runner:graph_runner_ts",
     ],
 )

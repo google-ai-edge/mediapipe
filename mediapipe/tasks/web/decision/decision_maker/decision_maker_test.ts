@@ -17,6 +17,7 @@
 import {TaskLogger} from '../../../../tasks/web/core/task_logger';
 import {WasmModule} from '../../../../web/graph_runner/graph_runner';
 import 'jasmine';
+// Placeholder for internal dependency on trusted resource URL builder
 import {
   BooleanResult,
   ChoiceResult,
@@ -2409,5 +2410,206 @@ describe('DecisionMaker', () => {
         scoringMode: 'INVALID' as unknown as ScoringMode,
       }),
     ).toThrowError('Unsupported scoringMode: INVALID');
+  });
+
+  describe('Cross-Origin Storage', () => {
+    const validSha256 = 'd'.repeat(64);
+    let originalNavigatorDescriptor: PropertyDescriptor | undefined;
+
+    function createStreamingTestMaker() {
+      const fakeHeap = new Uint8Array(1024);
+      let nextPtr = 64;
+      const mallocSpy = jasmine
+        .createSpy<(size: number) => number>('_malloc')
+        .and.callFake((size: number) => {
+          const ptr = nextPtr;
+          nextPtr += size;
+          return ptr;
+        });
+      const freeSpy = jasmine.createSpy<(ptr: number) => void>('_free');
+      const createFromBuffersSpy = jasmine
+        .createSpy<
+          (
+            modelPtr: number,
+            modelSize: number,
+            plePtr: number,
+            pleSize: number,
+            backendType: number,
+            maxNumTokens: number,
+          ) => Promise<number>
+        >('createDecisionFromBuffers')
+        .and.resolveTo(77777);
+      const deleteDecisionSpy =
+        jasmine.createSpy<(ptr: number) => void>('deleteDecision');
+      const streamingModule: Record<string, unknown> = {
+        'HEAPU8': fakeHeap,
+        '_malloc': mallocSpy,
+        '_free': freeSpy,
+        'createDecisionFromBuffers': createFromBuffersSpy,
+        'deleteDecision': deleteDecisionSpy,
+        '_setAutoRenderToScreen': jasmine.createSpy<() => void>(
+          '_setAutoRenderToScreen',
+        ),
+        '_closeGraph': jasmine.createSpy<() => void>('_closeGraph'),
+      };
+      const maker = new DecisionMaker(
+        streamingModule as unknown as WasmModule,
+        null,
+      );
+      return {maker, fakeHeap, mallocSpy, freeSpy, createFromBuffersSpy};
+    }
+
+    beforeEach(() => {
+      originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        'navigator',
+      );
+    });
+
+    afterEach(() => {
+      if (originalNavigatorDescriptor) {
+        Object.defineProperty(
+          globalThis,
+          'navigator',
+          originalNavigatorDescriptor,
+        );
+      } else {
+        Reflect.deleteProperty(globalThis, 'navigator');
+      }
+    });
+
+    it('rejects crossOriginStorage without modelAssetSha256', async () => {
+      const {maker} = createStreamingTestMaker();
+
+      await expectAsync(
+        maker.setOptions({
+          baseOptions: {
+            modelAssetPath: `https://example.com/decision.task`,
+            crossOriginStorage: '*',
+            delegate: 'CPU',
+          },
+        }),
+      ).toBeRejectedWithError(/requires baseOptions\.modelAssetSha256/);
+    });
+
+    it('streams modelAssetPath from COS hit into Wasm heap without calling fetch', async () => {
+      const modelBytes = new Uint8Array([11, 22, 33, 44, 55, 66]);
+      const {maker, fakeHeap, createFromBuffersSpy} =
+        createStreamingTestMaker();
+      Object.defineProperty(globalThis, 'navigator', {
+        value: {
+          crossOriginStorage: {
+            getFileHandle: jasmine
+              .createSpy<
+                () => Promise<{
+                  getFile: () => Promise<{
+                    size: number;
+                    stream: () => ReadableStream<Uint8Array>;
+                  }>;
+                }>
+              >('getFileHandle')
+              .and.resolveTo({
+                getFile: async () => ({
+                  size: modelBytes.byteLength,
+                  stream: () =>
+                    new ReadableStream<Uint8Array>({
+                      start(controller) {
+                        controller.enqueue(new Uint8Array(modelBytes));
+                        controller.close();
+                      },
+                    }),
+                }),
+              }),
+          },
+        },
+        configurable: true,
+        writable: true,
+      });
+      const fetchSpy = spyOn(globalThis, 'fetch');
+
+      await maker.setOptions({
+        baseOptions: {
+          modelAssetPath: `https://example.com/decision.task`,
+          modelAssetSha256: validSha256,
+          crossOriginStorage: '*',
+          delegate: 'CPU',
+        },
+      });
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(createFromBuffersSpy).toHaveBeenCalledOnceWith(
+        64,
+        modelBytes.byteLength,
+        0,
+        0,
+        -1,
+        0,
+      );
+      expect(
+        Array.from(fakeHeap.slice(64, 64 + modelBytes.byteLength)),
+      ).toEqual([11, 22, 33, 44, 55, 66]);
+      maker.close();
+    });
+
+    it('rejects and frees Wasm heap buffer on SHA-256 mismatch', async () => {
+      const modelBytes = new Uint8Array([1, 2, 3, 4]);
+      const {maker, freeSpy, createFromBuffersSpy} = createStreamingTestMaker();
+      const notFound = new Error('Not found');
+      notFound.name = 'NotFoundError';
+      const dataError = new Error('Hash mismatch');
+      dataError.name = 'DataError';
+      Object.defineProperty(globalThis, 'navigator', {
+        value: {
+          crossOriginStorage: {
+            getFileHandle: jasmine
+              .createSpy<
+                (
+                  hash: unknown,
+                  opts?: {create?: boolean},
+                ) => Promise<{
+                  createWritable: () => Promise<WritableStream<Uint8Array>>;
+                }>
+              >('getFileHandle')
+              .and.callFake(
+                async (_hash: unknown, opts?: {create?: boolean}) => {
+                  if (!opts?.create) {
+                    throw notFound;
+                  }
+                  return {
+                    createWritable: async () =>
+                      new WritableStream<Uint8Array>({
+                        close() {
+                          throw dataError;
+                        },
+                      }),
+                  };
+                },
+              ),
+          },
+        },
+        configurable: true,
+        writable: true,
+      });
+      spyOn(globalThis, 'fetch').and.resolveTo(
+        new Response(new Uint8Array(modelBytes), {
+          status: 200,
+          headers: {'content-length': String(modelBytes.byteLength)},
+        }),
+      );
+
+      await expectAsync(
+        maker.setOptions({
+          baseOptions: {
+            modelAssetPath: `https://example.com/bad-decision.task`,
+            modelAssetSha256: validSha256,
+            crossOriginStorage: '*',
+            delegate: 'CPU',
+          },
+        }),
+      ).toBeRejectedWithError(/SHA-256 mismatch.*bad-decision\.task/);
+
+      expect(freeSpy).toHaveBeenCalledOnceWith(64);
+      expect(createFromBuffersSpy).not.toHaveBeenCalled();
+    });
   });
 });

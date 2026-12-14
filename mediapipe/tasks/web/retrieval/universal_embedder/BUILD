@@ -33,6 +33,7 @@ ts_library(
         "//mediapipe/tasks/web/core:task_logger_factory",
         "//mediapipe/tasks/web/genai/llm_inference:model_loading_utils",
         "//mediapipe/tasks/web/retrieval:logging_utils",
+        "//mediapipe/web/graph_runner:cross_origin_storage",
         "//mediapipe/web/graph_runner:graph_runner_ts",
     ],
 )
@@ -47,5 +48,6 @@ ts_declaration(
     deps = [
         "//mediapipe/tasks/web/components/containers:embedding_result",
         "//mediapipe/tasks/web/core",
+        "//mediapipe/web/graph_runner:cross_origin_storage_types",
     ],
 )

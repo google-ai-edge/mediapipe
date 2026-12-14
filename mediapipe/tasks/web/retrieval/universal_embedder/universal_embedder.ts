@@ -23,6 +23,10 @@ import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
 import {streamToUint8Array} from '../../../../tasks/web/genai/llm_inference/model_loading_utils';
 import {getMediapipeApiKey} from '../../../../tasks/web/retrieval/logging_utils';
 import {
+  fetchBytesWithCrossOriginStorage,
+  validateModelCrossOriginStorageOptions,
+} from '../../../../web/graph_runner/cross_origin_storage';
+import {
   createMediaPipeLib,
   FileLocator,
   WasmModule,
@@ -34,6 +38,7 @@ import type {
   ContentPart,
   UniversalEmbedderDelegate as Delegate,
   EmbeddingProvider,
+  UniversalEmbedderBaseOptions,
   UniversalEmbedderOptions,
 } from './universal_embedder_options';
 import type {UniversalEmbedderResult} from './universal_embedder_result';
@@ -135,6 +140,16 @@ function toDelegateCode(delegate: Delegate): number {
   }
 }
 
+/** Validates model asset and Cross-Origin Storage options. */
+function validateBaseOptions(baseOptions: UniversalEmbedderBaseOptions) {
+  if (baseOptions?.modelAssetBuffer && baseOptions?.modelAssetPath) {
+    throw new Error(
+      'Cannot set both baseOptions.modelAssetPath and baseOptions.modelAssetBuffer',
+    );
+  }
+  return validateModelCrossOriginStorageOptions(baseOptions);
+}
+
 /**
  * Declarations for the native UniversalEmbedder WebAssembly module.
  *
@@ -213,6 +228,8 @@ export class UniversalEmbedder {
     wasmFileset: WasmFileset,
     options: UniversalEmbedderOptions,
   ): Promise<UniversalEmbedder> {
+    validateBaseOptions(options.baseOptions);
+
     // Create the WebGPU device up front only when an encoder runs on GPU and
     // the caller did not provide one; `initialize()` owns the final
     // device/delegate resolution.
@@ -345,6 +362,8 @@ export class UniversalEmbedder {
       getMediapipeApiKey(),
     );
 
+    const cosOptions = validateBaseOptions(options.baseOptions);
+
     const l2Normalize = options.l2Normalize !== false;
     let modelPath = options.baseOptions.modelAssetPath
       ? options.baseOptions.modelAssetPath.toString()
@@ -373,6 +392,19 @@ export class UniversalEmbedder {
                 .modelAssetBuffer as ReadableStreamDefaultReader<Uint8Array>,
             );
 
+      const fileName = `universal_embedder_model_${++UniversalEmbedder.instanceCounter}.litertlm`;
+      this.vfsModelPath = this.writeVfsFile(fileName, buffer);
+      modelPath = this.vfsModelPath;
+    } else if (
+      options.baseOptions.modelAssetPath &&
+      cosOptions.scope !== undefined &&
+      cosOptions.sha256 !== undefined
+    ) {
+      const buffer = await fetchBytesWithCrossOriginStorage(
+        options.baseOptions.modelAssetPath.toString(),
+        cosOptions.sha256,
+        cosOptions.scope,
+      );
       const fileName = `universal_embedder_model_${++UniversalEmbedder.instanceCounter}.litertlm`;
       this.vfsModelPath = this.writeVfsFile(fileName, buffer);
       modelPath = this.vfsModelPath;

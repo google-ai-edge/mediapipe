@@ -24,6 +24,11 @@ import {
   provideWebGpuDevice,
   removeWebGpuDevice,
 } from '../../../../tasks/web/core/webgpu_device';
+import {
+  fetchStreamWithCrossOriginStorage,
+  ValidatedModelCrossOriginStorageOptions,
+  validateModelCrossOriginStorageOptions,
+} from '../../../../web/graph_runner/cross_origin_storage';
 import {WasmModule} from '../../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource url
 import type {
@@ -1454,6 +1459,7 @@ export class DecisionMaker extends TaskRunner {
     assetPath?: string | string,
     assetBuffer?: Uint8Array | ReadableStreamDefaultReader,
     knownSize?: number,
+    cosOptions?: ValidatedModelCrossOriginStorageOptions,
   ): Promise<{ptr: number; rawPtr: number; size: number}> {
     const rawWasm = this.graphRunner.wasmModule;
     if (assetBuffer instanceof Uint8Array) {
@@ -1467,123 +1473,157 @@ export class DecisionMaker extends TaskRunner {
 
     let reader: ReadableStreamDefaultReader | undefined = assetBuffer;
     let expectedSize = knownSize && knownSize > 0 ? knownSize : 0;
+    let cosVerifyComplete: Promise<void> = Promise.resolve();
 
     if (!reader && assetPath) {
       const urlStr = assetPath.toString();
-      const response = await fetch(urlStr);
-      if (!response.ok || !response.body) {
-        throw new Error(
-          `Failed to fetch asset: ${urlStr} (${response.status})`,
+      if (cosOptions?.scope !== undefined && cosOptions.sha256 !== undefined) {
+        const streamResult = await fetchStreamWithCrossOriginStorage(
+          urlStr,
+          cosOptions.sha256,
+          cosOptions.scope,
         );
+        reader = streamResult.reader;
+        cosVerifyComplete = streamResult.verifyComplete;
+        if (streamResult.contentLength && streamResult.contentLength > 0) {
+          expectedSize = streamResult.contentLength;
+        }
+      } else {
+        const response = await fetch(urlStr);
+        if (!response.ok || !response.body) {
+          throw new Error(
+            `Failed to fetch asset: ${urlStr} (${response.status})`,
+          );
+        }
+        const headerLen = Number(response.headers.get('content-length') || 0);
+        if (headerLen > 0) {
+          expectedSize = headerLen;
+        }
+        reader = response.body.getReader();
       }
-      const headerLen = Number(response.headers.get('content-length') || 0);
-      if (headerLen > 0) {
-        expectedSize = headerLen;
-      }
-      reader = response.body.getReader();
     }
 
     if (!reader) {
       return {ptr: 0, rawPtr: 0, size: 0};
     }
 
-    if (expectedSize > 0) {
-      const initialChunks: Uint8Array[] = [];
-      let bufferedLen = 0;
-      while (bufferedLen < 30) {
-        const {value, done} = await reader.read();
-        if (done) break;
-        if (value && value.byteLength > 0) {
-          initialChunks.push(value);
-          bufferedLen += Number(value.byteLength);
+    let allocatedRawPtr = 0;
+    try {
+      if (expectedSize > 0) {
+        const initialChunks: Uint8Array[] = [];
+        let bufferedLen = 0;
+        while (bufferedLen < 30) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            initialChunks.push(value);
+            bufferedLen += Number(value.byteLength);
+          }
         }
-      }
-      if (bufferedLen === 0) {
-        return {ptr: 0, rawPtr: 0, size: 0};
-      }
-      let headerProbe = initialChunks[0];
-      if (headerProbe.byteLength < 30 && initialChunks.length > 1) {
-        headerProbe = new Uint8Array(Math.min(bufferedLen, 30));
-        let pOff = 0;
+        if (bufferedLen === 0) {
+          await cosVerifyComplete;
+          return {ptr: 0, rawPtr: 0, size: 0};
+        }
+        let headerProbe = initialChunks[0];
+        if (headerProbe.byteLength < 30 && initialChunks.length > 1) {
+          headerProbe = new Uint8Array(Math.min(bufferedLen, 30));
+          let pOff = 0;
+          for (const c of initialChunks) {
+            const take = Math.min(c.byteLength, headerProbe.byteLength - pOff);
+            headerProbe.set(c.subarray(0, take), pOff);
+            pOff += take;
+            if (pOff >= headerProbe.byteLength) break;
+          }
+        }
+        const payloadOffset = this.getZipFirstEntryOffset(headerProbe);
+        const {ptr, rawPtr} = this.allocateAlignedWasmBuffer(
+          expectedSize,
+          payloadOffset,
+        );
+        allocatedRawPtr = rawPtr;
+        let offset = 0;
         for (const c of initialChunks) {
-          const take = Math.min(c.byteLength, headerProbe.byteLength - pOff);
-          headerProbe.set(c.subarray(0, take), pOff);
-          pOff += take;
-          if (pOff >= headerProbe.byteLength) break;
+          const chunkLen = Number(c.byteLength);
+          if (offset + chunkLen > expectedSize) {
+            throw new Error(
+              `Stream exceeded expected content-length (${expectedSize} bytes).`,
+            );
+          }
+          rawWasm.HEAPU8.set(c, (ptr + offset) >>> 0);
+          offset += chunkLen;
         }
-      }
-      const payloadOffset = this.getZipFirstEntryOffset(headerProbe);
-      const {ptr, rawPtr} = this.allocateAlignedWasmBuffer(
-        expectedSize,
-        payloadOffset,
-      );
-      let offset = 0;
-      for (const c of initialChunks) {
-        const chunkLen = Number(c.byteLength);
-        if (offset + chunkLen > expectedSize) {
-          rawWasm._free(rawPtr);
-          throw new Error(
-            `Stream exceeded expected content-length (${expectedSize} bytes).`,
-          );
-        }
-        rawWasm.HEAPU8.set(c, (ptr + offset) >>> 0);
-        offset += chunkLen;
-      }
-      initialChunks.length = 0;
+        initialChunks.length = 0;
 
+        while (true) {
+          const {value, done} = await reader.read();
+          if (done) break;
+          if (value && value.byteLength > 0) {
+            const chunkLen = Number(value.byteLength);
+            if (offset + chunkLen > expectedSize) {
+              throw new Error(
+                `Stream exceeded expected content-length (${expectedSize} bytes).`,
+              );
+            }
+            rawWasm.HEAPU8.set(value, (ptr + offset) >>> 0);
+            offset += chunkLen;
+          }
+        }
+        await cosVerifyComplete;
+        return {ptr, rawPtr, size: offset};
+      }
+
+      // Fallback when content-length / knownSize is unavailable: accumulate
+      // small stream chunks and release each chunk immediately as it is copied
+      // to Wasm linear memory (StreamingReader DiscardableDataChunk pattern).
+      const chunks: Array<Uint8Array | undefined> = [];
+      let totalSize = 0;
       while (true) {
         const {value, done} = await reader.read();
         if (done) break;
         if (value && value.byteLength > 0) {
           const chunkLen = Number(value.byteLength);
-          if (offset + chunkLen > expectedSize) {
-            rawWasm._free(rawPtr);
-            throw new Error(
-              `Stream exceeded expected content-length (${expectedSize} bytes).`,
-            );
-          }
-          rawWasm.HEAPU8.set(value, (ptr + offset) >>> 0);
-          offset += chunkLen;
+          chunks.push(value);
+          totalSize += chunkLen;
         }
       }
-      return {ptr, rawPtr, size: offset};
-    }
-
-    // Fallback when content-length / knownSize is unavailable: accumulate
-    // small stream chunks and release each chunk immediately as it is copied
-    // to Wasm linear memory (StreamingReader DiscardableDataChunk pattern).
-    const chunks: Array<Uint8Array | undefined> = [];
-    let totalSize = 0;
-    while (true) {
-      const {value, done} = await reader.read();
-      if (done) break;
-      if (value && value.byteLength > 0) {
-        const chunkLen = Number(value.byteLength);
-        chunks.push(value);
-        totalSize += chunkLen;
+      if (totalSize === 0) {
+        await cosVerifyComplete;
+        return {ptr: 0, rawPtr: 0, size: 0};
       }
-    }
-    if (totalSize === 0) {
-      return {ptr: 0, rawPtr: 0, size: 0};
-    }
-    const firstChunk = chunks[0];
-    const payloadOffset = firstChunk
-      ? this.getZipFirstEntryOffset(firstChunk)
-      : 0;
-    const {ptr, rawPtr} = this.allocateAlignedWasmBuffer(
-      totalSize,
-      payloadOffset,
-    );
-    let offset = 0;
-    for (let i = 0; i < chunks.length; i++) {
-      const chunk = chunks[i];
-      if (chunk) {
-        rawWasm.HEAPU8.set(chunk, (ptr + offset) >>> 0);
-        offset += chunk.byteLength;
-        chunks[i] = undefined;
+      const firstChunk = chunks[0];
+      const payloadOffset = firstChunk
+        ? this.getZipFirstEntryOffset(firstChunk)
+        : 0;
+      const {ptr, rawPtr} = this.allocateAlignedWasmBuffer(
+        totalSize,
+        payloadOffset,
+      );
+      allocatedRawPtr = rawPtr;
+      let offset = 0;
+      for (let i = 0; i < chunks.length; i++) {
+        const chunk = chunks[i];
+        if (chunk) {
+          rawWasm.HEAPU8.set(chunk, (ptr + offset) >>> 0);
+          offset += chunk.byteLength;
+          chunks[i] = undefined;
+        }
       }
+      await cosVerifyComplete;
+      return {ptr, rawPtr, size: totalSize};
+    } catch (err) {
+      if (allocatedRawPtr !== 0) {
+        rawWasm._free(allocatedRawPtr);
+      }
+      if (typeof reader.cancel === 'function') {
+        try {
+          await reader.cancel(err);
+        } catch {
+          // Ignore cancel errors while rethrowing the original failure.
+        }
+      }
+      void cosVerifyComplete.catch(() => {});
+      throw err;
     }
-    return {ptr, rawPtr, size: totalSize};
   }
 
   /**
@@ -1599,6 +1639,17 @@ export class DecisionMaker extends TaskRunner {
         'Decision does not support updating options after ' + 'initialization.',
       );
     }
+    if (
+      options.baseOptions?.modelAssetPath &&
+      options.baseOptions?.modelAssetBuffer
+    ) {
+      throw new Error(
+        'Cannot set both baseOptions.modelAssetPath and baseOptions.modelAssetBuffer',
+      );
+    }
+    const cosOptions = options.baseOptions
+      ? validateModelCrossOriginStorageOptions(options.baseOptions)
+      : undefined;
     if (options.baseOptions?.delegate === 'CPU') {
       this.backendType = CPU_DELEGATE_BACKEND_TYPE;
     } else if (options.backendType !== undefined) {
@@ -1644,6 +1695,7 @@ export class DecisionMaker extends TaskRunner {
         options.baseOptions?.modelAssetPath,
         options.baseOptions?.modelAssetBuffer,
         options.modelAssetSize,
+        cosOptions,
       );
       this.modelWasmPtr = modelAlloc.ptr;
       this.modelWasmRawPtr = modelAlloc.rawPtr;

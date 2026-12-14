@@ -572,6 +572,28 @@ describe('TaskRunner', () => {
   });
 
   describe('Cross-Origin Storage', () => {
+    const validSha256 = 'a'.repeat(64);
+    let originalNavigatorDescriptor: PropertyDescriptor | undefined;
+
+    beforeEach(() => {
+      originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        'navigator',
+      );
+    });
+
+    afterEach(() => {
+      if (originalNavigatorDescriptor) {
+        Object.defineProperty(
+          globalThis,
+          'navigator',
+          originalNavigatorDescriptor,
+        );
+      } else {
+        Reflect.deleteProperty(globalThis, 'navigator');
+      }
+    });
+
     it('leaves FilesetResolver filesets without crossOriginStorage by default', async () => {
       const fileset = await FilesetResolver.forVisionTasks(
         `https://example.com/wasm`,
@@ -624,6 +646,123 @@ describe('TaskRunner', () => {
 
       expect(runner).toBeDefined();
       expect(locator?.crossOriginStorage).toBeFalse();
+    });
+
+    it('rejects crossOriginStorage without modelAssetSha256', () => {
+      expect(() => {
+        taskRunner.setOptions({
+          baseOptions: {
+            modelAssetPath: `model.tflite`,
+            crossOriginStorage: '*',
+          },
+        });
+      }).toThrowError(/requires baseOptions\.modelAssetSha256/);
+    });
+
+    it('rejects crossOriginStorage on a later setOptions call without modelAssetPath', async () => {
+      await taskRunner.setOptions({
+        baseOptions: {modelAssetBuffer: new Uint8Array(mockBytes)},
+      });
+      expect(() => {
+        taskRunner.setOptions({
+          baseOptions: {crossOriginStorage: 'same-site'},
+        });
+      }).toThrowError(
+        /requires baseOptions\.modelAssetPath and baseOptions\.modelAssetSha256/,
+      );
+    });
+
+    it('loads modelAssetPath from COS hit without calling fetch', async () => {
+      const copy = new Uint8Array(mockBytes);
+      Object.defineProperty(globalThis, 'navigator', {
+        value: {
+          crossOriginStorage: {
+            getFileHandle: jasmine
+              .createSpy<
+                () => Promise<{
+                  getFile: () => Promise<{
+                    arrayBuffer: () => Promise<ArrayBuffer>;
+                  }>;
+                }>
+              >('getFileHandle')
+              .and.resolveTo({
+                getFile: async () => ({arrayBuffer: async () => copy.buffer}),
+              }),
+          },
+        },
+        configurable: true,
+        writable: true,
+      });
+
+      await taskRunner.setOptions({
+        baseOptions: {
+          modelAssetPath: `https://example.com/model.task`,
+          modelAssetSha256: validSha256,
+          crossOriginStorage: '*',
+        },
+      });
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(taskRunner.wasmModule.FS_createDataFile).toHaveBeenCalledOnceWith(
+        '/',
+        'model.dat',
+        mockBytes,
+        /* canRead= */ true,
+        /* canWrite= */ false,
+        /* canOwn= */ true,
+      );
+    });
+
+    it('rejects on SHA-256 mismatch when COS is available', async () => {
+      const notFound = new Error('Not found');
+      notFound.name = 'NotFoundError';
+      const dataError = new Error('Hash mismatch');
+      dataError.name = 'DataError';
+      Object.defineProperty(globalThis, 'navigator', {
+        value: {
+          crossOriginStorage: {
+            getFileHandle: jasmine
+              .createSpy<
+                (
+                  hash: unknown,
+                  opts?: {create?: boolean},
+                ) => Promise<{
+                  createWritable: () => Promise<{
+                    write: () => Promise<void>;
+                    close: () => Promise<void>;
+                  }>;
+                }>
+              >('getFileHandle')
+              .and.callFake(
+                async (_hash: unknown, opts?: {create?: boolean}) => {
+                  if (!opts?.create) {
+                    throw notFound;
+                  }
+                  return {
+                    createWritable: async () => ({
+                      write: async () => {},
+                      close: async () => {
+                        throw dataError;
+                      },
+                    }),
+                  };
+                },
+              ),
+          },
+        },
+        configurable: true,
+        writable: true,
+      });
+
+      await expectAsync(
+        taskRunner.setOptions({
+          baseOptions: {
+            modelAssetPath: `https://example.com/bad.task`,
+            modelAssetSha256: validSha256,
+            crossOriginStorage: '*',
+          },
+        }),
+      ).toBeRejectedWithError(/SHA-256 mismatch.*bad\.task/);
     });
   });
 });

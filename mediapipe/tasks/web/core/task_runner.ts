@@ -25,6 +25,10 @@ import {
 } from '../../../tasks/web/core/task_runner_options';
 import {streamToUint8Array} from '../../../tasks/web/genai/llm_inference/model_loading_utils';
 import {
+  fetchBytesWithCrossOriginStorage,
+  validateModelCrossOriginStorageOptions,
+} from '../../../web/graph_runner/cross_origin_storage';
+import {
   FileLocator,
   GraphRunner,
   WasmMediaPipeConstructor,
@@ -160,18 +164,24 @@ export abstract class TaskRunner {
     isLiteRtLmModel = false,
     useLitert = false,
   ): Promise<void> {
+    if (
+      options.baseOptions?.modelAssetBuffer &&
+      options.baseOptions?.modelAssetPath
+    ) {
+      throw new Error(
+        'Cannot set both baseOptions.modelAssetPath and baseOptions.modelAssetBuffer',
+      );
+    }
+
+    const cosOptions = options.baseOptions
+      ? validateModelCrossOriginStorageOptions(options.baseOptions)
+      : {};
+
     if (loadTfliteModel) {
       const baseOptions: BaseOptions = options.baseOptions || {};
 
-      // Validate that exactly one model is configured
+      // Validate that at least one model is configured
       if (
-        options.baseOptions?.modelAssetBuffer &&
-        options.baseOptions?.modelAssetPath
-      ) {
-        throw new Error(
-          'Cannot set both baseOptions.modelAssetPath and baseOptions.modelAssetBuffer',
-        );
-      } else if (
         !(
           this.baseOptions.getModelAsset()?.hasFileContent() ||
           this.baseOptions.getModelAsset()?.hasFileName() ||
@@ -190,6 +200,17 @@ export abstract class TaskRunner {
       if (baseOptions.modelAssetPath) {
         // We don't use `await` here since we want to apply most settings
         // synchronously.
+        if (cosOptions.scope !== undefined && cosOptions.sha256 !== undefined) {
+          return fetchBytesWithCrossOriginStorage(
+            baseOptions.modelAssetPath.toString(),
+            cosOptions.sha256,
+            cosOptions.scope,
+          ).then((buffer) => {
+            this.writeModelBufferToFs(buffer, modelPath);
+            this.refreshGraph();
+            this.onGraphRefreshed();
+          });
+        }
         return fetch(baseOptions.modelAssetPath.toString())
           .then((response) => {
             if (!response.ok) {
