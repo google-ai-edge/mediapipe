@@ -184,7 +184,7 @@ def mediapipe_jni_binary(name, deps, uses_explicit_exports = False, shared_lib_n
             cmd = "cp $< $@",
         )
 
-def mediapipe_tasks_core_aar(name, srcs, manifest, deps = []):
+def mediapipe_tasks_core_aar(name, srcs, manifest, deps = [], proguard_specs = []):
     """Builds mediapipe tasks core AAR.
 
     Args:
@@ -192,6 +192,7 @@ def mediapipe_tasks_core_aar(name, srcs, manifest, deps = []):
       srcs: MediaPipe Tasks' core layer source files.
       manifest: The Android manifest.
       deps: Any native dependencies.
+      proguard_specs: Optional ProGuard specs embedded in the AAR.
     """
     mediapipe_tasks_java_proto_srcs = []
     for target in _CORE_TASKS_JAVA_PROTO_LITE_TARGETS:
@@ -261,6 +262,7 @@ def mediapipe_tasks_core_aar(name, srcs, manifest, deps = []):
                    "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:enable_tasks_usage_logging": mediapipe_logging_java_proto_srcs(),
                }),
         manifest = manifest,
+        proguard_specs = proguard_specs,
         deps = deps + [
                    "@com_google_protobuf//:protobuf_javalite",
                    "//mediapipe/calculators/core:flow_limiter_calculator_java_proto_lite",

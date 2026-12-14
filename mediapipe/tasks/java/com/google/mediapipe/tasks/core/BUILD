@@ -17,6 +17,11 @@ load("//mediapipe/tasks/java/com/google/mediapipe/tasks:mediapipe_tasks_aar.bzl"
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files([
+    "NativeResultCallback.java",
+    "proguard.pgcfg",
+])
+
 android_library(
     name = "core",
     manifest = "AndroidManifest.xml",
@@ -100,6 +105,7 @@ android_library(
         ],
     ),
     manifest = "AndroidManifest.xml",
+    proguard_specs = [":proguard.pgcfg"],
     deps = [
         ":logging",
         "//mediapipe/calculators/core:flow_limiter_calculator_java_proto_lite",
@@ -190,6 +196,7 @@ mediapipe_tasks_core_aar(
         "//mediapipe/tasks/java/com/google/mediapipe/tasks/components/utils:java_src",
     ],
     manifest = "AndroidManifest.xml",
+    proguard_specs = [":proguard.pgcfg"],
     deps = [
         ":libmediapipe_tasks_jni_lib",
     ],

@@ -13,10 +13,28 @@
 # limitations under the License.
 
 load("@litert//tflite/core/shims:cc_library_with_tflite.bzl", "cc_library_with_tflite")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
 package(default_visibility = ["//mediapipe/tasks:internal"])
 
 licenses(["notice"])
+
+cc_library(
+    name = "jni_utils",
+    srcs = ["jni_utils.cc"],
+    hdrs = ["jni_utils.h"],
+    deps = [
+        "//mediapipe/java/com/google/mediapipe/framework/jni:jni_util",
+        "//mediapipe/tasks/c/core:common",
+        "//mediapipe/tasks/c/core:mp_status",
+        "@com_google_absl//absl/base:nullability",
+        "@com_google_absl//absl/status",
+    ] + select({
+        "//conditions:default": [
+        ],
+        "//mediapipe:android": [],
+    }),
+)
 
 cc_library_with_tflite(
     name = "model_resources_cache_jni",
