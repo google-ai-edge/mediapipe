@@ -289,11 +289,12 @@ def _mediapipe_alwayslink_libs_impl(ctx):
             if owner_key in seen:
                 continue
             seen[owner_key] = True
-            if linker_input.owner not in direct_owners:
+            if not ctx.attr.transitive and linker_input.owner not in direct_owners:
                 new_linker_inputs.append(linker_input)
                 continue
             needs_wrap = any([
-                not lib.alwayslink and (lib.static_library or lib.pic_static_library)
+                not lib.alwayslink and (lib.static_library or lib.pic_static_library) and
+                "/rustlib/" not in (lib.static_library or lib.pic_static_library).path
                 for lib in linker_input.libraries
             ])
             if not needs_wrap:
@@ -301,7 +302,8 @@ def _mediapipe_alwayslink_libs_impl(ctx):
                 continue
             new_libraries = []
             for lib in linker_input.libraries:
-                if lib.alwayslink or not (lib.static_library or lib.pic_static_library):
+                archive = lib.static_library or lib.pic_static_library
+                if lib.alwayslink or not archive or "/rustlib/" in archive.path:
                     new_libraries.append(lib)
                     continue
                 new_libraries.append(cc_common.create_library_to_link(
@@ -339,8 +341,12 @@ mediapipe_alwayslink_libs = rule(
     attrs = dict(
         CC_TOOLCHAIN_ATTRS,
         deps = attr.label_list(),
+        transitive = attr.bool(default = False),
     ),
-    doc = "Marks direct C/C++ library deps alwayslink=True without force-loading transitive third-party archives.",
+    doc = (
+        "Marks C/C++ library deps alwayslink=True (direct deps by default, or " +
+        "all transitive non-sysroot deps when transitive=True)."
+    ),
     fragments = ["cpp"],
     toolchains = use_cc_toolchain(),
 )
