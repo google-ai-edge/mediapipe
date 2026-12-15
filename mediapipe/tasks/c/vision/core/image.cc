@@ -14,9 +14,11 @@
 
 #include "mediapipe/tasks/c/vision/core/image.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -30,6 +32,8 @@
 #include "mediapipe/framework/deps/file_helpers.h"
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_frame.h"
+#include "mediapipe/framework/formats/image_header_util.h"
+#include "mediapipe/tasks/c/core/common.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
 #include "mediapipe/tasks/c/core/mp_status_converter.h"
 #include "mediapipe/tasks/c/vision/core/image_frame_util.h"
@@ -396,11 +400,23 @@ MP_EXPORT MpStatus MpImageCreateFromFile(const char* file_name, MpImagePtr* out,
     return HandleStatus(file_status, error_msg);
   }
 
+  if (!::mediapipe::IsSupportedImageHeader(
+          reinterpret_cast<const uint8_t*>(file_contents.data()),
+          file_contents.size())) {
+    return HandleStatus(absl::InvalidArgumentError("Unsupported image format"),
+                        error_msg);
+  }
+  if (file_contents.size() >
+      static_cast<size_t>(std::numeric_limits<int>::max())) {
+    return HandleStatus(absl::InvalidArgumentError("Image file too large"),
+                        error_msg);
+  }
+
   uint16_t orientation = 1;
   easyexif::EXIFInfo exif_info;
   if (exif_info.parseFrom(
           reinterpret_cast<const unsigned char*>(file_contents.data()),
-          file_contents.size()) == 0) {
+          static_cast<unsigned>(file_contents.size())) == 0) {
     orientation = exif_info.Orientation;
   }
 
@@ -411,7 +427,7 @@ MP_EXPORT MpStatus MpImageCreateFromFile(const char* file_name, MpImagePtr* out,
 
   image_data = stbi_load_from_memory(
       reinterpret_cast<const unsigned char*>(file_contents.data()),
-      file_contents.size(), &width, &height, &channels,
+      static_cast<int>(file_contents.size()), &width, &height, &channels,
       /*desired_channels=*/0);
   if (image_data == nullptr) {
     return HandleStatus(absl::InternalError("Failed to load image from file"),

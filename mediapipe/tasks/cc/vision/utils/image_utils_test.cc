@@ -18,7 +18,10 @@ limitations under the License.
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <fstream>
+#include <ios>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "absl/status/status.h"    // from @com_google_absl
@@ -143,6 +146,83 @@ TEST(NormalizeSrgbaMaskToVec32F1Test, HandlesEmptyMaskSafely) {
   Image output = NormalizeSrgbaMaskToVec32F1(Image(empty_srgba));
   EXPECT_EQ(output.width(), 0);
   EXPECT_EQ(output.height(), 0);
+}
+
+std::string WriteTempBytes(const std::string& filename,
+                           const std::vector<uint8_t>& bytes) {
+  const std::string path = testing::TempDir() + "/" + filename;
+  std::ofstream out(path, std::ios::binary);
+  out.write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  out.close();
+  return path;
+}
+
+std::vector<uint8_t> MakeSoftimagePicPoC() {
+  std::vector<uint8_t> data = {0x53, 0x80, 0xF6, 0x34};
+  data.resize(88, 0);
+  data.insert(data.end(), {'P', 'I', 'C', 'T'});
+  // width=1, height=1, ratio=0, fields=0, pad=0
+  data.insert(data.end(), {0x00, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0});
+  // packet: chained=0, size=8, type=99 (invalid), channel=0xE0 (RGB, no alpha)
+  data.insert(data.end(), {0x00, 0x08, 0x63, 0xE0});
+  return data;
+}
+
+TEST(DecodeImageFromFileTest, RejectsUnsupportedImageFormats) {
+  const std::string pic_path =
+      WriteTempBytes("malformed_pic_poc.pic", MakeSoftimagePicPoC());
+  absl::StatusOr<Image> pic_result = DecodeImageFromFile(pic_path);
+  EXPECT_EQ(pic_result.status().code(), absl::StatusCode::kInvalidArgument);
+
+  const std::string gif_path = WriteTempBytes(
+      "test.gif", {'G', 'I', 'F', '8', '9', 'a', 1, 0, 1, 0, 0, 0, 0, 0});
+  EXPECT_EQ(DecodeImageFromFile(gif_path).status().code(),
+            absl::StatusCode::kInvalidArgument);
+
+  const std::string hdr_path = WriteTempBytes(
+      "test.hdr", {'#', '?', 'R', 'A', 'D', 'I', 'A', 'N', 'C', 'E', '\n'});
+  EXPECT_EQ(DecodeImageFromFile(hdr_path).status().code(),
+            absl::StatusCode::kInvalidArgument);
+
+  const std::string pnm_path = WriteTempBytes(
+      "test.ppm",
+      {'P', '6', '\n', '1', ' ', '1', '\n', '2', '5', '5', '\n', 0, 0, 0});
+  EXPECT_EQ(DecodeImageFromFile(pnm_path).status().code(),
+            absl::StatusCode::kInvalidArgument);
+
+  const std::string psd_path = WriteTempBytes(
+      "test.psd",
+      {'8', 'B', 'P', 'S', 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1});
+  EXPECT_EQ(DecodeImageFromFile(psd_path).status().code(),
+            absl::StatusCode::kInvalidArgument);
+}
+
+TEST(DecodeImageFromFileTest, DecodesSupportedBmpAndTgaFiles) {
+  // Minimal 1x1 24-bit uncompressed BMP (58 bytes).
+  const std::vector<uint8_t> bmp_bytes = {
+      'B', 'M', 58, 0, 0, 0, 0, 0, 0, 0,    54,   0,    0,    0,  40,
+      0,   0,   0,  1, 0, 0, 0, 1, 0, 0,    0,    1,    0,    24, 0,
+      0,   0,   0,  0, 4, 0, 0, 0, 0, 0,    0,    0,    0,    0,  0,
+      0,   0,   0,  0, 0, 0, 0, 0, 0, 0x10, 0x20, 0x30, 0x00,
+  };
+  const std::string bmp_path = WriteTempBytes("valid_1x1.bmp", bmp_bytes);
+  absl::StatusOr<Image> bmp_image = DecodeImageFromFile(bmp_path);
+  ASSERT_TRUE(bmp_image.ok()) << bmp_image.status();
+  EXPECT_EQ(bmp_image->width(), 1);
+  EXPECT_EQ(bmp_image->height(), 1);
+  EXPECT_EQ(bmp_image->channels(), 3);
+
+  // Minimal 1x1 24-bit uncompressed TGA (21 bytes).
+  const std::vector<uint8_t> tga_bytes = {
+      0, 0, 2, 0, 0, 0,  0,    0,    0,    0,    0,
+      0, 1, 0, 1, 0, 24, 0x20, 0x10, 0x20, 0x30,
+  };
+  const std::string tga_path = WriteTempBytes("valid_1x1.tga", tga_bytes);
+  absl::StatusOr<Image> tga_image = DecodeImageFromFile(tga_path);
+  ASSERT_TRUE(tga_image.ok()) << tga_image.status();
+  EXPECT_EQ(tga_image->width(), 1);
+  EXPECT_EQ(tga_image->height(), 1);
+  EXPECT_EQ(tga_image->channels(), 3);
 }
 
 }  // namespace

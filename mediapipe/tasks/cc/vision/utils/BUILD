@@ -80,6 +80,7 @@ cc_library(
         "//mediapipe/framework/formats:image",
         "//mediapipe/framework/formats:image_format_cc_proto",
         "//mediapipe/framework/formats:image_frame",
+        "//mediapipe/framework/formats:image_header_util",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/gpu:gpu_buffer",
         "@com_google_absl//absl/status",

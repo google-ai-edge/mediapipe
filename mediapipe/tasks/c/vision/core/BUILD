@@ -40,6 +40,7 @@ IMAGE_DEPS = [
     "//mediapipe/framework/deps:file_helpers",
     "//mediapipe/framework/formats:image",
     "//mediapipe/framework/formats:image_frame",
+    "//mediapipe/framework/formats:image_header_util",
     "//mediapipe/tasks/c/core:common",
     "//mediapipe/tasks/c/core:mp_status",
     "//mediapipe/tasks/c/core:mp_status_converter",

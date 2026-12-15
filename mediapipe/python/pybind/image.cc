@@ -14,9 +14,18 @@
 
 #include "mediapipe/framework/formats/image.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <limits>
 #include <memory>
+#include <utility>
+#include <vector>
 
+#include "absl/strings/str_cat.h"     // from @com_google_absl
 #include "absl/strings/str_format.h"  // from @com_google_absl
+#include "mediapipe/framework/formats/image_frame.h"
+#include "mediapipe/framework/formats/image_header_util.h"
 #include "mediapipe/python/pybind/image_frame_util.h"
 #include "mediapipe/python/pybind/util.h"
 #include "pybind11/stl.h"  // from @pybind11
@@ -249,20 +258,87 @@ void ImageSubmodule(pybind11::module* module) {
         int height;
         int channels;
 
+        std::FILE* file = std::fopen(file_name.c_str(), "rb");
+        if (file == nullptr) {
+          throw RaisePyError(
+              PyExc_RuntimeError,
+              absl::StrFormat("Image decoding failed (can't fopen): %s",
+                              file_name)
+                  .c_str());
+        }
+        std::vector<uint8_t> file_bytes;
+        std::vector<uint8_t> buffer(65536);
+        bool header_checked = false;
+        while (true) {
+          const size_t bytes_read =
+              std::fread(buffer.data(), 1, buffer.size(), file);
+          if (bytes_read > 0) {
+            if (bytes_read >
+                static_cast<size_t>(std::numeric_limits<int>::max()) -
+                    file_bytes.size()) {
+              std::fclose(file);
+              throw RaisePyError(
+                  PyExc_RuntimeError,
+                  absl::StrFormat("Image file too large: %s", file_name)
+                      .c_str());
+            }
+            file_bytes.insert(file_bytes.end(), buffer.begin(),
+                              buffer.begin() + bytes_read);
+            if (!header_checked && file_bytes.size() >= 18) {
+              if (!IsSupportedImageHeader(file_bytes.data(),
+                                          file_bytes.size())) {
+                std::fclose(file);
+                throw RaisePyError(
+                    PyExc_RuntimeError,
+                    absl::StrFormat(
+                        "Image decoding failed (unsupported image format): %s",
+                        file_name)
+                        .c_str());
+              }
+              header_checked = true;
+            }
+          }
+          if (bytes_read < buffer.size()) {
+            if (std::ferror(file)) {
+              std::fclose(file);
+              throw RaisePyError(
+                  PyExc_RuntimeError,
+                  absl::StrFormat("Image decoding failed (fread): %s",
+                                  file_name)
+                      .c_str());
+            }
+            break;
+          }
+        }
+        std::fclose(file);
+        if (!header_checked &&
+            !IsSupportedImageHeader(file_bytes.data(), file_bytes.size())) {
+          throw RaisePyError(
+              PyExc_RuntimeError,
+              absl::StrFormat(
+                  "Image decoding failed (unsupported image format): %s",
+                  file_name)
+                  .c_str());
+        }
+
 #if TARGET_OS_OSX && !MEDIAPIPE_DISABLE_GPU
         // Our ObjC layer does not support 3-channel images, so we read the
         // number of channels first and request RGBA if needed.
-        if (stbi_info(file_name.c_str(), &width, &height, &channels)) {
+        if (stbi_info_from_memory(file_bytes.data(),
+                                  static_cast<int>(file_bytes.size()), &width,
+                                  &height, &channels)) {
           if (channels == 3) {
             channels = 4;
           }
           int unused;
-          image_data =
-              stbi_load(file_name.c_str(), &width, &height, &unused, channels);
+          image_data = stbi_load_from_memory(
+              file_bytes.data(), static_cast<int>(file_bytes.size()), &width,
+              &height, &unused, channels);
         }
 #else
-        image_data = stbi_load(file_name.c_str(), &width, &height, &channels,
-                               /*desired_channels=*/0);
+        image_data = stbi_load_from_memory(
+            file_bytes.data(), static_cast<int>(file_bytes.size()), &width,
+            &height, &channels, /*desired_channels=*/0);
 #endif  // TARGET_OS_OSX && !MEDIAPIPE_DISABLE_GPU
         if (image_data == nullptr) {
           throw RaisePyError(PyExc_RuntimeError,
@@ -270,24 +346,29 @@ void ImageSubmodule(pybind11::module* module) {
                                              stbi_failure_reason(), file_name)
                                  .c_str());
         }
+        std::unique_ptr<unsigned char, decltype(&stbi_image_free)> image_guard(
+            image_data, stbi_image_free);
         ImageFrameSharedPtr image_frame;
         switch (channels) {
           case 1:
             image_frame = std::make_shared<ImageFrame>(
                 ImageFormat::GRAY8, width, height, width, image_data,
                 stbi_image_free);
+            image_guard.release();
             break;
 #if !TARGET_OS_OSX || MEDIAPIPE_DISABLE_GPU
           case 3:
             image_frame = std::make_shared<ImageFrame>(
                 ImageFormat::SRGB, width, height, 3 * width, image_data,
                 stbi_image_free);
+            image_guard.release();
             break;
 #endif  // !TARGET_OS_OSX || MEDIAPIPE_DISABLE_GPU
           case 4:
             image_frame = std::make_shared<ImageFrame>(
                 ImageFormat::SRGBA, width, height, 4 * width, image_data,
                 stbi_image_free);
+            image_guard.release();
             break;
           default:
             throw RaisePyError(

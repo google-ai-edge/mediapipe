@@ -214,5 +214,18 @@ class ImageTest(absltest.TestCase):
         loaded_image.image_format, [ImageFormat.SRGB, ImageFormat.SRGBA]
     )
 
+  def test_image_create_from_file_rejects_unsupported_pic_format(self):
+    pic_bytes = (
+        b'\x53\x80\xf6\x34'
+        + b'\x00' * 84
+        + b'PICT'
+        + b'\x00\x01\x00\x01'
+        + b'\x00' * 8
+        + b'\x00\x08\x63\xe0'
+    )
+    pic_file = self.create_tempfile('malformed_pic_poc.pic', content=pic_bytes)
+    with self.assertRaisesRegex(RuntimeError, 'unsupported image format'):
+      Image.create_from_file(pic_file.full_path)
+
 if __name__ == '__main__':
   absltest.main()

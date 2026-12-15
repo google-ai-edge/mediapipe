@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <fstream>
+#include <ios>
 #include <memory>
 #include <string>
 #include <utility>
@@ -506,6 +508,29 @@ TEST(ImageTest, NullAndEmptyImagesHandledSafely) {
               kMpInvalidArgument);
     EXPECT_FALSE(GetValue<uint8_t>(image, {0, 0, 0}).ok());
   }
+}
+
+TEST(ImageTest, CreateFromFileRejectsUnsupportedPicFormat) {
+  std::vector<uint8_t> pic_bytes = {0x53, 0x80, 0xF6, 0x34};
+  pic_bytes.resize(88, 0);
+  pic_bytes.insert(pic_bytes.end(), {'P', 'I', 'C', 'T'});
+  pic_bytes.insert(pic_bytes.end(),
+                   {0x00, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 0, 0});
+  pic_bytes.insert(pic_bytes.end(), {0x00, 0x08, 0x63, 0xE0});
+
+  const std::string pic_path =
+      mediapipe::file::JoinPath(testing::TempDir(), "malformed_pic_poc.pic");
+  std::ofstream out(pic_path, std::ios::binary);
+  out.write(reinterpret_cast<const char*>(pic_bytes.data()), pic_bytes.size());
+  out.close();
+
+  MpImagePtr image_ptr = nullptr;
+  char* error_msg = nullptr;
+  MpStatus status =
+      MpImageCreateFromFile(pic_path.c_str(), &image_ptr, &error_msg);
+  EXPECT_EQ(status, kMpInvalidArgument);
+  EXPECT_EQ(image_ptr, nullptr);
+  std::free(error_msg);
 }
 
 }  // namespace

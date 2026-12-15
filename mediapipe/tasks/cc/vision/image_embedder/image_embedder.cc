@@ -15,7 +15,9 @@ limitations under the License.
 
 #include "mediapipe/tasks/cc/vision/image_embedder/image_embedder.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -30,6 +32,7 @@ limitations under the License.
 #include "mediapipe/framework/api2/builder.h"
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_frame.h"
+#include "mediapipe/framework/formats/image_header_util.h"
 #include "mediapipe/framework/formats/rect.pb.h"
 #include "mediapipe/framework/tool/options_map.h"
 #include "mediapipe/tasks/cc/common.h"
@@ -41,6 +44,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/core/embedding_provider.h"
 #include "mediapipe/tasks/cc/core/proto/base_options.pb.h"
+#include "mediapipe/tasks/cc/core/task_runner.h"
 #include "mediapipe/tasks/cc/core/utils.h"
 #include "mediapipe/tasks/cc/vision/core/image_processing_options.h"
 #include "mediapipe/tasks/cc/vision/core/running_mode.h"
@@ -284,12 +288,21 @@ ImageEmbedder::GetProvider() {
         if (std::holds_alternative<::mediapipe::tasks::core::ImagePart>(part)) {
           const auto& image_part =
               std::get<::mediapipe::tasks::core::ImagePart>(part);
+          if (!IsSupportedImageHeader(reinterpret_cast<const uint8_t*>(
+                                          image_part.image_bytes.data()),
+                                      image_part.image_bytes.size())) {
+            return absl::InvalidArgumentError("Unsupported image format.");
+          }
+          if (image_part.image_bytes.size() >
+              static_cast<size_t>(std::numeric_limits<int>::max())) {
+            return absl::InvalidArgumentError("Image data too large.");
+          }
           int width, height, channels;
           auto* image_data = stbi_load_from_memory(
               reinterpret_cast<const unsigned char*>(
                   image_part.image_bytes.data()),
-              image_part.image_bytes.size(), &width, &height, &channels,
-              /*desired_channels=*/0);
+              static_cast<int>(image_part.image_bytes.size()), &width, &height,
+              &channels, /*desired_channels=*/0);
           if (image_data == nullptr) {
             return absl::InternalError("Failed to decode image from memory.");
           }

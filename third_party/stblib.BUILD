@@ -21,11 +21,22 @@ COPTS = select({
     ],
 })
 
+# MediaPipe only loads JPEG/PNG/BMP/TGA via stbi_load(); strip the remaining
+# decoders (GIF, HDR, PIC, PNM, PSD) to reduce attack surface and remove known
+# memory-corruption issues.
+STBI_DISABLED_DECODERS = [
+    "-DSTBI_NO_GIF",
+    "-DSTBI_NO_HDR",
+    "-DSTBI_NO_PIC",
+    "-DSTBI_NO_PNM",
+    "-DSTBI_NO_PSD",
+]
+
 cc_library(
     name = "stb_image",
     srcs = ["stb_image.c"],
     hdrs = ["stb_image.h"],
-    copts = COPTS,
+    copts = COPTS + STBI_DISABLED_DECODERS,
     includes = ["."],
 )
 

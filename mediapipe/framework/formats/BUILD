@@ -493,6 +493,20 @@ cc_library(
 )
 
 cc_library(
+    name = "image_header_util",
+    hdrs = ["image_header_util.h"],
+)
+
+cc_test(
+    name = "image_header_util_test",
+    srcs = ["image_header_util_test.cc"],
+    deps = [
+        ":image_header_util",
+        "//mediapipe/framework/port:gtest_main",
+    ],
+)
+
+cc_library(
     name = "image_multi_pool",
     srcs = ["image_multi_pool.cc"],
     hdrs = ["image_multi_pool.h"],

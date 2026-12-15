@@ -640,6 +640,34 @@ TEST_F(ImageModeTest, TestGetProviderSucceeds) {
   MP_ASSERT_OK(image_embedder->Close());
 }
 
+TEST_F(ImageModeTest, TestGetProviderRejectsUnsupportedPicFormat) {
+  auto options = std::make_unique<ImageEmbedderOptions>();
+  options->base_options.model_asset_path =
+      JoinPath("./", kTestDataDirectory, kMobileNetV3Embedder);
+  options->base_options.op_resolver = std::make_unique<MobileNetV3OpResolver>();
+  MP_ASSERT_OK_AND_ASSIGN(std::unique_ptr<ImageEmbedder> image_embedder,
+                          ImageEmbedder::Create(std::move(options)));
+
+  auto provider = image_embedder->GetProvider();
+  ASSERT_NE(provider, nullptr);
+
+  std::string pic_bytes("\x53\x80\xF6\x34");
+  pic_bytes.resize(88, '\0');
+  pic_bytes += "PICT";
+  pic_bytes.append(
+      "\x00\x01\x00\x01\x00\x00\x00\x00"
+      "\x00\x00\x00\x00\x00\x08\x63\xE0",
+      16);
+
+  std::vector<::mediapipe::tasks::core::TaskPart> content;
+  content.push_back(::mediapipe::tasks::core::ImagePart{pic_bytes});
+
+  auto result = provider->EmbedContent(content);
+  EXPECT_EQ(result.status().code(), absl::StatusCode::kInvalidArgument);
+
+  MP_ASSERT_OK(image_embedder->Close());
+}
+
 }  // namespace
 }  // namespace image_embedder
 }  // namespace vision
