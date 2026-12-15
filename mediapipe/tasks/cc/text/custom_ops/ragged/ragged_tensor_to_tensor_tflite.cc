@@ -15,19 +15,21 @@ limitations under the License.
 
 #include "mediapipe/tasks/cc/text/custom_ops/ragged/ragged_tensor_to_tensor_tflite.h"
 
+#include <algorithm>
+#include <cinttypes>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "flatbuffers/flexbuffers.h"  // from @flatbuffers
 #include "tensorflow/core/util/ragged_to_dense_util_common.h"  // from @org_tensorflow
 #include "tflite/c/common.h"                                   // from @litert
-#include "tflite/context.h"                                    // from @litert
 #include "tflite/kernels/internal/runtime_shape.h"             // from @litert
-#include "tflite/kernels/internal/tensor.h"                    // from @litert
 #include "tflite/kernels/internal/tensor_ctypes.h"             // from @litert
-#include "tflite/kernels/internal/types.h"                     // from @litert
 #include "tflite/kernels/kernel_util.h"                        // from @litert
-#include "tflite/model.h"                                      // from @litert
 
 namespace mediapipe::tflite_operations {
 namespace ragged::ragged_tensor_to_tensor {
@@ -67,20 +69,38 @@ int GetFirstDimensionSizeT(TfLiteContext* context,
   const tensorflow::RowPartitionType first_partition_type =
       attributes->partition_types.front();
   switch (first_partition_type) {
-    case tensorflow::RowPartitionType::FIRST_DIM_SIZE:
-      return *GetTensorData<INDEX_TYPE>(&first_partition_input);
+    case tensorflow::RowPartitionType::FIRST_DIM_SIZE: {
+      if (tflite::NumElements(&first_partition_input) != 1) {
+        context->ReportError(
+            context, "FIRST_DIM_SIZE tensor must contain exactly 1 element.");
+        return -1;
+      }
+      const int64_t val = static_cast<int64_t>(
+          *GetTensorData<INDEX_TYPE>(&first_partition_input));
+      if (val < 0 || val > std::numeric_limits<int>::max()) {
+        context->ReportError(context, "FIRST_DIM_SIZE out of range: %" PRId64,
+                             val);
+        return -1;
+      }
+      return static_cast<int>(val);
+    }
     case tensorflow::RowPartitionType::VALUE_ROWIDS:
       context->ReportError(context,
                            "Cannot handle VALUE_ROWIDS in first dimension.");
       return -1;
     case tensorflow::RowPartitionType::ROW_SPLITS: {
       const auto shape = GetTensorShape(&first_partition_input);
+      if (shape.DimensionsCount() != 1 || shape.Dims(0) < 1) {
+        context->ReportError(context,
+                             "ROW_SPLITS must be a non-empty 1D tensor.");
+        return -1;
+      }
       return shape.Dims(0) - 1;
     }
 
     default:
       context->ReportError(
-          context, "Cannot handle type ",
+          context, "Cannot handle type %s",
           RowPartitionTypeToString(first_partition_type).c_str());
       return -1;
   }
@@ -116,68 +136,86 @@ bool ValidateDefaultValueShape(TfLiteContext* context,
   return true;
 }
 
-RuntimeShape TensorShapeFromTensor(const TfLiteTensor& tensor) {
+bool TensorShapeFromTensor(TfLiteContext* context, const TfLiteTensor& tensor,
+                           RuntimeShape* result) {
   // TODO: No checks, see
   // third_party/tensorflow/core/kernels/list_kernels.cc
   const RuntimeShape tensor_shape(tensor.dims->size, tensor.dims->data);
   if (0 == tensor.dims->size) {
     // If the input tensor is scalar then the shape is empty (also scalar).
-    return RuntimeShape{};
+    result->Resize(0);
+    return true;
   }
-  RuntimeShape result(tensor_shape.FlatSize());
+  result->Resize(tensor_shape.FlatSize());
   switch (tensor.type) {
     case kTfLiteInt32: {
       for (int i = 0; i < tensor_shape.FlatSize(); ++i) {
-        result.SetDim(i, GetTensorData<int32_t>(&tensor)[i]);
+        result->SetDim(i, GetTensorData<int32_t>(&tensor)[i]);
       }
     } break;
     case kTfLiteInt64: {
       for (int i = 0; i < tensor_shape.FlatSize(); ++i) {
-        result.SetDim(i, GetTensorData<int64_t>(&tensor)[i]);
+        const int64_t dim = GetTensorData<int64_t>(&tensor)[i];
+        if (dim < std::numeric_limits<int32_t>::min() ||
+            dim > std::numeric_limits<int32_t>::max()) {
+          context->ReportError(context, "Shape dimension out of int32 range");
+          return false;
+        }
+        result->SetDim(i, static_cast<int32_t>(dim));
       }
     } break;
     default: {
-      // Checked in Prepare.
+      context->ReportError(context, "Unsupported shape tensor type");
+      return false;
     }
   }
-  return result;
+  return true;
 }
 
 const TfLiteTensor* GetRowPartitionTensor(
     const ConversionAttributes& conversion_attributes, TfLiteContext* context,
     TfLiteNode* node, int dimension) {
-  if (conversion_attributes.partition_types.front() ==
-      tensorflow::RowPartitionType::FIRST_DIM_SIZE) {
-    return &context->tensors[node->inputs->data[kFirstPartitionInputIndex + 1 +
-                                                dimension]];
-  } else {
-    return &context->tensors[node->inputs
-                                 ->data[kFirstPartitionInputIndex + dimension]];
+  const int input_index = conversion_attributes.partition_types.front() ==
+                                  tensorflow::RowPartitionType::FIRST_DIM_SIZE
+                              ? kFirstPartitionInputIndex + 1 + dimension
+                              : kFirstPartitionInputIndex + dimension;
+  const TfLiteTensor* tensor = nullptr;
+  if (tflite::GetInputSafe(context, node, input_index, &tensor) != kTfLiteOk) {
+    return nullptr;
+  }
+  return tensor;
+}
+
+int64_t GetInt64Value(const TfLiteTensor& tensor, int index) {
+  switch (tensor.type) {
+    case kTfLiteInt32:
+      return static_cast<int64_t>(tensor.data.i32[index]);
+    case kTfLiteInt64:
+      return tensor.data.i64[index];
+    default:
+      return 0;
   }
 }
 
-int GetMaxWidthValueRowID(const TfLiteTensor* tensor) {
-  const RuntimeShape tensor_shape(tensor->dims->size, tensor->dims->data);
-  const int index_length = tensor_shape.FlatSize();
+int GetMaxWidthValueRowID(TfLiteContext* context, const TfLiteTensor* tensor) {
+  if (tensor->type != kTfLiteInt32 && tensor->type != kTfLiteInt64) {
+    context->ReportError(context, "Not supported value_rowids tensor type");
+    return -1;
+  }
+  if (tensor->dims->size != 1 || tensor->dims->data[0] < 0) {
+    context->ReportError(
+        context, "value_rowids must be a 1D tensor with non-negative size");
+    return -1;
+  }
+  const int index_length = tensor->dims->data[0];
   if (index_length == 0) {
     return 0;
   }
-  auto value_rowids = [tensor](int index) {
-    switch (tensor->type) {
-      case kTfLiteInt32:
-        return static_cast<int>(tensor->data.i32[index]);
-      case kTfLiteInt64:
-        return static_cast<int>(tensor->data.i64[index]);
-      default:
-        // TODO: Add error checks.
-        return 0;
-    }
-  };
   int first_equal_index = 0;
-  int first_equal_index_value = value_rowids(0);
+  int64_t first_equal_index_value = GetInt64Value(*tensor, 0);
   int max_width = 0;
   for (int i = 0; i < index_length; ++i) {
-    const int value = value_rowids(i);
+    const int64_t value = GetInt64Value(*tensor, i);
     if (value != first_equal_index_value) {
       first_equal_index_value = value;
       max_width = std::max(i - first_equal_index, max_width);
@@ -187,42 +225,58 @@ int GetMaxWidthValueRowID(const TfLiteTensor* tensor) {
   return std::max(index_length - first_equal_index, max_width);
 }
 
-int GetMaxWidthRowSplit(const TfLiteTensor* tensor) {
-  const RuntimeShape tensor_shape(tensor->dims->size, tensor->dims->data);
-  const int tensor_length = tensor_shape.FlatSize();
-  if (tensor_length == 0 || tensor_length == 1) {
+int GetMaxWidthRowSplit(TfLiteContext* context, const TfLiteTensor* tensor) {
+  if (tensor->type != kTfLiteInt32 && tensor->type != kTfLiteInt64) {
+    context->ReportError(context, "Not supported row_splits tensor type");
+    return -1;
+  }
+  if (tensor->dims->size != 1 || tensor->dims->data[0] < 0) {
+    context->ReportError(
+        context, "row_splits must be a 1D tensor with non-negative size");
+    return -1;
+  }
+  const int tensor_length = tensor->dims->data[0];
+  if (tensor_length == 0) {
     return 0;
   }
-  auto value_rowsplit = [tensor](int index) {
-    switch (tensor->type) {
-      case kTfLiteInt32:
-        return static_cast<int>(tensor->data.i32[index]);
-      case kTfLiteInt64:
-        return static_cast<int>(tensor->data.i64[index]);
-      default:
-        // TODO: Add error checks.
-        return 0;
-    }
-  };
-  int max_width = 1;
-  int prev_split = value_rowsplit(0);
+  int64_t prev_split = GetInt64Value(*tensor, 0);
+  if (prev_split != 0) {
+    context->ReportError(context, "First value of row_splits must be 0");
+    return -1;
+  }
+  if (tensor_length == 1) {
+    return 0;
+  }
+  int64_t max_width = 1;
   for (int i = 1; i < tensor_length; ++i) {
-    const int split = value_rowsplit(i);
+    const int64_t split = GetInt64Value(*tensor, i);
+    if (split < prev_split) {
+      context->ReportError(context,
+                           "row_splits must be monotonically non-decreasing");
+      return -1;
+    }
     max_width = std::max(max_width, split - prev_split);
     prev_split = split;
   }
-  return max_width;
+  if (max_width > std::numeric_limits<int>::max()) {
+    context->ReportError(context, "row_splits width overflow");
+    return -1;
+  }
+  return static_cast<int>(max_width);
 }
 
 int GetMaxWidth(const ConversionAttributes& conversion_attributes,
                 TfLiteContext* context, TfLiteNode* node, int dimension) {
   const TfLiteTensor* tensor = GetRowPartitionTensor(
       conversion_attributes, context, node, dimension - 1);
+  if (tensor == nullptr) {
+    return -1;
+  }
   switch (conversion_attributes.GetRowPartitionTypeByDimension(dimension - 1)) {
     case tensorflow::RowPartitionType::VALUE_ROWIDS:
-      return GetMaxWidthValueRowID(tensor);
+      return GetMaxWidthValueRowID(context, tensor);
     case tensorflow::RowPartitionType::ROW_SPLITS:
-      return GetMaxWidthRowSplit(tensor);
+      return GetMaxWidthRowSplit(context, tensor);
     default:
       context->ReportError(context, "Cannot handle partition type");
       return -1;
@@ -243,9 +297,12 @@ RuntimeShape CombineRaggedTensorToTensorShapes(
     }
   }
   const int need_to_set =
-      output_shape.DimensionsCount() - value_shape.DimensionsCount();
+      result.DimensionsCount() - value_shape.DimensionsCount();
   for (int i = 1; i < value_shape.DimensionsCount(); ++i) {
-    result.SetDim(need_to_set + i, value_shape.Dims(i));
+    const int dim_index = need_to_set + i;
+    if (dim_index >= 0 && dim_index < result.DimensionsCount()) {
+      result.SetDim(dim_index, value_shape.Dims(i));
+    }
   }
   return result;
 }
@@ -256,13 +313,35 @@ RuntimeShape CalculateOutputSize(
     const TfLiteTensor& values, const TfLiteTensor& default_value,
     const TfLiteTensor& output_shape) {
   RuntimeShape values_shape(values.dims->size, values.dims->data);
+  if (values_shape.DimensionsCount() < 1) {
+    context->ReportError(context, "values must have rank at least 1");
+    return {};
+  }
   RuntimeShape default_value_shape(default_value.dims->size,
                                    default_value.dims->data);
 
   if (!ValidateDefaultValueShape(context, default_value_shape, values_shape)) {
     return {};
   }
-  RuntimeShape output_shape_shape = TensorShapeFromTensor(output_shape);
+  if (output_shape.dims->size > 1 ||
+      (output_shape.dims->size == 1 && output_shape.dims->data[0] < 0)) {
+    context->ReportError(context, "shape tensor must be 0D or 1D");
+    return {};
+  }
+  RuntimeShape output_shape_shape;
+  if (!TensorShapeFromTensor(context, output_shape, &output_shape_shape)) {
+    return {};
+  }
+  if (output_shape_shape.DimensionsCount() != 0 &&
+      output_shape_shape.DimensionsCount() !=
+          ragged_rank + values_shape.DimensionsCount()) {
+    context->ReportError(
+        context,
+        "output_shape rank (%d) does not match ragged_rank + values rank (%d)",
+        output_shape_shape.DimensionsCount(),
+        ragged_rank + values_shape.DimensionsCount());
+    return {};
+  }
 
   RuntimeShape result_shape = CombineRaggedTensorToTensorShapes(
       ragged_rank, output_shape_shape, values_shape);
@@ -271,8 +350,18 @@ RuntimeShape CalculateOutputSize(
   }
   for (int i = 1; i <= ragged_rank; ++i) {
     if (result_shape.Dims(i) < 0) {
-      result_shape.SetDim(i,
-                          GetMaxWidth(conversion_attributes, context, node, i));
+      const int max_width =
+          GetMaxWidth(conversion_attributes, context, node, i);
+      if (max_width < 0) {
+        return {};
+      }
+      result_shape.SetDim(i, max_width);
+    }
+  }
+  for (int i = 0; i < result_shape.DimensionsCount(); ++i) {
+    if (result_shape.Dims(i) < 0) {
+      context->ReportError(context, "Output shape has negative dimension");
+      return {};
     }
   }
   return result_shape;
@@ -301,14 +390,11 @@ void CalculateFirstParentOutputIndex(int first_dimension,
                                      int first_dimension_output,
                                      std::vector<int>* result) {
   const int min_dimension = std::min(first_dimension, first_dimension_output);
-  result->reserve(first_dimension);
+  result->reserve(min_dimension);
   int current_output_index = 0;
   for (int i = 0; i < min_dimension;
        ++i, current_output_index += output_index_multiplier) {
     result->push_back(current_output_index);
-  }
-  for (int i = min_dimension; i < first_dimension; ++i) {
-    result->push_back(-1);
   }
 }
 // Calculate the output index of the first element of a list.
@@ -332,36 +418,132 @@ void CalculateFirstParentOutputIndex(int first_dimension,
 // result[6] = -1 because parent_output_index[value_rowids[6]] == -1
 // result[7] = -1 because parent_output_index[value_rowids[6]] == -1
 // result[8] = parent_output_index[value_rowids[7]]
-void CalculateOutputIndexValueRowID(const TfLiteTensor& value_rowids,
-                                    const std::vector<int>& parent_output_index,
-                                    int output_index_multiplier,
-                                    int output_size, std::vector<int>* result) {
-  const RuntimeShape tensor_shape(value_rowids.dims->size,
-                                  value_rowids.dims->data);
-  const int index_size = tensor_shape.FlatSize();
-  result->reserve(index_size);
-  if (index_size == 0) {
-    return;
+TfLiteStatus ValidateRowSplitTensor(TfLiteContext* context,
+                                    const TfLiteTensor& row_split) {
+  if (row_split.type != kTfLiteInt32 && row_split.type != kTfLiteInt64) {
+    context->ReportError(
+        context, "RaggedTensorToTensor: unsupported row_splits tensor type");
+    return kTfLiteError;
   }
-
-  auto value_rowids_val = [value_rowids](int index) {
-    switch (value_rowids.type) {
-      case kTfLiteInt32:
-        return static_cast<int>(value_rowids.data.i32[index]);
-      case kTfLiteInt64:
-        return static_cast<int>(value_rowids.data.i64[index]);
-      default:
-        // TODO: Add error checks.
-        return 0;
+  if (row_split.dims->size != 1 || row_split.dims->data[0] <= 0) {
+    context->ReportError(
+        context,
+        "RaggedTensorToTensor: row_splits must be a non-empty 1D tensor");
+    return kTfLiteError;
+  }
+  const int row_split_size = row_split.dims->data[0];
+  if (GetInt64Value(row_split, 0) != 0) {
+    context->ReportError(
+        context,
+        "RaggedTensorToTensor: first row_split must be 0, got %" PRId64,
+        GetInt64Value(row_split, 0));
+    return kTfLiteError;
+  }
+  for (int i = 1; i < row_split_size; ++i) {
+    if (GetInt64Value(row_split, i) < GetInt64Value(row_split, i - 1)) {
+      context->ReportError(
+          context,
+          "RaggedTensorToTensor: row_splits must be monotonically "
+          "non-decreasing, got %" PRId64 " after %" PRId64,
+          GetInt64Value(row_split, i), GetInt64Value(row_split, i - 1));
+      return kTfLiteError;
     }
-  };
+  }
+  if (GetInt64Value(row_split, row_split_size - 1) >
+      std::numeric_limits<int>::max()) {
+    context->ReportError(context,
+                         "RaggedTensorToTensor: row_splits total overflow");
+    return kTfLiteError;
+  }
+  return kTfLiteOk;
+}
+
+TfLiteStatus ValidateValueRowIdsTensor(TfLiteContext* context,
+                                       const TfLiteTensor& value_rowids) {
+  if (value_rowids.type != kTfLiteInt32 && value_rowids.type != kTfLiteInt64) {
+    context->ReportError(
+        context, "RaggedTensorToTensor: unsupported value_rowids tensor type");
+    return kTfLiteError;
+  }
+  if (value_rowids.dims->size != 1 || value_rowids.dims->data[0] < 0) {
+    context->ReportError(
+        context,
+        "RaggedTensorToTensor: value_rowids must be a 1D tensor with "
+        "non-negative size");
+    return kTfLiteError;
+  }
+  const int index_size = value_rowids.dims->data[0];
+  if (index_size == 0) {
+    return kTfLiteOk;
+  }
+  int64_t prev = GetInt64Value(value_rowids, 0);
+  if (prev < 0) {
+    context->ReportError(context,
+                         "RaggedTensorToTensor: value_rowid %" PRId64
+                         " must be non-negative",
+                         prev);
+    return kTfLiteError;
+  }
+  for (int i = 1; i < index_size; ++i) {
+    const int64_t curr = GetInt64Value(value_rowids, i);
+    if (curr < prev) {
+      context->ReportError(
+          context,
+          "RaggedTensorToTensor: value_rowids must be monotonically "
+          "non-decreasing, got %" PRId64 " after %" PRId64,
+          curr, prev);
+      return kTfLiteError;
+    }
+    prev = curr;
+  }
+  return kTfLiteOk;
+}
+
+template <typename GetParentOutputIndexFn>
+TfLiteStatus CalculateOutputIndexValueRowIDImpl(
+    TfLiteContext* context, const TfLiteTensor& value_rowids,
+    int64_t logical_parent_size, int output_index_multiplier, int output_size,
+    GetParentOutputIndexFn get_parent_output_index, std::vector<int>* result) {
+  if (value_rowids.type != kTfLiteInt32 && value_rowids.type != kTfLiteInt64) {
+    context->ReportError(
+        context, "RaggedTensorToTensor: unsupported value_rowids tensor type");
+    return kTfLiteError;
+  }
+  if (value_rowids.dims->size != 1 || value_rowids.dims->data[0] < 0) {
+    context->ReportError(
+        context,
+        "RaggedTensorToTensor: value_rowids must be a 1D tensor with "
+        "non-negative size");
+    return kTfLiteError;
+  }
+  const int64_t parent_size = logical_parent_size;
+  const int index_size = value_rowids.dims->data[0];
+  if (index_size <= 0) {
+    return kTfLiteOk;
+  }
+  result->reserve(index_size);
+
   int current_output_column = 0;
-  int current_value_rowid = value_rowids_val(0);
-  // ABSL_DCHECK_LT(current_value_rowid, parent_output_index.size());
-  int current_output_index = parent_output_index[current_value_rowid];
+  int64_t current_value_rowid = GetInt64Value(value_rowids, 0);
+  if (current_value_rowid < 0 || current_value_rowid >= parent_size) {
+    context->ReportError(context,
+                         "RaggedTensorToTensor: value_rowid %" PRId64
+                         " out of range [0, %" PRId64 ")",
+                         current_value_rowid, parent_size);
+    return kTfLiteError;
+  }
+  int current_output_index = get_parent_output_index(current_value_rowid);
   result->push_back(current_output_index);
   for (int i = 1; i < index_size; ++i) {
-    int next_value_rowid = value_rowids_val(i);
+    int64_t next_value_rowid = GetInt64Value(value_rowids, i);
+    if (next_value_rowid < current_value_rowid) {
+      context->ReportError(
+          context,
+          "RaggedTensorToTensor: value_rowids must be monotonically "
+          "non-decreasing, got %" PRId64 " after %" PRId64,
+          next_value_rowid, current_value_rowid);
+      return kTfLiteError;
+    }
     if (next_value_rowid == current_value_rowid) {
       if (current_output_index >= 0) {
         ++current_output_column;
@@ -374,76 +556,179 @@ void CalculateOutputIndexValueRowID(const TfLiteTensor& value_rowids,
     } else {
       current_output_column = 0;
       current_value_rowid = next_value_rowid;
-      // ABSL_DCHECK_LT(next_value_rowid, parent_output_index.size());
-      current_output_index = parent_output_index[next_value_rowid];
+      if (next_value_rowid < 0 || next_value_rowid >= parent_size) {
+        context->ReportError(context,
+                             "RaggedTensorToTensor: value_rowid %" PRId64
+                             " out of range [0, %" PRId64 ")",
+                             next_value_rowid, parent_size);
+        return kTfLiteError;
+      }
+      current_output_index = get_parent_output_index(next_value_rowid);
     }
     result->push_back(current_output_index);
   }
-  // ABSL_DCHECK_EQ(result->size(), value_rowids.size());
+  if (static_cast<int>(result->size()) != index_size) {
+    context->ReportError(context,
+                         "RaggedTensorToTensor: invalid value_rowids size");
+    return kTfLiteError;
+  }
+  return kTfLiteOk;
 }
 
-void CalculateOutputIndexRowSplit(const TfLiteTensor& row_split,
-                                  const std::vector<int>& parent_output_index,
-                                  int output_index_multiplier, int output_size,
-                                  std::vector<int>* result) {
-  const RuntimeShape row_split_shape(row_split.dims->size,
-                                     row_split.dims->data);
-  const int row_split_size = row_split_shape.FlatSize();
-  auto row_split_val = [row_split](int index) {
-    switch (row_split.type) {
-      case kTfLiteInt32:
-        return static_cast<int>(row_split.data.i32[index]);
-      case kTfLiteInt64:
-        return static_cast<int>(row_split.data.i64[index]);
-      default:
-        // TODO: Add error checks.
-        return 0;
-    }
+TfLiteStatus CalculateOutputIndexValueRowID(
+    TfLiteContext* context, const TfLiteTensor& value_rowids,
+    const std::vector<int>& parent_output_index, int64_t logical_parent_size,
+    int output_index_multiplier, int output_size, std::vector<int>* result) {
+  auto get_parent_output_index = [&parent_output_index](int64_t rowid) -> int {
+    return rowid < static_cast<int64_t>(parent_output_index.size())
+               ? parent_output_index[rowid]
+               : -1;
   };
-  if (row_split_size > 0) {
-    result->reserve(row_split_val(row_split_size - 1));
+  return CalculateOutputIndexValueRowIDImpl(
+      context, value_rowids, logical_parent_size, output_index_multiplier,
+      output_size, get_parent_output_index, result);
+}
+
+TfLiteStatus CalculateOutputIndexRowSplitToValueRowID(
+    TfLiteContext* context, const TfLiteTensor& row_split,
+    const TfLiteTensor& value_rowids,
+    const std::vector<int>& parent_output_index, int64_t logical_parent_size,
+    int row_split_output_index_multiplier, int row_split_output_size,
+    int value_rowid_output_index_multiplier, int value_rowid_output_size,
+    std::vector<int>* result) {
+  TF_LITE_ENSURE_OK(context, ValidateRowSplitTensor(context, row_split));
+  const int row_split_size = row_split.dims->data[0];
+  if (static_cast<int64_t>(row_split_size - 1) > logical_parent_size) {
+    context->ReportError(
+        context,
+        "RaggedTensorToTensor: row_splits size (%d) exceeds parent size "
+        "(%" PRId64 ")",
+        row_split_size - 1, logical_parent_size);
+    return kTfLiteError;
   }
+  const int64_t total_elements = GetInt64Value(row_split, row_split_size - 1);
+  int split_i = 0;
+  auto get_parent_output_index = [&](int64_t rowid) -> int {
+    while (split_i + 1 < row_split_size - 1 &&
+           GetInt64Value(row_split, split_i + 1) <= rowid) {
+      ++split_i;
+    }
+    const int64_t col = rowid - GetInt64Value(row_split, split_i);
+    if (col >= row_split_output_size) {
+      return -1;
+    }
+    const int parent_idx =
+        split_i < static_cast<int>(parent_output_index.size())
+            ? parent_output_index[split_i]
+            : -1;
+    if (parent_idx == -1) {
+      return -1;
+    }
+    return parent_idx +
+           static_cast<int>(col) * row_split_output_index_multiplier;
+  };
+  return CalculateOutputIndexValueRowIDImpl(
+      context, value_rowids, total_elements,
+      value_rowid_output_index_multiplier, value_rowid_output_size,
+      get_parent_output_index, result);
+}
+
+TfLiteStatus CalculateOutputIndexRowSplit(
+    TfLiteContext* context, const TfLiteTensor& row_split,
+    const std::vector<int>& parent_output_index, int64_t logical_parent_size,
+    int output_index_multiplier, int output_size, int64_t max_elements,
+    std::vector<int>* result) {
+  TF_LITE_ENSURE_OK(context, ValidateRowSplitTensor(context, row_split));
+  const int row_split_size = row_split.dims->data[0];
+  if (static_cast<int64_t>(row_split_size - 1) > logical_parent_size) {
+    context->ReportError(
+        context,
+        "RaggedTensorToTensor: row_splits size (%d) exceeds parent size "
+        "(%" PRId64 ")",
+        row_split_size - 1, logical_parent_size);
+    return kTfLiteError;
+  }
+  const int64_t total_elements = GetInt64Value(row_split, row_split_size - 1);
+  if (total_elements > max_elements) {
+    context->ReportError(context,
+                         "RaggedTensorToTensor: row_splits total (%" PRId64
+                         ") exceeds maximum allowed (%" PRId64 ")",
+                         total_elements, max_elements);
+    return kTfLiteError;
+  }
+  result->reserve(static_cast<size_t>(total_elements));
   for (int i = 0; i < row_split_size - 1; ++i) {
-    const int row_length = row_split_val(i + 1) - row_split_val(i);
-    int real_length = std::min(output_size, row_length);
-    int parent_output_index_current = parent_output_index[i];
+    const int64_t row_length =
+        GetInt64Value(row_split, i + 1) - GetInt64Value(row_split, i);
+    int64_t real_length = std::min<int64_t>(output_size, row_length);
+    int parent_output_index_current =
+        i < static_cast<int>(parent_output_index.size())
+            ? parent_output_index[i]
+            : -1;
 
     if (parent_output_index_current == -1) {
       real_length = 0;
     }
-    for (int j = 0; j < real_length; ++j) {
+    for (int64_t j = 0; j < real_length; ++j) {
       result->push_back(parent_output_index_current);
       parent_output_index_current += output_index_multiplier;
     }
-    for (int j = 0; j < row_length - real_length; ++j) {
+    for (int64_t j = 0; j < row_length - real_length; ++j) {
       result->push_back(-1);
     }
   }
-  // if (row_split_size > 0) {
-  //  ABSL_DCHECK_EQ(result->size(), row_split(row_split_size - 1));
-  //}
+  if (static_cast<int64_t>(result->size()) != total_elements) {
+    context->ReportError(context,
+                         "RaggedTensorToTensor: invalid row_splits size");
+    return kTfLiteError;
+  }
+  return kTfLiteOk;
 }
 
 TfLiteStatus CalculateOutputIndex(
     const ConversionAttributes& conversion_attributes, TfLiteContext* context,
     TfLiteNode* node, int dimension,
-    const std::vector<int>& parent_output_index, int output_index_multiplier,
-    int output_size, std::vector<int>* result) {
+    const std::vector<int>& parent_output_index, int64_t logical_parent_size,
+    int output_index_multiplier, int output_size, int nvals,
+    std::vector<int>* result) {
   const TfLiteTensor* row_partition_tensor =
       GetRowPartitionTensor(conversion_attributes, context, node, dimension);
+  if (row_partition_tensor == nullptr) {
+    return kTfLiteError;
+  }
   auto partition_type =
       conversion_attributes.GetRowPartitionTypeByDimension(dimension);
   switch (partition_type) {
     case tensorflow::RowPartitionType::VALUE_ROWIDS:
-      CalculateOutputIndexValueRowID(*row_partition_tensor, parent_output_index,
-                                     output_index_multiplier, output_size,
-                                     result);
-      return kTfLiteOk;
-    case tensorflow::RowPartitionType::ROW_SPLITS:
-      CalculateOutputIndexRowSplit(*row_partition_tensor, parent_output_index,
-                                   output_index_multiplier, output_size,
-                                   result);
-      return kTfLiteOk;
+      return CalculateOutputIndexValueRowID(
+          context, *row_partition_tensor, parent_output_index,
+          logical_parent_size, output_index_multiplier, output_size, result);
+    case tensorflow::RowPartitionType::ROW_SPLITS: {
+      int64_t max_elements = std::numeric_limits<int>::max();
+      if (dimension + 1 == conversion_attributes.ragged_rank) {
+        max_elements = nvals;
+      } else if (conversion_attributes.GetRowPartitionTypeByDimension(
+                     dimension + 1) ==
+                 tensorflow::RowPartitionType::ROW_SPLITS) {
+        const TfLiteTensor* next_partition = GetRowPartitionTensor(
+            conversion_attributes, context, node, dimension + 1);
+        if (next_partition == nullptr) {
+          return kTfLiteError;
+        }
+        if (next_partition->dims->size != 1 ||
+            next_partition->dims->data[0] <= 0) {
+          context->ReportError(
+              context,
+              "RaggedTensorToTensor: row_splits must be a non-empty 1D tensor");
+          return kTfLiteError;
+        }
+        max_elements = next_partition->dims->data[0] - 1;
+      }
+      return CalculateOutputIndexRowSplit(
+          context, *row_partition_tensor, parent_output_index,
+          logical_parent_size, output_index_multiplier, output_size,
+          max_elements, result);
+    }
     default:
       context->ReportError(context, "Unsupported partition type");
       return kTfLiteError;
@@ -451,34 +736,72 @@ TfLiteStatus CalculateOutputIndex(
 }
 
 template <typename VALUE_TYPE>
-void SetOutputT(TfLiteContext* context, int ragged_rank,
-                const std::vector<int>& output_index,
-                const TfLiteTensor& values_tensor,
-                const TfLiteTensor& default_value_tensor,
-                TfLiteTensor* output_tensor) {
+TfLiteStatus SetOutputT(TfLiteContext* context, int ragged_rank,
+                        const std::vector<int>& output_index,
+                        const TfLiteTensor& values_tensor,
+                        const TfLiteTensor& default_value_tensor,
+                        TfLiteTensor* output_tensor) {
   const VALUE_TYPE* values_base = GetTensorData<VALUE_TYPE>(&values_tensor);
   VALUE_TYPE* output_base = GetTensorData<VALUE_TYPE>(output_tensor);
   const VALUE_TYPE* default_value =
       GetTensorData<VALUE_TYPE>(&default_value_tensor);
 
   RuntimeShape output_shape = GetTensorShape(output_tensor);
+  if (output_shape.DimensionsCount() < ragged_rank + 1) {
+    context->ReportError(context,
+                         "RaggedTensorToTensor: invalid output_shape rank");
+    return kTfLiteError;
+  }
   RuntimeShape element_shape =
       RuntimeShape(output_shape.DimensionsCount() - ragged_rank - 1,
                    output_shape.DimsData() + ragged_rank + 1);
 
   // element_shape.RemoveDimRange(0, ragged_rank + 1);
-  const int value_element_size = element_shape.FlatSize();
+  const int64_t value_element_size = element_shape.FlatSize();
+  const int64_t output_flat_size = output_shape.FlatSize();
+  if (value_element_size <= 0 || output_flat_size < 0) {
+    context->ReportError(
+        context, "RaggedTensorToTensor: invalid output or element shape");
+    return kTfLiteError;
+  }
+  const int64_t max_dst = output_flat_size / value_element_size;
+  size_t values_flat_size_t = 0;
+  if (!GetTensorShape(&values_tensor).CheckedFlatSize(values_flat_size_t) ||
+      values_flat_size_t >
+          static_cast<size_t>(std::numeric_limits<int64_t>::max())) {
+    context->ReportError(context,
+                         "RaggedTensorToTensor: values tensor size overflow");
+    return kTfLiteError;
+  }
+  const int64_t values_flat_size = static_cast<int64_t>(values_flat_size_t);
   size_t output_index_size = output_index.size();
 
   // Loop through the output_index vector, finding contiguous regions that
   // should be copied.  Once we find the end of a contiguous region, copy it
   // and add any necessary padding (with default_value).
-  int src_start = 0;  // Start of contiguous region (in values)
-  int dst_start = 0;  // Destination for contiguous region (in output)
-  int dst_end = 0;    // Destination for contiguous region (in output)
-  for (int src_i = 0; src_i <= output_index_size; ++src_i) {
+  int64_t src_start = 0;  // Start of contiguous region (in values)
+  int64_t dst_start = 0;  // Destination for contiguous region (in output)
+  int64_t dst_end = 0;    // Destination for contiguous region (in output)
+  for (size_t src_i = 0; src_i <= output_index_size; ++src_i) {
     // dst_i is the destination where the value at src_i should be copied.
-    int dst_i = src_i < output_index_size ? output_index[src_i] : -1;
+    int64_t dst_i = src_i < output_index_size
+                        ? static_cast<int64_t>(output_index[src_i])
+                        : -1;
+    if (dst_i != -1 && (dst_i < 0 || dst_i >= max_dst)) {
+      context->ReportError(context,
+                           "RaggedTensorToTensor: destination index %" PRId64
+                           " out of range [0, %" PRId64 ")",
+                           dst_i, max_dst);
+      return kTfLiteError;
+    }
+    if (dst_i >= 0 && dst_i < dst_end) {
+      context->ReportError(
+          context,
+          "RaggedTensorToTensor: non-monotonic destination index %" PRId64
+          " < %" PRId64,
+          dst_i, dst_end);
+      return kTfLiteError;
+    }
 
     // If we're still in a contiguous region, then update dst_end go to the
     // next src_i.
@@ -493,20 +816,29 @@ void SetOutputT(TfLiteContext* context, int ragged_rank,
     // (dst_i = -1).
     if (dst_start < dst_end) {
       // Copy the contiguous region.
+      const int64_t nvals = (dst_end - dst_start) * value_element_size;
+      if (src_start * value_element_size + nvals > values_flat_size ||
+          dst_end * value_element_size > output_flat_size) {
+        context->ReportError(context,
+                             "RaggedTensorToTensor: copy range out of bounds");
+        return kTfLiteError;
+      }
       const VALUE_TYPE* src = values_base + src_start * value_element_size;
       VALUE_TYPE* dst = output_base + dst_start * value_element_size;
-      int nvals = (dst_end - dst_start) * value_element_size;
       std::copy(src, src + nvals, dst);
-      // copy_array<VALUE_TYPE, int>(dst, src, nvals);
     }
 
     // Add any necessary padding (w/ default_value).
     if (src_i >= output_index_size) {
       // We reached the end of values: pad to the end of output.
-      const int output_size = output_shape.FlatSize();
-      dst_i = output_size / value_element_size;
+      dst_i = max_dst;
     }
     if (dst_i > dst_end) {
+      if (dst_i * value_element_size > output_flat_size) {
+        context->ReportError(context,
+                             "RaggedTensorToTensor: fill range out of bounds");
+        return kTfLiteError;
+      }
       std::fill(output_base + dst_end * value_element_size,
                 output_base + dst_i * value_element_size, *default_value);
       dst_end = dst_i;
@@ -524,28 +856,36 @@ void SetOutputT(TfLiteContext* context, int ragged_rank,
       dst_end = dst_start + 1;
     }
   }
+  return kTfLiteOk;
 }
 
-void SetOutput(TfLiteContext* context, int ragged_rank,
-               const std::vector<int>& output_index,
-               const TfLiteTensor& values_tensor,
-               const TfLiteTensor& default_value_tensor,
-               TfLiteTensor* output_tensor) {
+TfLiteStatus SetOutput(TfLiteContext* context, int ragged_rank,
+                       const std::vector<int>& output_index,
+                       const TfLiteTensor& values_tensor,
+                       const TfLiteTensor& default_value_tensor,
+                       TfLiteTensor* output_tensor) {
+  if (values_tensor.type != output_tensor->type ||
+      default_value_tensor.type != output_tensor->type) {
+    context->ReportError(
+        context, "RaggedTensorToTensor: mismatched input/output tensor types");
+    return kTfLiteError;
+  }
   switch (output_tensor->type) {
     case kTfLiteInt32:
-      SetOutputT<int32_t>(context, ragged_rank, output_index, values_tensor,
-                          default_value_tensor, output_tensor);
-      break;
+      return SetOutputT<int32_t>(context, ragged_rank, output_index,
+                                 values_tensor, default_value_tensor,
+                                 output_tensor);
     case kTfLiteInt64:
-      SetOutputT<int64_t>(context, ragged_rank, output_index, values_tensor,
-                          default_value_tensor, output_tensor);
-      break;
+      return SetOutputT<int64_t>(context, ragged_rank, output_index,
+                                 values_tensor, default_value_tensor,
+                                 output_tensor);
     case kTfLiteFloat32:
-      SetOutputT<float>(context, ragged_rank, output_index, values_tensor,
-                        default_value_tensor, output_tensor);
-      break;
+      return SetOutputT<float>(context, ragged_rank, output_index,
+                               values_tensor, default_value_tensor,
+                               output_tensor);
     default:
       context->ReportError(context, "Not supported values type");
+      return kTfLiteError;
   }
 }
 
@@ -592,15 +932,29 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
     context->ReportError(context, "Attributes are not initialized");
     return kTfLiteError;
   }
+  if (attributes->ragged_rank < 1 || attributes->partition_types.empty()) {
+    context->ReportError(context, "Invalid row_partition_types attribute");
+    return kTfLiteError;
+  }
+  if (tflite::NumInputs(node) !=
+          kFirstPartitionInputIndex +
+              static_cast<int>(attributes->partition_types.size()) ||
+      tflite::NumOutputs(node) < 1) {
+    context->ReportError(context, "Invalid number of inputs or outputs");
+    return kTfLiteError;
+  }
   // The output tensor need to be set to dynamic because it can have different
   // size.
-  TfLiteTensor& output_tensor =
-      context->tensors[node->outputs->data[kOutputTensor]];
-  tflite::SetTensorToDynamic(&output_tensor);
+  TfLiteTensor* output_tensor = nullptr;
+  TF_LITE_ENSURE_OK(context, tflite::GetOutputSafe(context, node, kOutputTensor,
+                                                   &output_tensor));
+  tflite::SetTensorToDynamic(output_tensor);
 
   // Check that input shape tensor is int32 or int64
-  TfLiteTensor& input_shape = context->tensors[node->inputs->data[kShapeInput]];
-  if (input_shape.type != kTfLiteInt32 && input_shape.type != kTfLiteInt64) {
+  const TfLiteTensor* input_shape = nullptr;
+  TF_LITE_ENSURE_OK(
+      context, tflite::GetInputSafe(context, node, kShapeInput, &input_shape));
+  if (input_shape->type != kTfLiteInt32 && input_shape->type != kTfLiteInt64) {
     context->ReportError(context,
                          "Input form tensor could be only int32 or int64");
     return kTfLiteError;
@@ -611,69 +965,206 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
 TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
   const ConversionAttributes* attributes =
       reinterpret_cast<ConversionAttributes*>(node->user_data);
-  TfLiteTensor& input_shape = context->tensors[node->inputs->data[kShapeInput]];
-  TfLiteTensor& input_values =
-      context->tensors[node->inputs->data[kValuesInput]];
-  TfLiteTensor& default_value =
-      context->tensors[node->inputs->data[kDefaultValueInput]];
+  const TfLiteTensor* input_shape = nullptr;
+  TF_LITE_ENSURE_OK(
+      context, tflite::GetInputSafe(context, node, kShapeInput, &input_shape));
+  const TfLiteTensor* input_values = nullptr;
+  TF_LITE_ENSURE_OK(context, tflite::GetInputSafe(context, node, kValuesInput,
+                                                  &input_values));
+  const TfLiteTensor* default_value = nullptr;
+  TF_LITE_ENSURE_OK(
+      context,
+      tflite::GetInputSafe(context, node, kDefaultValueInput, &default_value));
   // TODO : Only scallar default value is supported.
-  if (RuntimeShape(default_value.dims->size, default_value.dims->data)
+  if (RuntimeShape(default_value->dims->size, default_value->dims->data)
           .FlatSize() != 1) {
     context->ReportError(context, "Only scallar default value is supported");
     return kTfLiteError;
   }
-  TfLiteTensor& first_partition_input =
-      context->tensors[node->inputs->data[kFirstPartitionInputIndex]];
+  if (input_values->dims->size < 1) {
+    context->ReportError(context, "values must have rank at least 1");
+    return kTfLiteError;
+  }
+  for (int i = 0; i < input_values->dims->size; ++i) {
+    if (input_values->dims->data[i] < 0) {
+      context->ReportError(context, "values must have non-negative dimensions");
+      return kTfLiteError;
+    }
+  }
+  const TfLiteTensor* first_partition_input = nullptr;
+  TF_LITE_ENSURE_OK(
+      context, tflite::GetInputSafe(context, node, kFirstPartitionInputIndex,
+                                    &first_partition_input));
 
   // Calculate dimensions.
   const int first_dimension =
-      GetFirstDimensionSize(context, first_partition_input, attributes);
+      GetFirstDimensionSize(context, *first_partition_input, attributes);
   if (first_dimension < 0) {
     return kTfLiteError;
   }
+
+  const int nvals = input_values->dims->data[0];
+  for (int d = 0; d < attributes->ragged_rank; ++d) {
+    const TfLiteTensor* partition =
+        GetRowPartitionTensor(*attributes, context, node, d);
+    if (partition == nullptr) {
+      return kTfLiteError;
+    }
+    const auto partition_type = attributes->GetRowPartitionTypeByDimension(d);
+    if (partition_type == tensorflow::RowPartitionType::ROW_SPLITS) {
+      TF_LITE_ENSURE_OK(context, ValidateRowSplitTensor(context, *partition));
+      const int size = partition->dims->data[0];
+      const int64_t row_partition_size = GetInt64Value(*partition, size - 1);
+      if (d + 1 < attributes->ragged_rank &&
+          attributes->GetRowPartitionTypeByDimension(d + 1) ==
+              tensorflow::RowPartitionType::ROW_SPLITS) {
+        const TfLiteTensor* next_partition =
+            GetRowPartitionTensor(*attributes, context, node, d + 1);
+        if (next_partition == nullptr) {
+          return kTfLiteError;
+        }
+        if (next_partition->dims->size != 1 ||
+            next_partition->dims->data[0] <= 0) {
+          context->ReportError(
+              context,
+              "RaggedTensorToTensor: row_splits must be a non-empty 1D tensor");
+          return kTfLiteError;
+        }
+        const int64_t next_partition_size =
+            static_cast<int64_t>(next_partition->dims->data[0] - 1);
+        if (row_partition_size != next_partition_size) {
+          context->ReportError(
+              context,
+              "RaggedTensorToTensor: row partition size (%" PRId64
+              ") does not match next row partition size (%" PRId64 ")",
+              row_partition_size, next_partition_size);
+          return kTfLiteError;
+        }
+      }
+      if (d + 1 == attributes->ragged_rank && row_partition_size > nvals) {
+        context->ReportError(
+            context,
+            "RaggedTensorToTensor: row partition size (%" PRId64
+            ") exceeds number of values (%d)",
+            row_partition_size, nvals);
+        return kTfLiteError;
+      }
+    } else if (partition_type == tensorflow::RowPartitionType::VALUE_ROWIDS) {
+      TF_LITE_ENSURE_OK(context,
+                        ValidateValueRowIdsTensor(context, *partition));
+      if (d + 1 == attributes->ragged_rank &&
+          partition->dims->data[0] > nvals) {
+        context->ReportError(
+            context,
+            "RaggedTensorToTensor: value_rowids size (%d) exceeds number of "
+            "values (%d)",
+            partition->dims->data[0], nvals);
+        return kTfLiteError;
+      }
+    } else {
+      context->ReportError(context, "Unsupported partition type");
+      return kTfLiteError;
+    }
+  }
+
   RuntimeShape output_shape = CalculateOutputSize(
       *attributes, context, node, first_dimension, attributes->ragged_rank,
-      input_values, default_value, input_shape);
+      *input_values, *default_value, *input_shape);
   if (output_shape.DimensionsCount() == 0) {
     return kTfLiteError;
+  }
+
+  int64_t total_output_elements = 1;
+  for (int i = 0; i < output_shape.DimensionsCount(); ++i) {
+    total_output_elements *= output_shape.Dims(i);
+    if (total_output_elements > std::numeric_limits<int>::max()) {
+      context->ReportError(context, "Output size overflow");
+      return kTfLiteError;
+    }
   }
 
   std::vector<int> multiplier;
   multiplier.resize(attributes->ragged_rank + 1);
   multiplier.back() = 1;
   for (int i = multiplier.size() - 2; i >= 0; --i) {
-    multiplier[i] = multiplier[i + 1] * output_shape.Dims(i + 1);
+    const int64_t prod =
+        static_cast<int64_t>(multiplier[i + 1]) * output_shape.Dims(i + 1);
+    if (prod > std::numeric_limits<int>::max()) {
+      context->ReportError(context, "Output size overflow");
+      return kTfLiteError;
+    }
+    multiplier[i] = static_cast<int>(prod);
+  }
+
+  const int64_t full_size =
+      static_cast<int64_t>(multiplier.front()) * output_shape.Dims(0);
+  if (full_size > std::numeric_limits<int>::max()) {
+    context->ReportError(context, "Output size overflow");
+    return kTfLiteError;
   }
 
   // Allocate output tensor.
-  TfLiteTensor& output_tensor =
-      context->tensors[node->outputs->data[kOutputTensor]];
+  TfLiteTensor* output_tensor = nullptr;
+  TF_LITE_ENSURE_OK(context, tflite::GetOutputSafe(context, node, kOutputTensor,
+                                                   &output_tensor));
 
   TF_LITE_ENSURE_OK(context,
-                    context->ResizeTensor(context, &output_tensor,
+                    context->ResizeTensor(context, output_tensor,
                                           IntArrayFromShape(output_shape)));
 
   // Copy data.
-  const int full_size = multiplier.front() * output_shape.Dims(0);
-  if (full_size > 0) {
+  if (total_output_elements > 0) {
     std::vector<int> output_index, new_output_index;
-    int nvals = input_values.dims->data[0];
     output_index.reserve(nvals);
     new_output_index.reserve(nvals);
 
     CalculateFirstParentOutputIndex(first_dimension, multiplier[0],
                                     output_shape.Dims(0), &output_index);
+    int64_t logical_parent_size = first_dimension;
     for (int i = 1; i <= attributes->ragged_rank; ++i) {
-      TF_LITE_ENSURE_OK(
-          context, CalculateOutputIndex(
-                       *attributes, context, node, i - 1, output_index,
-                       multiplier[i], output_shape.Dims(i), &new_output_index));
+      if (i < attributes->ragged_rank &&
+          attributes->GetRowPartitionTypeByDimension(i - 1) ==
+              tensorflow::RowPartitionType::ROW_SPLITS &&
+          attributes->GetRowPartitionTypeByDimension(i) ==
+              tensorflow::RowPartitionType::VALUE_ROWIDS) {
+        const TfLiteTensor* row_split =
+            GetRowPartitionTensor(*attributes, context, node, i - 1);
+        const TfLiteTensor* value_rowids =
+            GetRowPartitionTensor(*attributes, context, node, i);
+        if (row_split == nullptr || value_rowids == nullptr) {
+          return kTfLiteError;
+        }
+        TF_LITE_ENSURE_OK(context,
+                          CalculateOutputIndexRowSplitToValueRowID(
+                              context, *row_split, *value_rowids, output_index,
+                              logical_parent_size, multiplier[i],
+                              output_shape.Dims(i), multiplier[i + 1],
+                              output_shape.Dims(i + 1), &new_output_index));
+        ++i;
+      } else {
+        TF_LITE_ENSURE_OK(
+            context, CalculateOutputIndex(*attributes, context, node, i - 1,
+                                          output_index, logical_parent_size,
+                                          multiplier[i], output_shape.Dims(i),
+                                          nvals, &new_output_index));
+      }
       output_index.swap(new_output_index);
       new_output_index.clear();
+      logical_parent_size = static_cast<int64_t>(output_index.size());
     }
 
-    SetOutput(context, attributes->ragged_rank, output_index, input_values,
-              default_value, &output_tensor);
+    if (static_cast<int>(output_index.size()) > nvals) {
+      context->ReportError(
+          context,
+          "RaggedTensorToTensor: row partition tensors indicate %zu values, "
+          "but values tensor has only %d values",
+          output_index.size(), nvals);
+      return kTfLiteError;
+    }
+
+    TF_LITE_ENSURE_OK(context,
+                      SetOutput(context, attributes->ragged_rank, output_index,
+                                *input_values, *default_value, output_tensor));
   }
   return kTfLiteOk;
 }
