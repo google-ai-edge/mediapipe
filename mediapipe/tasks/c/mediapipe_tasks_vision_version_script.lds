@@ -14,6 +14,7 @@ VERS_1.0 {
     MpRemoveLoggingCallback;
     MpSetLoggingCallback;
     MpStringList*;
+    MpVideoTracker*;
   local:
     *;
 };

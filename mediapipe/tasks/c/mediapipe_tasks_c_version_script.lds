@@ -25,6 +25,7 @@ VERS_1.0 {
     MpTextSummarizer*;
     MpTextToSpeech*;
     MpUniversalEmbedder*;
+    MpVideoTracker*;
   local:
     *;
 };
