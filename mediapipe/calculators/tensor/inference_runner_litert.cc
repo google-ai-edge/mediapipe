@@ -2003,9 +2003,11 @@ absl::StatusOr<std::vector<Tensor>> InferenceRunnerLiteRt::Run(
   // AllocateTensors() pass on the first Run() before I/O buffers are bound.
   std::vector<litert::Layout> output_tensor_layouts;
   if (has_dynamic_dimension_) {
-    LITERT_ASSIGN_OR_RETURN(output_tensor_layouts,
-                            compiled_model_->GetOutputTensorLayouts(
-                                signature_index_, /*update_allocation=*/true));
+    LITERT_ASSIGN_OR_RETURN(
+        output_tensor_layouts,
+        compiled_model_->GetOutputTensorLayouts(signature_index_,
+                                                /*update_allocation=*/true),
+        _ << "Failed to allocate tensors and get output tensor layouts.");
   } else {
     output_tensor_layouts.resize(signature_.OutputNames().size());
   }
