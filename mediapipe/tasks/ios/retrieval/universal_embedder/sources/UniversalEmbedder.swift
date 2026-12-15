@@ -119,6 +119,24 @@ public final class UniversalEmbedder: @unchecked Sendable {
     }
   }
 
+  /// Computes an embedding for encoded `audioBytes` (such as WAV, FLAC, MP3, M4A, or CAF).
+  public func embed(audioBytes: Data) throws -> EmbeddingResult {
+    guard !audioBytes.isEmpty else {
+      throw TasksError.invalidArgument("Audio bytes must not be empty.")
+    }
+    let normalized = try Self.normalizeAudioBytes(audioBytes)
+    guard let count = Int32(exactly: normalized.count) else {
+      throw TasksError.invalidArgument("Audio bytes exceed Int32 size limit.")
+    }
+    return try normalized.withUnsafeBytes { raw in
+      try raw.withMemoryRebound(to: CChar.self) { bytes in
+        try invokeEmbed {
+          MpUniversalEmbedderEmbedAudioBytes(embedder, bytes.baseAddress, count, &$0, &$1)
+        }
+      }
+    }
+  }
+
   /// Computes a joint embedding across multimodal `content` parts.
   public func embed(content: [TaskPart]) throws -> EmbeddingResult {
     guard !content.isEmpty, let n = Int32(exactly: content.count) else {
@@ -152,15 +170,28 @@ public final class UniversalEmbedder: @unchecked Sendable {
           }
         }
       case .audio(let audioPart):
-        let samples = try Self.resolveAudioSamples(from: audioPart)
-        guard let count = Int32(exactly: samples.count) else {
-          throw TasksError.invalidArgument("Audio part exceeds Int32 sample count limit.")
+        if let samples = audioPart.samples, !samples.isEmpty {
+          guard let count = Int32(exactly: samples.count) else {
+            throw TasksError.invalidArgument("Audio part exceeds Int32 sample count limit.")
+          }
+          return try samples.withUnsafeBufferPointer { buf in
+            cParts[index].type = kMpUniversalEmbedderPartTypeAudio
+            cParts[index].value.audio = MpUniversalEmbedderAudioPart(
+              samples: buf.baseAddress, size: count)
+            return try embedBoundParts(at: index + 1)
+          }
         }
-        return try samples.withUnsafeBufferPointer { buf in
-          cParts[index].type = kMpUniversalEmbedderPartTypeAudio
-          cParts[index].value.audio = MpUniversalEmbedderAudioPart(
-            samples: buf.baseAddress, size: count)
-          return try embedBoundParts(at: index + 1)
+        let audioBytes = try Self.resolveAudioBytes(from: audioPart)
+        guard let count = Int32(exactly: audioBytes.count) else {
+          throw TasksError.invalidArgument("Audio part exceeds Int32 byte size limit.")
+        }
+        return try audioBytes.withUnsafeBytes { raw in
+          try raw.withMemoryRebound(to: CChar.self) { bytes in
+            cParts[index].type = kMpUniversalEmbedderPartTypeAudioBytes
+            cParts[index].value.audio_bytes = MpUniversalEmbedderAudioBytesPart(
+              bytes: bytes.baseAddress, size: count)
+            return try embedBoundParts(at: index + 1)
+          }
         }
       }
     }
@@ -189,25 +220,29 @@ public final class UniversalEmbedder: @unchecked Sendable {
     category: "UniversalEmbedder"
   )
 
-  private static let targetAudioSampleRate: Double = 16_000
-  private static let supportedAudioSampleRateRange: ClosedRange<Double> = 1_000...384_000
   /// Upper bound on normalized TGA pixel count (128 MP -> <= 384 MB as 24-bit BGR).
   private static let maxNormalizedImagePixels = 128 * 1024 * 1024
 
-  /// Image UTIs that the underlying `stb_image` decoder reads directly when upright and RGB/Gray.
-  /// BMP is intentionally excluded because `stb_image` rejects RLE-compressed BMP variants.
+  /// Upper bound on decoded Float32 PCM payload bytes (256 MB -> 64M floats), well below
+  /// `Int32.max - 44` to prevent iOS Jetsam OOM on long compressed audio files.
+  private static let maxDecodedAudioBytes = 256 * 1024 * 1024
+
+  /// Non-JPEG image UTIs that the underlying `stb_image` decoder reads directly when upright and
+  /// RGB/Gray. RGB/Gray JPEGs pass through zero-copy for all EXIF orientations because
+  /// `StbImagePreprocessor` applies JPEG EXIF orientation natively. BMP is intentionally excluded
+  /// because `stb_image` rejects RLE-compressed BMP variants.
   private static let stbImageNativeUTIs: Set<String> = [
-    "public.jpeg",
     "public.png",
     "com.compuserve.gif",
     "com.truevision.tga-image",
   ]
 
   /// Normalizes image bytes for the native `stb_image` decoder when needed:
-  /// - Passes upright RGB/Gray JPEG/PNG/GIF/TGA bytes through unchanged (zero-copy).
-  /// - Applies EXIF orientation transforms (values 2...8), converts non-RGB color models (such as
-  ///   CMYK JPEGs), and decodes non-`stb_image` Apple formats (such as HEIC, HEIF, TIFF, BMP, or
-  ///   WebP) into upright top-down 24-bit unpremultiplied BGR TGA.
+  /// - Passes RGB/Gray JPEGs through unchanged regardless of EXIF orientation (zero-copy).
+  /// - Passes upright RGB/Gray PNG/GIF/TGA bytes through unchanged (zero-copy).
+  /// - Applies EXIF orientation transforms for rotated non-JPEG native formats, converts non-RGB
+  ///   color models (such as CMYK JPEGs), and decodes non-`stb_image` Apple formats (such as HEIC,
+  ///   HEIF, TIFF, BMP, or WebP) into upright top-down 24-bit unpremultiplied BGR TGA.
   package static func normalizeImageData(_ data: Data) throws -> Data {
     try autoreleasepool {
       guard let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -227,7 +262,9 @@ public final class UniversalEmbedder: @unchecked Sendable {
         || colorModel == (kCGImagePropertyColorModelRGB as String)
         || colorModel == (kCGImagePropertyColorModelGray as String)
 
-      if orientation == .up, isNativeColorModel, stbImageNativeUTIs.contains(uti) {
+      if isNativeColorModel
+        && (uti == "public.jpeg" || (orientation == .up && stbImageNativeUTIs.contains(uti)))
+      {
         return data
       }
 
@@ -424,335 +461,334 @@ public final class UniversalEmbedder: @unchecked Sendable {
     return try normalizeImageData(loaded)
   }
 
-  package static func resolveAudioSamples(from part: AudioPart) throws -> [Float] {
-    if let samples = part.samples, !samples.isEmpty { return samples }
-    if let data = part.data, !data.isEmpty {
-      if let wav = try parseUncompressedWav(data) {
-        return try resampleMonoFloat(
-          wav.samples,
-          fromSampleRate: wav.sampleRate,
-          toSampleRate: targetAudioSampleRate
-        )
+  private static func isValidMPEGAudioHeader(
+    _ bytes: UnsafeRawBufferPointer, at offset: Int
+  ) -> Bool {
+    guard offset >= 0, bytes.count - offset >= 4 else { return false }
+    let b0 = bytes[offset]
+    let b1 = bytes[offset + 1]
+    let b2 = bytes[offset + 2]
+    // Matches miniaudio's `ma_dr_mp3_hdr_valid`:
+    // - 11-bit frame sync (`0xFF` + MPEG1/2 `0xF0` or MPEG2.5 `0xE2`)
+    // - Layer III (MP3) only (`(b1 & 0x06) == 0x02`), rejecting ADTS AAC (`0x00`) and Layer I/II
+    // - Non-bad bitrate (`(b2 & 0xF0) != 0xF0`) and non-reserved sample rate (`(b2 & 0x0C) !=
+    // 0x0C`)
+    return b0 == 0xFF
+      && ((b1 & 0xF0) == 0xF0 || (b1 & 0xFE) == 0xE2)
+      && (b1 & 0x06) == 0x02
+      && (b2 & 0xF0) != 0xF0
+      && (b2 & 0x0C) != 0x0C
+  }
+
+  private static func id3v2PayloadOffset(_ bytes: UnsafeRawBufferPointer) -> Int? {
+    guard bytes.count >= 10, bytes[0] == 0x49, bytes[1] == 0x44, bytes[2] == 0x33 else {
+      return nil
+    }
+    guard (bytes[6] & 0x80) == 0, (bytes[7] & 0x80) == 0,
+      (bytes[8] & 0x80) == 0, (bytes[9] & 0x80) == 0
+    else {
+      return nil
+    }
+    let tagSize =
+      (Int(bytes[6]) << 21) | (Int(bytes[7]) << 14) | (Int(bytes[8]) << 7) | Int(bytes[9])
+    let footerSize = (bytes[5] & 0x10) != 0 ? 10 : 0
+    return 10 + tagSize + footerSize
+  }
+
+  package static func isNativeMiniaudioFormat(_ data: Data) -> Bool {
+    return data.withUnsafeBytes { raw in
+      let count = raw.count
+      // RIFF/WAVE
+      if count >= 12,
+        raw[0] == 0x52, raw[1] == 0x49, raw[2] == 0x46, raw[3] == 0x46,
+        raw[8] == 0x57, raw[9] == 0x41, raw[10] == 0x56, raw[11] == 0x45
+      {
+        return true
       }
-      let ext = URL(fileURLWithPath: part.filePath ?? "").pathExtension
-      let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(
-        "\(UUID().uuidString).\(ext.isEmpty ? "wav" : ext)")
-      try data.write(to: tempURL)
-      defer {
-        do {
-          try FileManager.default.removeItem(at: tempURL)
-        } catch {
-          Self.logger.warning(
-            "Failed to remove temporary audio file: \(error.localizedDescription)")
+      // FLAC ("fLaC")
+      if count >= 4,
+        raw[0] == 0x66, raw[1] == 0x4C, raw[2] == 0x61, raw[3] == 0x43
+      {
+        return true
+      }
+      // MP3 with ID3v2 header ("ID3"): verify the post-tag payload starts with a valid MP3 frame
+      // so ID3-tagged ADTS AAC routes to AVAudioFile instead of failing in miniaudio.
+      if let payloadOffset = id3v2PayloadOffset(raw) {
+        return isValidMPEGAudioHeader(raw, at: payloadOffset)
+      }
+      // Raw MPEG Layer III (MP3) frame sync.
+      return isValidMPEGAudioHeader(raw, at: 0)
+    }
+  }
+
+  private static func isNativeMiniaudioFile(at url: URL) throws -> Bool {
+    let handle: FileHandle
+    do {
+      handle = try FileHandle(forReadingFrom: url)
+    } catch {
+      throw TasksError.invalidArgument(
+        "Failed to open audio file \(url.path): \(error.localizedDescription)")
+    }
+    defer {
+      do {
+        try handle.close()
+      } catch {
+        Self.logger.warning("Failed to close audio file: \(error.localizedDescription)")
+      }
+    }
+    let header: Data
+    do {
+      header = try handle.read(upToCount: 16) ?? Data()
+    } catch {
+      throw TasksError.invalidArgument(
+        "Failed to read audio file \(url.path): \(error.localizedDescription)")
+    }
+    guard !header.isEmpty else {
+      throw TasksError.invalidArgument("Empty audio at \(url.path).")
+    }
+    let id3Offset = header.withUnsafeBytes { id3v2PayloadOffset($0) }
+    if let payloadOffset = id3Offset {
+      do {
+        try handle.seek(toOffset: UInt64(payloadOffset))
+        guard let frameHeader = try handle.read(upToCount: 4), frameHeader.count == 4 else {
+          return false
         }
+        return frameHeader.withUnsafeBytes { isValidMPEGAudioHeader($0, at: 0) }
+      } catch {
+        return false
       }
-      return try loadAudio(from: tempURL)
+    }
+    return isNativeMiniaudioFormat(header)
+  }
+
+  package static func inferredAppleAudioExtension(_ data: Data) -> String {
+    return data.withUnsafeBytes { raw in
+      let count = raw.count
+      // Core Audio Format ("caff")
+      if count >= 4,
+        raw[0] == 0x63, raw[1] == 0x61, raw[2] == 0x66, raw[3] == 0x66
+      {
+        return "caf"
+      }
+      // AIFF / AIFC ("FORM" ... "AIFF" / "AIFC")
+      if count >= 12,
+        raw[0] == 0x46, raw[1] == 0x4F, raw[2] == 0x52, raw[3] == 0x4D,
+        raw[8] == 0x41, raw[9] == 0x49, raw[10] == 0x46
+      {
+        if raw[11] == 0x46 { return "aiff" }
+        if raw[11] == 0x43 { return "aifc" }
+      }
+      // ISO Base Media / M4A ("ftyp" at offset 4)
+      if count >= 8,
+        raw[4] == 0x66, raw[5] == 0x74, raw[6] == 0x79, raw[7] == 0x70
+      {
+        return "m4a"
+      }
+      // ID3v2-prefixed streams (e.g., ID3-tagged ADTS AAC or non-miniaudio MP3 fallback)
+      if let payloadOffset = id3v2PayloadOffset(raw) {
+        if payloadOffset + 2 <= count,
+          raw[payloadOffset] == 0xFF, (raw[payloadOffset + 1] & 0xF6) == 0xF0
+        {
+          return "aac"
+        }
+        return "mp3"
+      }
+      // Raw ADTS AAC frame sync (0xFFF0 / 0xFFF1 / 0xFFF8 / 0xFFF9)
+      if count >= 2, raw[0] == 0xFF, (raw[1] & 0xF6) == 0xF0 {
+        return "aac"
+      }
+      // NeXT/Sun AU (".snd")
+      if count >= 4,
+        raw[0] == 0x2E, raw[1] == 0x73, raw[2] == 0x6E, raw[3] == 0x64
+      {
+        return "au"
+      }
+      return "m4a"
+    }
+  }
+
+  package static func resolveAudioBytes(from part: AudioPart) throws -> Data {
+    if let data = part.data, !data.isEmpty {
+      let ext = part.filePath.map { URL(fileURLWithPath: $0).pathExtension } ?? ""
+      return try normalizeAudioBytes(data, fileExtension: ext)
     }
     guard let path = part.filePath, !path.isEmpty else {
       throw TasksError.invalidArgument("AudioPart requires samples, data, or filePath.")
     }
-    return try loadAudio(from: URL(fileURLWithPath: path))
+    let url = URL(fileURLWithPath: path)
+    if try isNativeMiniaudioFile(at: url) {
+      do {
+        return try Data(contentsOf: url)
+      } catch {
+        throw TasksError.invalidArgument(
+          "Failed to read audio file \(path): \(error.localizedDescription)")
+      }
+    }
+    return try decodeAudioFileToFloat32WAV(at: url)
   }
 
-  /// Decodes uncompressed RIFF/WAVE PCM16 or IEEE Float32 buffers directly in memory without
-  /// touching disk. Returns `nil` for non-WAV, unsupported, or compressed containers so callers
-  /// fall back to `AVAudioFile`; throws `TasksError.invalidArgument` if an uncompressed IEEE
-  /// Float32 WAV contains non-finite (`NaN`/`Inf`) samples.
-  package static func parseUncompressedWav(_ data: Data) throws -> (
-    samples: [Float], sampleRate: Double
-  )? {
-    guard data.count >= 44 else { return nil }
-    return try data.withUnsafeBytes { raw -> (samples: [Float], sampleRate: Double)? in
-      guard let base = raw.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return nil }
-      let count = raw.count
-
-      func matchTag(_ offset: Int, _ a: UInt8, _ b: UInt8, _ c: UInt8, _ d: UInt8) -> Bool {
-        offset <= count - 4 && base[offset] == a && base[offset + 1] == b && base[offset + 2] == c
-          && base[offset + 3] == d
-      }
-      func readUInt16LE(_ offset: Int) -> UInt16 {
-        UInt16(base[offset]) | (UInt16(base[offset + 1]) << 8)
-      }
-      func readUInt32LE(_ offset: Int) -> UInt32 {
-        UInt32(base[offset]) | (UInt32(base[offset + 1]) << 8) | (UInt32(base[offset + 2]) << 16)
-          | (UInt32(base[offset + 3]) << 24)
-      }
-
-      // Check "RIFF" ... "WAVE".
-      guard matchTag(0, 0x52, 0x49, 0x46, 0x46), matchTag(8, 0x57, 0x41, 0x56, 0x45) else {
-        return nil
-      }
-
-      var audioFormat: UInt16 = 0
-      var channels = 0
-      var sampleRate: Double = 0
-      var blockAlign = 0
-      var bitsPerSample = 0
-      var hasFmt = false
-      var dataOffset = 0
-      var dataSize = 0
-      var hasData = false
-
-      var offset = 12
-      while offset <= count - 8 {
-        guard let chunkSize = Int(exactly: readUInt32LE(offset + 4)) else { return nil }
-        let chunkDataStart = offset + 8
-        guard chunkSize >= 0, chunkSize <= count - chunkDataStart else {
-          return nil
-        }
-        // "fmt "
-        if matchTag(offset, 0x66, 0x6D, 0x74, 0x20) {
-          guard chunkSize >= 16 else { return nil }
-          audioFormat = readUInt16LE(chunkDataStart)
-          channels = Int(readUInt16LE(chunkDataStart + 2))
-          sampleRate = Double(readUInt32LE(chunkDataStart + 4))
-          blockAlign = Int(readUInt16LE(chunkDataStart + 12))
-          bitsPerSample = Int(readUInt16LE(chunkDataStart + 14))
-          hasFmt = true
-          if hasData { break }
-        } else if matchTag(offset, 0x64, 0x61, 0x74, 0x61) {
-          // "data"
-          dataOffset = chunkDataStart
-          dataSize = chunkSize
-          hasData = true
-          if hasFmt { break }
-        }
-        let pad = chunkSize & 1
-        guard pad <= count - chunkDataStart - chunkSize else { break }
-        offset = chunkDataStart + chunkSize + pad
-      }
-
-      guard hasFmt, hasData, channels > 0, supportedAudioSampleRateRange.contains(sampleRate) else {
-        return nil
-      }
-      let isPcm16 = (audioFormat == 1 && bitsPerSample == 16)
-      let isFloat32 = (audioFormat == 3 && bitsPerSample == 32)
-      guard isPcm16 || isFloat32 else { return nil }
-
-      let bytesPerSample = bitsPerSample / 8
-      let (bytesPerFrame, frameOverflow) = bytesPerSample.multipliedReportingOverflow(by: channels)
-      guard !frameOverflow, bytesPerFrame > 0, blockAlign == bytesPerFrame else { return nil }
-      let frameCount = dataSize / bytesPerFrame
-      guard frameCount > 0, frameCount <= Int(Int32.max) else { return nil }
-
-      var samples: [Float] = []
-      samples.reserveCapacity(frameCount)
-      let channelCountDouble = Double(channels)
-      let pcm16Scale = 1.0 / 32768.0
-
-      if isPcm16 {
-        for frame in 0..<frameCount {
-          let frameStart = dataOffset + frame * bytesPerFrame
-          if channels == 1 {
-            let signed = Int16(bitPattern: readUInt16LE(frameStart))
-            samples.append(Float(Double(signed) * pcm16Scale))
-          } else {
-            var sum = 0.0
-            for ch in 0..<channels {
-              let signed = Int16(bitPattern: readUInt16LE(frameStart + ch * 2))
-              sum += Double(signed) * pcm16Scale
-            }
-            samples.append(Float(sum / channelCountDouble))
-          }
-        }
-      } else {
-        for frame in 0..<frameCount {
-          let frameStart = dataOffset + frame * bytesPerFrame
-          if channels == 1 {
-            let value = Float(bitPattern: readUInt32LE(frameStart))
-            guard value.isFinite else {
-              throw TasksError.invalidArgument("Audio WAV contains non-finite Float32 samples.")
-            }
-            samples.append(value)
-          } else {
-            var sum = 0.0
-            for ch in 0..<channels {
-              let value = Float(bitPattern: readUInt32LE(frameStart + ch * 4))
-              guard value.isFinite else {
-                throw TasksError.invalidArgument("Audio WAV contains non-finite Float32 samples.")
-              }
-              sum += Double(value)
-            }
-            samples.append(Float(sum / channelCountDouble))
-          }
-        }
-      }
-
-      return (samples, sampleRate)
+  private static func normalizeAudioBytes(
+    _ data: Data,
+    fileExtension: String = ""
+  ) throws -> Data {
+    if isNativeMiniaudioFormat(data) {
+      return data
     }
-  }
-
-  private static func loadAudio(from url: URL) throws -> [Float] {
-    let file = try AVAudioFile(forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
-    let chunkCapacity: AVAudioFrameCount = 65_536
-    guard file.length > 0,
-      let buf = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: chunkCapacity)
-    else {
-      throw TasksError.invalidArgument("Audio contains no readable PCM frames.")
-    }
-    var samples: [Float] = []
-    while file.framePosition < file.length {
-      buf.frameLength = 0
-      try file.read(into: buf)
-      let frames = Int(buf.frameLength)
-      if frames == 0 { break }
-      let ch = Int(buf.format.channelCount)
-      guard ch > 0, let data = buf.floatChannelData else {
-        throw TasksError.internalError("Failed to read Float32 PCM channels from audio file.")
-      }
-      if ch == 1 {
-        samples.append(contentsOf: UnsafeBufferPointer(start: data[0], count: frames))
-      } else {
-        let chDouble = Double(ch)
-        for i in 0..<frames {
-          var sum = 0.0
-          for c in 0..<ch {
-            sum += Double(data[c][i])
-          }
-          samples.append(Float(sum / chDouble))
-        }
-      }
-    }
-    guard !samples.isEmpty else {
-      throw TasksError.invalidArgument("Audio contains no readable PCM frames.")
-    }
-    return try resampleMonoFloat(
-      samples,
-      fromSampleRate: file.processingFormat.sampleRate,
-      toSampleRate: targetAudioSampleRate
-    )
-  }
-
-  package static func resampleMonoFloat(
-    _ samples: [Float],
-    fromSampleRate: Double,
-    toSampleRate: Double
-  ) throws -> [Float] {
-    guard !samples.isEmpty else {
-      throw TasksError.invalidArgument("Audio contains no readable PCM frames.")
-    }
-    guard samples.allSatisfy(\.isFinite) else {
-      throw TasksError.invalidArgument("Audio contains non-finite PCM samples.")
-    }
-    guard
-      fromSampleRate.isFinite,
-      toSampleRate.isFinite,
-      supportedAudioSampleRateRange.contains(fromSampleRate),
-      supportedAudioSampleRateRange.contains(toSampleRate)
-    else {
-      throw TasksError.invalidArgument(
-        "Audio sample rate must be finite and within \(Int(supportedAudioSampleRateRange.lowerBound))...\(Int(supportedAudioSampleRateRange.upperBound)) Hz."
-      )
-    }
-    if fromSampleRate == toSampleRate {
-      return samples
-    }
-
-    let ratio = toSampleRate / fromSampleRate
-    let estimatedOutputDouble = (Double(samples.count) * ratio).rounded(.up) + 64.0
-    guard estimatedOutputDouble.isFinite, estimatedOutputDouble <= Double(Int32.max) else {
-      throw TasksError.invalidArgument("Resampled audio exceeds Int32 sample count limit.")
-    }
-
-    guard
-      let srcFormat = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32,
-        sampleRate: fromSampleRate,
-        channels: 1,
-        interleaved: false
-      ),
-      let dstFormat = AVAudioFormat(
-        commonFormat: .pcmFormatFloat32,
-        sampleRate: toSampleRate,
-        channels: 1,
-        interleaved: false
-      ),
-      let converter = AVAudioConverter(from: srcFormat, to: dstFormat)
-    else {
+    let ext = fileExtension.isEmpty ? inferredAppleAudioExtension(data) : fileExtension
+    let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent(
+      "\(UUID().uuidString).\(ext)")
+    do {
+      try data.write(to: tempURL)
+    } catch {
       throw TasksError.internalError(
-        "Failed to create AVAudioConverter from \(fromSampleRate) Hz to \(toSampleRate) Hz."
-      )
+        "Failed to write temporary audio file: \(error.localizedDescription)")
     }
-
-    let outputChunkFrames = 65_536
-    let inputChunkFrames = max(
-      1,
-      min(65_536, Int(floor(Double(outputChunkFrames) * fromSampleRate / toSampleRate)))
-    )
-    guard
-      let inputBuffer = AVAudioPCMBuffer(
-        pcmFormat: srcFormat,
-        frameCapacity: AVAudioFrameCount(inputChunkFrames)
-      ),
-      let outputBuffer = AVAudioPCMBuffer(
-        pcmFormat: dstFormat,
-        frameCapacity: AVAudioFrameCount(outputChunkFrames)
-      )
-    else {
-      throw TasksError.internalError("Failed to allocate PCM buffers for audio resampling.")
+    defer {
+      do {
+        try FileManager.default.removeItem(at: tempURL)
+      } catch {
+        Self.logger.warning(
+          "Failed to remove temporary audio file: \(error.localizedDescription)")
+      }
     }
+    return try decodeAudioFileToFloat32WAV(at: tempURL)
+  }
 
-    var output: [Float] = []
-    output.reserveCapacity(Int(estimatedOutputDouble))
-    var readOffset = 0
-    var sentEndOfStream = false
+  private static func decodeAudioFileToFloat32WAV(at url: URL) throws -> Data {
+    try autoreleasepool {
+      let file: AVAudioFile
+      do {
+        file = try AVAudioFile(
+          forReading: url, commonFormat: .pcmFormatFloat32, interleaved: false)
+      } catch {
+        throw TasksError.invalidArgument("Failed to decode audio: \(error.localizedDescription)")
+      }
+      let format = file.processingFormat
+      let sampleRate = format.sampleRate
+      let channels = Int(format.channelCount)
+      guard sampleRate.isFinite, (1_000.0...384_000.0).contains(sampleRate) else {
+        throw TasksError.invalidArgument(
+          "Audio sample rate must be finite and within 1000...384000 Hz, got \(sampleRate).")
+      }
+      guard (1...32).contains(channels) else {
+        throw TasksError.invalidArgument(
+          "Audio channel count must be within 1...32, got \(channels).")
+      }
+      let maxDecodedSamples = maxDecodedAudioBytes / MemoryLayout<Float>.size
+      let chunkCapacity: AVAudioFrameCount = 65_536
+      guard file.length > 0,
+        let buf = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: chunkCapacity)
+      else {
+        throw TasksError.invalidArgument("Audio contains no readable PCM frames.")
+      }
+      guard let totalFrames = Int(exactly: file.length) else {
+        throw TasksError.invalidArgument("Decoded audio exceeds maximum supported size.")
+      }
+      let (estimatedSamples, estOverflow) = totalFrames.multipliedReportingOverflow(by: channels)
+      guard !estOverflow, estimatedSamples <= maxDecodedSamples else {
+        throw TasksError.invalidArgument(
+          "Decoded audio exceeds maximum supported size (\(maxDecodedAudioBytes) bytes).")
+      }
 
-    while true {
-      let prevReadOffset = readOffset
-      let prevSentEndOfStream = sentEndOfStream
-      outputBuffer.frameLength = 0
-      var conversionError: NSError?
-      let status = converter.convert(to: outputBuffer, error: &conversionError) {
-        packetCount, outStatus in
-        let remaining = samples.count - readOffset
-        if remaining <= 0 {
-          sentEndOfStream = true
-          outStatus.pointee = .endOfStream
-          return nil
+      let wavHeaderBytes = 44
+      let sampleRateU32 = UInt32(sampleRate.rounded())
+      let channelsU16 = UInt16(channels)
+      let blockAlign = UInt16(channels * MemoryLayout<Float>.size)
+      let byteRate = sampleRateU32 * UInt32(blockAlign)
+
+      var wav = Data(capacity: wavHeaderBytes + estimatedSamples * MemoryLayout<Float>.size)
+      func appendLE<T: FixedWidthInteger>(_ v: T) {
+        var le = v.littleEndian
+        withUnsafeBytes(of: &le) { wav.append(contentsOf: $0) }
+      }
+      wav.append(contentsOf: "RIFF".utf8)
+      appendLE(UInt32(0))  // Placeholder for riffChunkSize (offset 4).
+      wav.append(contentsOf: "WAVE".utf8)
+      wav.append(contentsOf: "fmt ".utf8)
+      appendLE(UInt32(16))
+      appendLE(UInt16(3))  // WAVE_FORMAT_IEEE_FLOAT
+      appendLE(channelsU16)
+      appendLE(sampleRateU32)
+      appendLE(byteRate)
+      appendLE(blockAlign)
+      appendLE(UInt16(32))
+      wav.append(contentsOf: "data".utf8)
+      appendLE(UInt32(0))  // Placeholder for dataBytes (offset 40).
+
+      var totalSamples = 0
+      while file.framePosition < file.length {
+        buf.frameLength = 0
+        do {
+          try file.read(into: buf)
+        } catch {
+          throw TasksError.invalidArgument("Failed to decode audio: \(error.localizedDescription)")
         }
-        let requested = packetCount > 0 ? Int(packetCount) : inputChunkFrames
-        let framesToCopy = min(remaining, min(requested, inputChunkFrames))
-        inputBuffer.frameLength = AVAudioFrameCount(framesToCopy)
-        if let dstPtr = inputBuffer.floatChannelData?[0] {
-          samples.withUnsafeBufferPointer { srcBuf in
-            if let srcBase = srcBuf.baseAddress {
-              dstPtr.update(from: srcBase.advanced(by: readOffset), count: framesToCopy)
+        let frames = Int(buf.frameLength)
+        if frames == 0 { break }
+        let (chunkSamples, chunkOverflow) = frames.multipliedReportingOverflow(by: channels)
+        guard !chunkOverflow, totalSamples <= maxDecodedSamples - chunkSamples else {
+          throw TasksError.invalidArgument(
+            "Decoded audio exceeds maximum supported size (\(maxDecodedAudioBytes) bytes).")
+        }
+        guard let data = buf.floatChannelData else {
+          throw TasksError.internalError("Failed to read Float32 PCM channels from audio file.")
+        }
+        if channels == 1 {
+          let channelBuf = UnsafeBufferPointer(start: data[0], count: frames)
+          guard channelBuf.allSatisfy(\.isFinite) else {
+            throw TasksError.invalidArgument("Audio contains non-finite PCM samples.")
+          }
+          #if _endian(little)
+            wav.append(channelBuf)
+          #else
+            for sample in channelBuf {
+              appendLE(sample.bitPattern)
+            }
+          #endif
+        } else {
+          let writeOffset = wav.count
+          wav.count += chunkSamples * MemoryLayout<Float>.size
+          try wav.withUnsafeMutableBytes { rawBuf in
+            guard let base = rawBuf.baseAddress else { return }
+            var dst = base.advanced(by: writeOffset)
+            for frame in 0..<frames {
+              for ch in 0..<channels {
+                let sample = data[ch][frame]
+                guard sample.isFinite else {
+                  throw TasksError.invalidArgument("Audio contains non-finite PCM samples.")
+                }
+                var le = sample.bitPattern.littleEndian
+                dst.copyMemory(from: &le, byteCount: MemoryLayout<UInt32>.size)
+                dst = dst.advanced(by: MemoryLayout<UInt32>.size)
+              }
             }
           }
         }
-        readOffset += framesToCopy
-        outStatus.pointee = .haveData
-        return inputBuffer
+        totalSamples += chunkSamples
+      }
+      guard totalSamples > 0 else {
+        throw TasksError.invalidArgument("Audio contains no readable PCM frames.")
       }
 
-      if outputBuffer.frameLength > 0, let outPtr = outputBuffer.floatChannelData?[0] {
-        output.append(
-          contentsOf: UnsafeBufferPointer(start: outPtr, count: Int(outputBuffer.frameLength))
-        )
+      let (dataBytes, bytesOverflow) = totalSamples.multipliedReportingOverflow(
+        by: MemoryLayout<Float>.size)
+      guard !bytesOverflow, dataBytes <= maxDecodedAudioBytes,
+        dataBytes <= Int(UInt32.max) - wavHeaderBytes
+      else {
+        throw TasksError.invalidArgument("Decoded audio exceeds RIFF/WAVE size limit.")
       }
-      if status == .error {
-        throw TasksError.internalError(
-          "Audio resampling failed: \(conversionError?.localizedDescription ?? "unknown error")."
-        )
-      }
-      if status == .endOfStream {
-        break
-      }
-      if sentEndOfStream && (status == .inputRanDry || outputBuffer.frameLength == 0) {
-        break
-      }
-      if outputBuffer.frameLength == 0
-        && readOffset == prevReadOffset
-        && sentEndOfStream == prevSentEndOfStream
-      {
-        throw TasksError.internalError("Audio resampling stalled without progress.")
-      }
-    }
 
-    guard !output.isEmpty else {
-      throw TasksError.invalidArgument("Audio contains no readable PCM frames.")
+      let dataBytesU32 = UInt32(dataBytes)
+      let riffChunkSize = 36 + dataBytesU32
+      wav.withUnsafeMutableBytes { rawBuf in
+        guard let base = rawBuf.baseAddress else { return }
+        var riffLE = riffChunkSize.littleEndian
+        base.advanced(by: 4).copyMemory(from: &riffLE, byteCount: MemoryLayout<UInt32>.size)
+        var dataLE = dataBytesU32.littleEndian
+        base.advanced(by: 40).copyMemory(from: &dataLE, byteCount: MemoryLayout<UInt32>.size)
+      }
+      return wav
     }
-    return output
   }
 }
 
