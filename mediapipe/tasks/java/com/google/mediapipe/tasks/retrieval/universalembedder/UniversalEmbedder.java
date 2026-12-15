@@ -15,10 +15,14 @@ limitations under the License.
 
 package com.google.mediapipe.tasks.retrieval.universalembedder;
 
+import static java.nio.charset.StandardCharsets.US_ASCII;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.ColorSpace;
+import android.graphics.ImageDecoder;
+import androidx.annotation.VisibleForTesting;
 import com.google.ai.edge.litertlm.Backend;
 import com.google.ai.edge.litertlm.EmbeddingEngine;
 import com.google.ai.edge.litertlm.EmbeddingEngineConfig;
@@ -26,6 +30,7 @@ import com.google.ai.edge.litertlm.EmbeddingOptions;
 import com.google.ai.edge.litertlm.EmbeddingResponse;
 import com.google.ai.edge.litertlm.InputData;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import com.google.mediapipe.calculator.proto.InferenceCalculatorProto.InferenceCalculatorOptions.Delegate.LiteRt;
 import com.google.mediapipe.framework.MediaPipeException;
 import com.google.mediapipe.framework.image.BitmapExtractor;
@@ -44,6 +49,7 @@ import com.google.mediapipe.tasks.core.logging.TasksStatsLogger;
 import com.google.mediapipe.tasks.core.logging.TasksStatsLoggerFactory;
 import com.google.mediapipe.tasks.core.proto.BaseOptionsProto;
 import java.io.File;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
@@ -59,6 +65,15 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 @SuppressWarnings({"IfChainToSwitch", "PatternMatchingInstanceof"})
 public final class UniversalEmbedder implements AutoCloseable {
+
+  private static final int TGA_HEADER_SIZE = 18;
+  private static final int MAX_TGA_DIMENSION = 0xFFFF;
+  private static final long MAX_NORMALIZED_IMAGE_PIXELS = 16L * 1024L * 1024L;
+  private static final int MAX_FTYP_SCAN_BYTES = 256;
+  private static final ImmutableSet<String> HEIF_BRANDS =
+      ImmutableSet.of(
+          "heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1", "miaf",
+          "avif", "avis");
 
   private final UniversalEmbedderOptions options;
   private final EmbeddingEngine engine;
@@ -257,11 +272,12 @@ public final class UniversalEmbedder implements AutoCloseable {
         contents.add(new InputData.Text(((TextPart) obj).getText()));
       } else if (obj instanceof ImagePart) {
         ImagePart imagePart = (ImagePart) obj;
-        if (imagePart.imageBytes() == null) {
+        byte[] imageBytes = imagePart.imageBytes();
+        if (imageBytes == null) {
           throw new IllegalArgumentException(
               "ImagePart passed to UniversalEmbedder must have in-memory imageBytes.");
         }
-        contents.add(new InputData.Image(imagePart.imageBytes()));
+        contents.add(new InputData.Image(normalizeImageBytes(imageBytes)));
       } else if (obj instanceof AudioPart) {
         AudioPart audioPart = (AudioPart) obj;
         if (audioPart.audioData() != null) {
@@ -277,7 +293,7 @@ public final class UniversalEmbedder implements AutoCloseable {
         if (AudioPart.isWavHeader(bytes)) {
           contents.add(new InputData.Audio(bytes));
         } else {
-          contents.add(new InputData.Image(bytes));
+          contents.add(new InputData.Image(normalizeImageBytes(bytes)));
         }
       } else if (obj instanceof MPImage) {
         Bitmap bitmap = BitmapExtractor.extract((MPImage) obj);
@@ -351,33 +367,145 @@ public final class UniversalEmbedder implements AutoCloseable {
     return buffer.array();
   }
 
+  @VisibleForTesting
+  static byte[] normalizeImageBytes(byte[] imageBytes) {
+    if (imageBytes.length == 0 || !needsAndroidBitmapNormalization(imageBytes)) {
+      return imageBytes;
+    }
+    Bitmap bitmap;
+    try {
+      ImageDecoder.Source source = ImageDecoder.createSource(ByteBuffer.wrap(imageBytes));
+      bitmap = ImageDecoder.decodeBitmap(source, UniversalEmbedder::configureImageDecoder);
+    } catch (MediaPipeException e) {
+      throw e;
+    } catch (IOException | RuntimeException e) {
+      throw new MediaPipeException(
+          MediaPipeException.StatusCode.INVALID_ARGUMENT,
+          "Failed to decode image bytes for normalization: " + e.getMessage(),
+          e);
+    }
+    try {
+      return encodeAsTga(bitmap);
+    } finally {
+      bitmap.recycle();
+    }
+  }
+
+  private static void configureImageDecoder(
+      ImageDecoder decoder, ImageDecoder.ImageInfo info, ImageDecoder.Source src) {
+    validateNormalizedDimensions(info.getSize().getWidth(), info.getSize().getHeight());
+    decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
+    decoder.setUnpremultipliedRequired(true);
+    decoder.setTargetColorSpace(ColorSpace.get(ColorSpace.Named.SRGB));
+  }
+
+  private static boolean needsAndroidBitmapNormalization(byte[] imageBytes) {
+    return isWebp(imageBytes)
+        || isHeifOrAvif(imageBytes)
+        || isTiff(imageBytes)
+        || isBmp(imageBytes);
+  }
+
+  private static boolean isWebp(byte[] imageBytes) {
+    // WebP: "RIFF".... "WEBP"
+    return imageBytes.length >= 12
+        && imageBytes[0] == 'R'
+        && imageBytes[1] == 'I'
+        && imageBytes[2] == 'F'
+        && imageBytes[3] == 'F'
+        && imageBytes[8] == 'W'
+        && imageBytes[9] == 'E'
+        && imageBytes[10] == 'B'
+        && imageBytes[11] == 'P';
+  }
+
+  private static boolean isHeifOrAvif(byte[] imageBytes) {
+    // HEIC/HEIF/AVIF: ISO BMFF "ftyp" box with supported image major or compatible brand.
+    if (imageBytes.length < 12
+        || imageBytes[4] != 'f'
+        || imageBytes[5] != 't'
+        || imageBytes[6] != 'y'
+        || imageBytes[7] != 'p') {
+      return false;
+    }
+    long boxSize =
+        ((long) (imageBytes[0] & 0xFF) << 24)
+            | ((long) (imageBytes[1] & 0xFF) << 16)
+            | ((long) (imageBytes[2] & 0xFF) << 8)
+            | (imageBytes[3] & 0xFF);
+    if (boxSize < 12) {
+      return false;
+    }
+    String majorBrand = new String(imageBytes, 8, 4, US_ASCII);
+    if (HEIF_BRANDS.contains(majorBrand)) {
+      return true;
+    }
+    int scanLimit = (int) Math.min(boxSize, Math.min(imageBytes.length, MAX_FTYP_SCAN_BYTES));
+    for (int offset = 16; offset + 4 <= scanLimit; offset += 4) {
+      String compatibleBrand = new String(imageBytes, offset, 4, US_ASCII);
+      if (HEIF_BRANDS.contains(compatibleBrand)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static boolean isTiff(byte[] imageBytes) {
+    // TIFF: little-endian ("II*\0") or big-endian ("MM\0*").
+    return imageBytes.length >= 4
+        && ((imageBytes[0] == 'I'
+                && imageBytes[1] == 'I'
+                && imageBytes[2] == 0x2A
+                && imageBytes[3] == 0x00)
+            || (imageBytes[0] == 'M'
+                && imageBytes[1] == 'M'
+                && imageBytes[2] == 0x00
+                && imageBytes[3] == 0x2A));
+  }
+
+  private static boolean isBmp(byte[] imageBytes) {
+    // BMP: "BM" header (stb_image does not support all BMP compression variants).
+    return imageBytes.length >= 14 && imageBytes[0] == 'B' && imageBytes[1] == 'M';
+  }
+
+  private static void validateNormalizedDimensions(int width, int height) {
+    if (width <= 0
+        || height <= 0
+        || width > MAX_TGA_DIMENSION
+        || height > MAX_TGA_DIMENSION
+        || (long) width * height > MAX_NORMALIZED_IMAGE_PIXELS) {
+      throw new MediaPipeException(
+          MediaPipeException.StatusCode.INVALID_ARGUMENT,
+          "Image dimensions " + width + "x" + height + " could not be normalized to TGA.");
+    }
+  }
+
   private static byte[] encodeAsTga(Bitmap bitmap) {
     int width = bitmap.getWidth();
     int height = bitmap.getHeight();
-    int[] pixels = new int[width * height];
-    bitmap.getPixels(pixels, 0, width, 0, 0, width, height);
+    validateNormalizedDimensions(width, height);
 
-    byte[] tgaBytes = new byte[20 + pixels.length * 4];
-    ByteBuffer buffer = ByteBuffer.wrap(tgaBytes).order(ByteOrder.LITTLE_ENDIAN);
-
-    // TGA Header (18 bytes) + 2 dummy bytes for alignment
-    tgaBytes[0] = 2; // ID Length = 2 bytes (acts as padding)
+    byte[] tgaBytes = new byte[TGA_HEADER_SIZE + width * height * 3];
+    // 18-byte uncompressed top-down 24-bit BGR TGA header (matching Swift).
     tgaBytes[2] = 2; // Uncompressed True-color
     tgaBytes[12] = (byte) (width & 0xFF);
     tgaBytes[13] = (byte) ((width >> 8) & 0xFF);
     tgaBytes[14] = (byte) (height & 0xFF);
     tgaBytes[15] = (byte) ((height >> 8) & 0xFF);
-    tgaBytes[16] = 32; // 32 bits per pixel
-    tgaBytes[17] = 0x28; // Top-down, 8 alpha bits
+    tgaBytes[16] = 24; // 24 bits per pixel
+    tgaBytes[17] = 0x20; // Top-down origin, 0 alpha bits
 
-    // Clear bytes 18, 19 (Dummy ID bytes for alignment)
-    tgaBytes[18] = 0;
-    tgaBytes[19] = 0;
-
-    // Fast Write Pixels
-    buffer.position(20);
-    buffer.asIntBuffer().put(pixels);
-
+    int[] rowPixels = new int[width];
+    int dst = TGA_HEADER_SIZE;
+    for (int y = 0; y < height; y++) {
+      bitmap.getPixels(rowPixels, 0, width, 0, y, width, 1);
+      for (int x = 0; x < width; x++) {
+        int argb = rowPixels[x];
+        tgaBytes[dst++] = (byte) (argb & 0xFF); // B
+        tgaBytes[dst++] = (byte) ((argb >> 8) & 0xFF); // G
+        tgaBytes[dst++] = (byte) ((argb >> 16) & 0xFF); // R
+      }
+    }
     return tgaBytes;
   }
 
