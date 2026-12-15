@@ -57,6 +57,8 @@ export declare interface UniversalEmbedderBaseOptions {
 }
 
 import {
+  AudioBytesPart,
+  AudioDataPart,
   AudioPart,
   ContentPart,
   EmbeddingProvider,
@@ -64,7 +66,28 @@ import {
   TextPart,
 } from '../../../../tasks/web/core/embedding_provider';
 
-export type {AudioPart, ContentPart, EmbeddingProvider, ImagePart, TextPart};
+export type {
+  AudioBytesPart,
+  AudioDataPart,
+  AudioPart,
+  ContentPart,
+  EmbeddingProvider,
+  ImagePart,
+  TextPart,
+};
+
+/**
+ * Options for sample-rate- and channel-aware PCM audio embedding.
+ * When provided to `UniversalEmbedder.embedAudio`, interleaved PCM float
+ * samples are downmixed to mono and resampled to the model's expected sample
+ * rate automatically.
+ */
+export declare interface EmbedAudioOptions {
+  /** Sample rate of the input PCM samples in Hz (within [1000, 384000]). */
+  sampleRateHz: number;
+  /** Number of interleaved audio channels (within [1, 32]). Defaults to 1. */
+  numChannels?: number;
+}
 
 /** Activation data type for model execution. */
 export type ActivationDataType = 'FLOAT32' | 'FLOAT16' | 'INT16' | 'INT8';

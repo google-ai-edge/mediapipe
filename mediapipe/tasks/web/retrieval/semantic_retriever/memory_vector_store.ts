@@ -21,16 +21,22 @@ import {VectorStore} from './vector_store';
 function clonePart(
   part: RetrievalRecord['content'][number],
 ): RetrievalRecord['content'][number] {
-  if ('imageBytes' in part) {
+  if ('imageBytes' in part && part.imageBytes !== undefined) {
     return {
       ...part,
       imageBytes: new Uint8Array(part.imageBytes),
     };
   }
-  if ('audioData' in part) {
+  if ('audioData' in part && part.audioData !== undefined) {
     return {
       ...part,
       audioData: new Float32Array(part.audioData),
+    };
+  }
+  if ('audioBytes' in part && part.audioBytes !== undefined) {
+    return {
+      ...part,
+      audioBytes: new Uint8Array(part.audioBytes),
     };
   }
   return {...part};

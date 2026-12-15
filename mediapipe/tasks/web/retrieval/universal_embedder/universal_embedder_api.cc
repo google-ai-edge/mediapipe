@@ -22,6 +22,7 @@ limitations under the License.
 #include <emscripten/em_macros.h>
 #include <emscripten/val.h>
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -220,15 +221,61 @@ emscripten::val UniversalEmbedderEmbedImage(intptr_t handle,
 }
 
 emscripten::val UniversalEmbedderEmbedAudio(intptr_t handle,
-                                            emscripten::val audio_samples_val) {
+                                            emscripten::val audio_samples_val,
+                                            emscripten::val sample_rate_hz_val,
+                                            emscripten::val num_channels_val) {
   DisableLiteRtLmLogging();
   auto* embedder = GetEmbedderFromHandleOrThrow(handle);
-  auto res_or =
-      embedder->EmbedAudio(ExtractFloatArrayFromJs(audio_samples_val));
-  if (!res_or.ok()) {
-    ReportAndThrowStatus(res_or.status());
+  auto samples = ExtractFloatArrayFromJs(audio_samples_val);
+  const bool has_sample_rate = !sample_rate_hz_val.isUndefined();
+  const bool has_num_channels = !num_channels_val.isUndefined();
+  if (!has_sample_rate && !has_num_channels) {
+    auto embedding_result = embedder->EmbedAudio(samples);
+    if (!embedding_result.ok()) {
+      ReportAndThrowStatus(embedding_result.status());
+    }
+    return EmbeddingResultToJs(*embedding_result);
   }
-  return EmbeddingResultToJs(*res_or);
+  if (!has_sample_rate ||
+      sample_rate_hz_val.typeOf().as<std::string>() != "number") {
+    ReportAndThrowStatus(absl::InvalidArgumentError(
+        "Audio sample rate must be a finite number."));
+  }
+  const double sample_rate_hz = sample_rate_hz_val.as<double>();
+  int num_channels = 1;
+  if (has_num_channels) {
+    if (num_channels_val.typeOf().as<std::string>() != "number") {
+      ReportAndThrowStatus(absl::InvalidArgumentError(
+          "Audio channel count must be an integer within [1, 32]."));
+    }
+    const double num_channels_d = num_channels_val.as<double>();
+    if (!std::isfinite(num_channels_d) ||
+        std::trunc(num_channels_d) != num_channels_d || num_channels_d < 1.0 ||
+        num_channels_d > 32.0) {
+      ReportAndThrowStatus(absl::InvalidArgumentError(absl::StrCat(
+          "Audio channel count must be an integer within [1, 32], got ",
+          num_channels_d, ".")));
+    }
+    num_channels = static_cast<int>(num_channels_d);
+  }
+  auto embedding_result =
+      embedder->EmbedAudio(samples, sample_rate_hz, num_channels);
+  if (!embedding_result.ok()) {
+    ReportAndThrowStatus(embedding_result.status());
+  }
+  return EmbeddingResultToJs(*embedding_result);
+}
+
+emscripten::val UniversalEmbedderEmbedAudioBytes(
+    intptr_t handle, emscripten::val audio_bytes_val) {
+  DisableLiteRtLmLogging();
+  auto* embedder = GetEmbedderFromHandleOrThrow(handle);
+  auto embedding_result =
+      embedder->EmbedAudioBytes(ExtractBytesFromJs(audio_bytes_val));
+  if (!embedding_result.ok()) {
+    ReportAndThrowStatus(embedding_result.status());
+  }
+  return EmbeddingResultToJs(*embedding_result);
 }
 
 intptr_t UniversalEmbedderCreateContentBuilder() {
@@ -264,6 +311,15 @@ void UniversalEmbedderBuilderAddAudio(intptr_t builder_handle,
       UniversalEmbedder::AudioPart{ExtractFloatArrayFromJs(audio_samples_val)});
 }
 
+void UniversalEmbedderBuilderAddAudioBytes(intptr_t builder_handle,
+                                           emscripten::val audio_bytes_val) {
+  DisableLiteRtLmLogging();
+  auto* parts = GetContentBuilderFromHandleOrThrow(builder_handle);
+  UniversalEmbedder::AudioPart part;
+  part.audio_bytes = ExtractBytesFromJs(audio_bytes_val);
+  parts->push_back(std::move(part));
+}
+
 emscripten::val UniversalEmbedderExecuteEmbedContent(intptr_t handle,
                                                      intptr_t builder_handle) {
   DisableLiteRtLmLogging();
@@ -294,6 +350,8 @@ EMSCRIPTEN_BINDINGS(universal_embedder_api) {
                        &UniversalEmbedderEmbedImage);
   emscripten::function("universalEmbedder_embedAudio",
                        &UniversalEmbedderEmbedAudio);
+  emscripten::function("universalEmbedder_embedAudioBytes",
+                       &UniversalEmbedderEmbedAudioBytes);
   emscripten::function("universalEmbedder_createContentBuilder",
                        &UniversalEmbedderCreateContentBuilder);
   emscripten::function("universalEmbedder_builderAddText",
@@ -302,6 +360,8 @@ EMSCRIPTEN_BINDINGS(universal_embedder_api) {
                        &UniversalEmbedderBuilderAddImage);
   emscripten::function("universalEmbedder_builderAddAudio",
                        &UniversalEmbedderBuilderAddAudio);
+  emscripten::function("universalEmbedder_builderAddAudioBytes",
+                       &UniversalEmbedderBuilderAddAudioBytes);
   emscripten::function("universalEmbedder_executeEmbedContent",
                        &UniversalEmbedderExecuteEmbedContent);
   emscripten::function("universalEmbedder_freeContentBuilder",

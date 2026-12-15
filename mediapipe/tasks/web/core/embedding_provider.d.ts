@@ -24,10 +24,21 @@ export declare interface ImagePart {
   imageBytes: Uint8Array;
 }
 
-/** An audio part in a multimodal content block. */
-export declare interface AudioPart {
+/** An audio part containing pre-decoded mono PCM float samples. */
+export declare interface AudioDataPart {
   audioData: Float32Array;
 }
+
+/** An audio part containing encoded audio bytes (e.g., WAV, FLAC, MP3). */
+export declare interface AudioBytesPart {
+  audioBytes: Uint8Array;
+}
+
+/**
+ * An audio part in a multimodal content block: either pre-decoded mono PCM
+ * float samples (`audioData`) or encoded audio bytes (`audioBytes`).
+ */
+export type AudioPart = AudioDataPart | AudioBytesPart;
 
 /** A single multimodal content part. */
 export type ContentPart = TextPart | ImagePart | AudioPart;

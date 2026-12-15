@@ -37,6 +37,7 @@ import type {
   ActivationDataType,
   ContentPart,
   UniversalEmbedderDelegate as Delegate,
+  EmbedAudioOptions,
   EmbeddingProvider,
   UniversalEmbedderBaseOptions,
   UniversalEmbedderOptions,
@@ -45,8 +46,11 @@ import type {UniversalEmbedderResult} from './universal_embedder_result';
 
 export type {
   ActivationDataType,
+  AudioBytesPart,
+  AudioDataPart,
   AudioPart,
   ContentPart,
+  EmbedAudioOptions,
   EmbeddingProvider,
   ImagePart,
   TextPart,
@@ -182,6 +186,12 @@ export declare interface UniversalEmbedderWasmModule extends WasmModule {
   universalEmbedder_embedAudio(
     handle: number,
     audioSamples: number[] | Float32Array,
+    sampleRateHz: number | undefined,
+    numChannels: number | undefined,
+  ): Promise<Float32Array>;
+  universalEmbedder_embedAudioBytes(
+    handle: number,
+    audioBytes: Uint8Array | string,
   ): Promise<Float32Array>;
   universalEmbedder_createContentBuilder(): number;
   universalEmbedder_builderAddText(builderHandle: number, text: string): void;
@@ -192,6 +202,10 @@ export declare interface UniversalEmbedderWasmModule extends WasmModule {
   universalEmbedder_builderAddAudio(
     builderHandle: number,
     audioSamples: number[] | Float32Array,
+  ): void;
+  universalEmbedder_builderAddAudioBytes(
+    builderHandle: number,
+    audioBytes: Uint8Array | string,
   ): void;
   universalEmbedder_executeEmbedContent(
     handle: number,
@@ -492,9 +506,16 @@ export class UniversalEmbedder {
 
   /**
    * Performs embedding extraction on audio float samples.
+   *
+   * When `options` is omitted, `audioData` is assumed to be mono PCM at the
+   * model's expected sample rate. When `options` is provided, interleaved PCM
+   * samples are downmixed to mono and resampled automatically.
    * @export
    */
-  async embedAudio(audioData: Float32Array): Promise<UniversalEmbedderResult> {
+  embedAudio(
+    audioData: Float32Array,
+    options?: EmbedAudioOptions,
+  ): Promise<UniversalEmbedderResult> {
     return this.mutex.runExclusive(async () => {
       this.ensureNotClosed();
       const timestamp = this.loggerTimestamp++;
@@ -502,8 +523,41 @@ export class UniversalEmbedder {
       const floatArray = await this.wasmModule.universalEmbedder_embedAudio(
         this.nativeHandle,
         audioData,
+        options?.sampleRateHz,
+        options?.numChannels,
       );
-      this.logger!.recordInvocationEnd(timestamp);
+      this.logger?.recordInvocationEnd(timestamp);
+      return {
+        embeddings: [
+          {
+            floatEmbedding: floatArray ? Array.from(floatArray) : [],
+            headIndex: 0,
+            headName: 'default',
+          },
+        ],
+      };
+    });
+  }
+
+  /**
+   * Performs embedding extraction on encoded audio bytes (e.g., WAV, FLAC,
+   * MP3). Decodes, downmixes to mono, and resamples to the model's expected
+   * sample rate automatically.
+   * @export
+   */
+  embedAudioBytes(
+    audioBytes: Uint8Array,
+  ): Promise<UniversalEmbedderResult> {
+    return this.mutex.runExclusive(async () => {
+      this.ensureNotClosed();
+      const timestamp = this.loggerTimestamp++;
+      this.recordInputArrival(timestamp, this.delegates.audio);
+      const floatArray =
+        await this.wasmModule.universalEmbedder_embedAudioBytes(
+          this.nativeHandle,
+          audioBytes,
+        );
+      this.logger?.recordInvocationEnd(timestamp);
       return {
         embeddings: [
           {
@@ -537,6 +591,16 @@ export class UniversalEmbedder {
         // embedding, plus any modality-specific encoders used by `content`.
         let touchesGpu = this.delegates.text === 'GPU';
         for (const part of content) {
+          if (
+            'audioData' in part &&
+            part.audioData !== undefined &&
+            'audioBytes' in part &&
+            part.audioBytes !== undefined
+          ) {
+            throw new Error(
+              'AudioPart must specify either audioData or audioBytes, not both.',
+            );
+          }
           if ('text' in part && typeof part.text === 'string') {
             touchesGpu ||= this.delegates.text === 'GPU';
             this.wasmModule.universalEmbedder_builderAddText(
@@ -562,6 +626,16 @@ export class UniversalEmbedder {
             this.wasmModule.universalEmbedder_builderAddAudio(
               builderHandle,
               part.audioData,
+            );
+          } else if (
+            'audioBytes' in part &&
+            (part.audioBytes instanceof Uint8Array ||
+              typeof part.audioBytes === 'string')
+          ) {
+            touchesGpu ||= this.delegates.audio === 'GPU';
+            this.wasmModule.universalEmbedder_builderAddAudioBytes(
+              builderHandle,
+              part.audioBytes,
             );
           } else {
             throw new Error(
