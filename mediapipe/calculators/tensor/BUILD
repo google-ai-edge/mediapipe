@@ -1043,6 +1043,9 @@ cc_library(
     local_defines = select({
         ":force_cpu_inference": ["MEDIAPIPE_FORCE_CPU_INFERENCE=1"],
         "//conditions:default": ["MEDIAPIPE_FORCE_CPU_INFERENCE=0"],
+    }) + select({
+        "@litert//tflite:tflite_with_xnnpack_explicit_false": ["TFLITE_WITHOUT_XNNPACK"],
+        "//conditions:default": [],
     }),
     deps = [
         ":inference_calculator_interface",
@@ -1060,8 +1063,10 @@ cc_library(
         "@com_google_absl//absl/time",
         "@litert//tflite:framework_stable",
         "@litert//tflite/c:c_api_types",
-        "@litert//tflite/delegates/xnnpack:xnnpack_delegate",
     ] + select({
+        "@litert//tflite:tflite_with_xnnpack_explicit_false": [],
+        "//conditions:default": ["@litert//tflite/delegates/xnnpack:xnnpack_delegate"],
+    }) + select({
         "//conditions:default": [],
         "//mediapipe:android": ["@litert//tflite/delegates/nnapi:nnapi_delegate"],
     }),

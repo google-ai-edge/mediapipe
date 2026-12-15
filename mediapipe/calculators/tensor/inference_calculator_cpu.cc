@@ -31,9 +31,11 @@
 #include "mediapipe/framework/formats/tensor.h"
 #include "mediapipe/framework/port/ret_check.h"
 #if defined(MEDIAPIPE_ANDROID)
-#include "tflite/delegates/nnapi/nnapi_delegate.h"      // from @litert
-#endif                                                  // ANDROID
+#include "tflite/delegates/nnapi/nnapi_delegate.h"  // from @litert
+#endif                                              // ANDROID
+#if !defined(TFLITE_WITHOUT_XNNPACK)
 #include "tflite/delegates/xnnpack/xnnpack_delegate.h"  // from @litert
+#endif
 
 namespace mediapipe {
 namespace api2 {
@@ -146,6 +148,7 @@ InferenceCalculatorCpuImpl::MaybeCreateDelegate(CalculatorContext* cc) {
   }
 #endif  // MEDIAPIPE_ANDROID
 
+#if !defined(TFLITE_WITHOUT_XNNPACK)
 #if defined(__EMSCRIPTEN__) || MEDIAPIPE_FORCE_CPU_INFERENCE
   const bool use_xnnpack = true;
 #else
@@ -159,6 +162,7 @@ InferenceCalculatorCpuImpl::MaybeCreateDelegate(CalculatorContext* cc) {
     return TfLiteDelegatePtr(TfLiteXNNPackDelegateCreate(&xnnpack_opts),
                              &TfLiteXNNPackDelegateDelete);
   }
+#endif  // !defined(TFLITE_WITHOUT_XNNPACK)
 
   return nullptr;
 }
