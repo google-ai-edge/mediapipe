@@ -26,7 +26,9 @@ limitations under the License.
 #include "absl/status/statusor.h"      // from @com_google_absl
 #include "absl/strings/string_view.h"  // from @com_google_absl
 #include "absl/types/span.h"           // from @com_google_absl
+#ifndef __EMSCRIPTEN__
 #include "mediapipe/framework/formats/image.h"
+#endif  // !__EMSCRIPTEN__
 #include "mediapipe/tasks/cc/components/containers/embedding_result.h"
 #include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/core/embedding_provider.h"
@@ -100,9 +102,11 @@ class UniversalEmbedder {
   absl::StatusOr<components::containers::EmbeddingResult> EmbedImage(
       absl::string_view image_bytes);
 
+#ifndef __EMSCRIPTEN__
   // Performs embedding extraction on the input mediapipe Image object.
   absl::StatusOr<components::containers::EmbeddingResult> EmbedImage(
       const mediapipe::Image& image);
+#endif  // !__EMSCRIPTEN__
 
   // Performs embedding extraction on the input audio float samples (assumed to
   // already match the model's expected mono sample rate).

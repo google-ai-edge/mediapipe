@@ -31,6 +31,7 @@ limitations under the License.
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/tasks/cc/audio/core/base_audio_task_api.h"
 #include "mediapipe/tasks/cc/audio/core/running_mode.h"
+#include "mediapipe/tasks/cc/core/mediapipe_builtin_op_resolver.h"
 #include "mediapipe/tasks/cc/core/task_api_factory.h"
 #include "mediapipe/tasks/cc/core/task_runner.h"
 
@@ -84,6 +85,10 @@ class AudioTaskApiFactory {
           "The audio task is in audio clips mode, a user-defined result "
           "callback shouldn't be provided.",
           MediaPipeTasksStatus::kInvalidTaskGraphConfigError);
+    }
+    if (options.op_resolver == nullptr) {
+      options.op_resolver =
+          std::make_unique<tasks::core::MediaPipeBuiltinOpResolver>();
     }
     ABSL_ASSIGN_OR_RETURN(auto runner,
                           tasks::core::TaskRunner::Create(std::move(options)));

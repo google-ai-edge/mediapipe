@@ -26,6 +26,7 @@ limitations under the License.
 #include "mediapipe/framework/calculator.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/tasks/cc/common.h"
+#include "mediapipe/tasks/cc/core/mediapipe_builtin_op_resolver.h"
 #include "mediapipe/tasks/cc/core/task_api_factory.h"
 #include "mediapipe/tasks/cc/core/task_runner.h"
 #include "mediapipe/tasks/cc/vision/core/base_vision_task_api.h"
@@ -81,6 +82,10 @@ class VisionTaskApiFactory {
           "The vision task is in image or video mode, a user-defined result "
           "callback shouldn't be provided.",
           MediaPipeTasksStatus::kInvalidTaskGraphConfigError);
+    }
+    if (options.op_resolver == nullptr) {
+      options.op_resolver =
+          std::make_unique<tasks::core::MediaPipeBuiltinOpResolver>();
     }
     ABSL_ASSIGN_OR_RETURN(auto runner,
                           tasks::core::TaskRunner::Create(std::move(options)));

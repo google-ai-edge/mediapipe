@@ -40,11 +40,9 @@ limitations under the License.
 #include "absl/strings/str_cat.h"       // from @com_google_absl
 #include "absl/strings/string_view.h"   // from @com_google_absl
 #include "absl/types/span.h"            // from @com_google_absl
-#include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/timestamp.h"
 #include "mediapipe/tasks/cc/components/containers/embedding_result.h"
 #include "mediapipe/tasks/cc/components/utils/cosine_similarity.h"
-#include "mediapipe/tasks/cc/components/utils/tga_utils.h"
 #include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/core/embedding_provider.h"
 #include "mediapipe/tasks/cc/core/litert_lm_utils.h"
@@ -60,10 +58,12 @@ limitations under the License.
 #ifdef __EMSCRIPTEN__
 #include "runtime/util/file_data_stream.h"  // from @litert_lm
 #else
-#include "absl/log/absl_log.h"              // from @com_google_absl
-#include "absl/strings/ascii.h"             // from @com_google_absl
-#include "absl/strings/match.h"             // from @com_google_absl
-#include "absl/strings/str_split.h"         // from @com_google_absl
+#include "absl/log/absl_log.h"       // from @com_google_absl
+#include "absl/strings/ascii.h"      // from @com_google_absl
+#include "absl/strings/match.h"      // from @com_google_absl
+#include "absl/strings/str_split.h"  // from @com_google_absl
+#include "mediapipe/framework/formats/image.h"
+#include "mediapipe/tasks/cc/components/utils/tga_utils.h"
 #include "runtime/util/litert_lm_loader.h"  // from @litert_lm
 #include "runtime/util/scoped_file.h"       // from @litert_lm
 #endif
@@ -81,12 +81,12 @@ using ::litert::lm::InputImage;
 using ::litert::lm::InputText;
 using ::litert::lm::MemoryMappedFile;
 using ::litert::lm::ModelAssets;
-using ::mediapipe::tasks::components::utils::EncodeToTga;
 
 #ifndef __EMSCRIPTEN__
 using ::litert::lm::GetBackendString;
 using ::litert::lm::LitertLmLoader;
 using ::litert::lm::ScopedFile;
+using ::mediapipe::tasks::components::utils::EncodeToTga;
 #endif  // !__EMSCRIPTEN__
 
 // Returns true if `path` refers to an existing regular file that can be opened
@@ -520,11 +520,13 @@ UniversalEmbedder::EmbedImage(absl::string_view image_bytes) {
   return ExecuteInference(contents, "Failed to compute image embedding.");
 }
 
+#ifndef __EMSCRIPTEN__
 absl::StatusOr<components::containers::EmbeddingResult>
 UniversalEmbedder::EmbedImage(const mediapipe::Image& image) {
   ABSL_ASSIGN_OR_RETURN(std::string tga_bytes, EncodeToTga(image));
   return EmbedImage(tga_bytes);
 }
+#endif  // !__EMSCRIPTEN__
 
 absl::StatusOr<components::containers::EmbeddingResult>
 UniversalEmbedder::EmbedAudio(const std::vector<float>& audio_data) {

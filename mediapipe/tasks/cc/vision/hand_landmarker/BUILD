@@ -28,7 +28,6 @@ cc_library(
     deps = [
         ":hand_landmarker_graph",
         ":hand_landmarker_result",
-        "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
         "//mediapipe/framework/api2:builder",
         "//mediapipe/framework/api2:port",
         "//mediapipe/framework/formats:classification_cc_proto",
@@ -54,7 +53,12 @@ cc_library(
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
-    ],
+    ] + select({
+        "@platforms//os:emscripten": [],
+        "//conditions:default": [
+            "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
+        ],
+    }),
 )
 
 cc_library(

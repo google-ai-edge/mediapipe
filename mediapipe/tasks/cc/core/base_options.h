@@ -23,9 +23,7 @@ limitations under the License.
 #include <variant>
 #include <vector>
 
-#include "absl/memory/memory.h"  // from @com_google_absl
 #include "mediapipe/tasks/cc/core/host_environment.h"
-#include "mediapipe/tasks/cc/core/mediapipe_builtin_op_resolver.h"
 #include "mediapipe/tasks/cc/core/proto/base_options.pb.h"
 #include "tflite/core/api/op_resolver.h"  // from @litert
 
@@ -145,9 +143,8 @@ struct BaseOptions {
   } model_asset_descriptor_meta;
 
   // A non-default OpResolver to support custom Ops or specify a subset of
-  // built-in Ops.
-  std::unique_ptr<tflite::OpResolver> op_resolver =
-      absl::make_unique<MediaPipeBuiltinOpResolver>();
+  // built-in Ops. Defaults to MediaPipeBuiltinOpResolver when unset.
+  std::unique_ptr<tflite::OpResolver> op_resolver = nullptr;
 
   // Options for the chosen delegate. If not set, the default delegate options
   // is used.

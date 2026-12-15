@@ -33,6 +33,7 @@ limitations under the License.
 #include "mediapipe/framework/port/requires.h"
 #include "mediapipe/tasks/cc/common.h"
 #include "mediapipe/tasks/cc/core/base_task_api.h"
+#include "mediapipe/tasks/cc/core/mediapipe_builtin_op_resolver.h"
 #include "mediapipe/tasks/cc/core/proto/base_options.pb.h"
 #include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
 #include "mediapipe/tasks/cc/core/proto/inference_subgraph.pb.h"
@@ -74,6 +75,9 @@ class TaskApiFactory {
         ABSL_RETURN_IF_ERROR(CheckHasValidOptions<Options>(node));
         found_task_subgraph = true;
       }
+    }
+    if (options.op_resolver == nullptr) {
+      options.op_resolver = std::make_unique<MediaPipeBuiltinOpResolver>();
     }
     ABSL_ASSIGN_OR_RETURN(auto runner,
                           core::TaskRunner::Create(std::move(options)));

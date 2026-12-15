@@ -26,6 +26,7 @@ limitations under the License.
 #include "mediapipe/framework/packet.h"
 #include "mediapipe/tasks/cc/components/containers/embedding_result.h"
 #include "mediapipe/tasks/cc/components/containers/proto/embeddings.pb.h"
+#include "mediapipe/tasks/cc/core/mediapipe_builtin_op_resolver.h"
 #include "mediapipe/tasks/cc/core/task_runner.h"
 #include "mediapipe/tasks/cc/text/text_embedder/text_embedder_executor.h"
 
@@ -59,6 +60,10 @@ absl::Status GraphTextEmbedderExecutor::Close() { return runner_->Close(); }
 absl::StatusOr<std::unique_ptr<GraphTextEmbedderExecutor>>
 GraphTextEmbedderExecutor::Create(
     tasks::core::TaskRunnerOptions task_runner_options) {
+  if (task_runner_options.op_resolver == nullptr) {
+    task_runner_options.op_resolver =
+        std::make_unique<core::MediaPipeBuiltinOpResolver>();
+  }
   ABSL_ASSIGN_OR_RETURN(
       auto runner, core::TaskRunner::Create(std::move(task_runner_options)));
   return std::make_unique<GraphTextEmbedderExecutor>(std::move(runner));

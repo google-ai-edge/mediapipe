@@ -29,7 +29,6 @@ cc_library(
         ":gesture_recognizer_graph",
         ":gesture_recognizer_result",
         ":hand_gesture_recognizer_graph",
-        "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
         "//mediapipe/framework:calculator_framework",
         "//mediapipe/framework:packet",
         "//mediapipe/framework/api2:builder",
@@ -58,7 +57,12 @@ cc_library(
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@litert//tflite/kernels:builtin_ops",
-    ],
+    ] + select({
+        "@platforms//os:emscripten": [],
+        "//conditions:default": [
+            "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
+        ],
+    }),
 )
 
 cc_library(

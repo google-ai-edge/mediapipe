@@ -52,20 +52,12 @@ cc_library(
     name = "audio_classifier_graph",
     srcs = ["audio_classifier_graph.cc"],
     deps = [
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:status_macros",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/types:optional",
-        "@flatbuffers//:runtime_cc",
         "//mediapipe/calculators/audio:time_series_framer_calculator",
         "//mediapipe/calculators/core:constant_side_packet_calculator",
         "//mediapipe/calculators/core:constant_side_packet_calculator_cc_proto",
         "//mediapipe/calculators/core:side_packet_to_stream_calculator",
         "//mediapipe/calculators/tensor:audio_to_tensor_calculator",
         "//mediapipe/calculators/tensor:audio_to_tensor_calculator_cc_proto",
-        # Registers InferenceCalculatorLiteRt, which this graph runs inference
-        # on.
-        "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
         "//mediapipe/framework:calculator_cc_proto",
         "//mediapipe/framework:calculator_framework",
         "//mediapipe/framework/api2:builder",
@@ -81,8 +73,20 @@ cc_library(
         "//mediapipe/tasks/cc/core:model_task_graph",
         "//mediapipe/tasks/cc/metadata:metadata_extractor",
         "//mediapipe/tasks/metadata:metadata_schema_cc",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/types:optional",
+        "@flatbuffers//:runtime_cc",
         "@litert//tflite/schema:schema_fbs",
-    ],
+    ] + select({
+        "@platforms//os:emscripten": [],
+        "//conditions:default": [
+            # Registers InferenceCalculatorLiteRt, which this graph runs
+            # inference on (Web stays on legacy TFLite until b/555336074).
+            "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
+        ],
+    }),
     alwayslink = 1,
 )
 

@@ -25,10 +25,8 @@ cc_library(
     hdrs = ["universal_embedder.h"],
     deps = [
         "//mediapipe/framework:timestamp",
-        "//mediapipe/framework/formats:image",
         "//mediapipe/tasks/cc/components/containers:embedding_result",
         "//mediapipe/tasks/cc/components/utils:cosine_similarity",
-        "//mediapipe/tasks/cc/components/utils:tga_utils",
         "//mediapipe/tasks/cc/core:base_options",
         "//mediapipe/tasks/cc/core:embedding_provider",
         "//mediapipe/tasks/cc/core:litert_lm_utils",
@@ -54,6 +52,8 @@ cc_library(
             "@litert_lm//runtime/util:file_data_stream",
         ],
         "//conditions:default": [
+            "//mediapipe/framework/formats:image",
+            "//mediapipe/tasks/cc/components/utils:tga_utils",
             "@com_google_absl//absl/log:absl_log",
             "@litert_lm//runtime/util:litert_lm_loader",
             "@litert_lm//runtime/util:scoped_file",

@@ -32,15 +32,12 @@ cc_library(
     hdrs = ["base_options.h"],
     deps = [
         ":host_environment",
-        ":mediapipe_builtin_op_resolver",
         "//mediapipe/calculators/tensor:inference_calculator_cc_proto",
         "//mediapipe/tasks/cc/core/proto:acceleration_cc_proto",
         "//mediapipe/tasks/cc/core/proto:base_options_cc_proto",
         "//mediapipe/tasks/cc/core/proto:external_file_cc_proto",
         "@com_google_absl//absl/log:absl_log",
-        "@com_google_absl//absl/memory",
         "@litert//tflite/core/api:op_resolver",
-        "@litert//tflite/kernels:builtin_ops",
     ],
 )
 
@@ -374,6 +371,7 @@ cc_library_with_tflite(
     hdrs = ["task_api_factory.h"],
     tflite_deps = [
         ":base_task_api",
+        ":mediapipe_builtin_op_resolver",
         ":model_resources",
         ":task_runner",
     ],
