@@ -187,6 +187,7 @@ class FunctionRunnerBase {
     if (calculator_graph_) {
       if (calculator_graph_->HasError()) {
         calculator_graph_->Cancel();
+        calculator_graph_->WaitUntilDone().IgnoreError();
       } else {
         absl::Status status = calculator_graph_->CloseAllPacketSources();
         if (!status.ok()) ABSL_LOG(DFATAL) << status;

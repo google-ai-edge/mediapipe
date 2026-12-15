@@ -495,6 +495,37 @@ TEST(FunctionRunnerTest, ReturnsCorrectFailureStatus) {
                        testing::HasSubstr("unimplemented is expected")));
 }
 
+struct OpenFailingNode : Node<"OpenFailingNode"> {
+  template <typename S>
+  struct Contract {
+    Input<S, int> tick{"TICK"};
+    Output<S, int> output{"UNUSED"};
+  };
+};
+
+class OpenFailingNodeImpl
+    : public Calculator<OpenFailingNode, OpenFailingNodeImpl> {
+ public:
+  absl::Status Open(CalculatorContext<OpenFailingNode>& cc) final {
+    return absl::FailedPreconditionError("open failure is expected");
+  }
+
+  absl::Status Process(CalculatorContext<OpenFailingNode>& cc) final {
+    return absl::OkStatus();
+  }
+};
+
+TEST(FunctionRunnerTest, ReturnsFailureStatusWhenCalculatorOpenFails) {
+  EXPECT_THAT(
+      Runner::For([](GenericGraph& graph, Stream<int> tick) -> Stream<int> {
+        auto& node = graph.AddNode<OpenFailingNode>();
+        node.tick.Set(tick);
+        return node.output.Get();
+      }).Create(),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               testing::HasSubstr("open failure is expected")));
+}
+
 struct TimestampBoundNode : Node<"TimestampBoundNode"> {
   template <typename S>
   struct Contract {

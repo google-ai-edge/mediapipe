@@ -251,7 +251,8 @@ class FunctionRunnerBuilder {
   }
 
   // Creates the graph runner according to the provided graph builder function
-  // and initializes using all provided parameters.
+  // and initializes using all provided parameters. Blocks until the graph is
+  // idle so calculator `Open()` failures are returned synchronously.
   //
   // The runner is ready to be used as following for single output:
   // ```
@@ -361,6 +362,13 @@ class FunctionRunnerBuilder {
 
     ABSL_RETURN_IF_ERROR(
         calculator_graph->StartRun(std::move(side_packets_mapping)));
+    // Wait until idle so calculator Open() failures return synchronously from
+    // Create() instead of surfacing later in Run() or ~FunctionRunnerBase().
+    if (absl::Status status = calculator_graph->WaitUntilIdle(); !status.ok()) {
+      calculator_graph->Cancel();
+      calculator_graph->WaitUntilDone().IgnoreError();
+      return status;
+    }
 
     return FunctionRunner<BuildGraphFnT>(
         std::move(graph), std::move(calculator_graph),
