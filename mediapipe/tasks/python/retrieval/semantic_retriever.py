@@ -67,8 +67,6 @@ class _MpSemanticRetrieverOptionsC(ctypes.Structure):
       ('database_path', ctypes.c_char_p),
       ('embedding_dimension', ctypes.c_int),
       ('embedder', ctypes.c_void_p),
-      ('text_embedder', ctypes.c_void_p),
-      ('image_embedder', ctypes.c_void_p),
       ('chunk_size', ctypes.c_int),
       ('chunk_overlap', ctypes.c_int),
       ('chunking_mode', ctypes.c_int),
@@ -328,8 +326,6 @@ class SemanticRetrieverOptions:
         else None,
         embedding_dimension=self.embedding_dimension,
         embedder=self.embedder._embedder_handle,  # pylint: disable=protected-access
-        text_embedder=None,
-        image_embedder=None,
         chunk_size=self.chunk_size,
         chunk_overlap=self.chunk_overlap,
         chunking_mode=self.chunking_mode,

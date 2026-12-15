@@ -101,10 +101,6 @@ SEMANTIC_RETRIEVER_DEPS = [
     "//mediapipe/tasks/c/core:mp_status_converter",
     "//mediapipe/tasks/c/core:common",
     "//mediapipe/tasks/c/retrieval/universal_embedder:universal_embedder_lib",
-    "//mediapipe/tasks/c/text/text_embedder:text_embedder_c_lib",
-    "//mediapipe/tasks/c/vision/image_embedder:image_embedder_c_lib",
-    "//mediapipe/tasks/cc/text/text_embedder",
-    "//mediapipe/tasks/cc/vision/image_embedder",
     "//mediapipe/tasks/cc/core:embedding_provider",
     "//mediapipe/tasks/cc/retrieval/semantic_retriever",
     "//mediapipe/tasks/cc/retrieval/semantic_retriever:sqlite_memory_store",
@@ -126,8 +122,6 @@ cc_library(
         "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
         "//mediapipe/tasks/c/retrieval/universal_embedder",
-        "//mediapipe/tasks/c/text/text_embedder:text_embedder_c_lib",
-        "//mediapipe/tasks/c/vision/image_embedder:image_embedder_c_lib",
     ],
 )
 

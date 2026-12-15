@@ -34,16 +34,12 @@ limitations under the License.
 #include "mediapipe/tasks/c/core/mp_status_converter.h"
 #include "mediapipe/tasks/c/retrieval/semantic_retriever/sqlite_vector_store_internal.h"
 #include "mediapipe/tasks/c/retrieval/universal_embedder/universal_embedder_internal.h"
-#include "mediapipe/tasks/c/text/text_embedder/text_embedder_internal.h"
-#include "mediapipe/tasks/c/vision/image_embedder/image_embedder_internal.h"
 #include "mediapipe/tasks/cc/core/embedding_provider.h"
 #include "mediapipe/tasks/cc/retrieval/semantic_retriever/proto/memory.pb.h"
 #include "mediapipe/tasks/cc/retrieval/semantic_retriever/semantic_retriever.h"
 #include "mediapipe/tasks/cc/retrieval/semantic_retriever/sqlite_memory_store.h"
 #include "mediapipe/tasks/cc/retrieval/semantic_retriever/text_chunker.h"
 #include "mediapipe/tasks/cc/retrieval/universal_embedder/universal_embedder.h"
-#include "mediapipe/tasks/cc/text/text_embedder/text_embedder.h"
-#include "mediapipe/tasks/cc/vision/image_embedder/image_embedder.h"
 
 struct MpSemanticRetrieverInternal {
   std::unique_ptr<::mediapipe::tasks::retrieval::SemanticRetriever> instance;
@@ -149,32 +145,16 @@ absl::Status CppSemanticRetrieverCreate(
   std::unique_ptr<::mediapipe::tasks::core::EmbeddingProvider>
       embedding_provider;
 
-  if (options.embedder != nullptr) {
-    if (options.embedder->instance == nullptr) {
-      return absl::InvalidArgumentError(
-          "Passed universal embedder wrapper is closed or uninitialized.");
-    }
-    auto cpp_embedder = options.embedder->instance.get();
-    embedding_provider = cpp_embedder->GetProvider();
-  } else if (options.text_embedder != nullptr) {
-    if (options.text_embedder->instance == nullptr) {
-      return absl::InvalidArgumentError(
-          "Passed text embedder wrapper is closed or uninitialized.");
-    }
-    auto cpp_embedder = options.text_embedder->instance.get();
-    embedding_provider = cpp_embedder->GetProvider();
-  } else if (options.image_embedder != nullptr) {
-    if (options.image_embedder->instance == nullptr) {
-      return absl::InvalidArgumentError(
-          "Passed image embedder wrapper is closed or uninitialized.");
-    }
-    auto cpp_embedder = options.image_embedder->instance.get();
-    embedding_provider = cpp_embedder->GetProvider();
-  } else {
+  if (options.embedder == nullptr) {
     return absl::InvalidArgumentError(
-        "At least one embedder backend must be specified in "
-        "MpSemanticRetrieverOptions.");
+        "UniversalEmbedder must be specified in MpSemanticRetrieverOptions.");
   }
+  if (options.embedder->instance == nullptr) {
+    return absl::InvalidArgumentError(
+        "Passed universal embedder wrapper is closed or uninitialized.");
+  }
+  auto cpp_embedder = options.embedder->instance.get();
+  embedding_provider = cpp_embedder->GetProvider();
 
   std::string db_path = NormalizeSqliteDatabasePath(options.database_path);
   ABSL_ASSIGN_OR_RETURN(

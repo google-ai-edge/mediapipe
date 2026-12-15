@@ -86,14 +86,12 @@ MEDIAPIPE_TASKS_C_RETRIEVAL_DEPS = [
 ]
 
 # Dependencies of the standalone retrieval library that are already provided by
-# another domain in the monolithic library: the retrieval APIs consume MpImage
-# handles and image/text embedders, so the standalone library carries its own
-# copies of those C APIs, and the sqlite vector/memory stores only depend on the
-# sqlite headers and expect the final binary to provide the implementation.
+# another domain in the monolithic library: the universal embedder consumes
+# MpImage handles, so the standalone library carries its own copy of the image
+# C API, and the sqlite vector/memory stores only depend on the sqlite headers
+# and expect the final binary to provide the implementation.
 MEDIAPIPE_TASKS_C_RETRIEVAL_BORROWED_DEPS = [
-    "//mediapipe/tasks/c/text/text_embedder:text_embedder_c_lib",
     "//mediapipe/tasks/c/vision/core:image",
-    "//mediapipe/tasks/c/vision/image_embedder:image_embedder_c_lib",
 ]
 
 # Per-domain shared libraries. Each library is self-contained and exports only
