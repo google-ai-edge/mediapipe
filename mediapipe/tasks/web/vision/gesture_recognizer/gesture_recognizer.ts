@@ -190,6 +190,7 @@ export class GestureRecognizer extends VisionTaskRunner {
     this.options.setHandGestureRecognizerGraphOptions(
       this.handGestureRecognizerGraphOptions,
     );
+    this.handDetectorGraphOptions.setNumHands(DEFAULT_NUM_HANDS);
     this.handDetectorGraphOptions.setMinDetectionConfidence(DEFAULT_CONFIDENCE);
     this.handLandmarkerGraphOptions.setMinTrackingConfidence(
       DEFAULT_CONFIDENCE,
@@ -222,9 +223,11 @@ export class GestureRecognizer extends VisionTaskRunner {
    * @param options The options for the gesture recognizer.
    */
   override setOptions(options: GestureRecognizerOptions): Promise<void> {
-    this.handDetectorGraphOptions.setNumHands(
-      options.numHands ?? DEFAULT_NUM_HANDS,
-    );
+    if ('numHands' in options) {
+      this.handDetectorGraphOptions.setNumHands(
+        options.numHands ?? DEFAULT_NUM_HANDS,
+      );
+    }
     if ('minHandDetectionConfidence' in options) {
       this.handDetectorGraphOptions.setMinDetectionConfidence(
         options.minHandDetectionConfidence ?? DEFAULT_CONFIDENCE,
@@ -258,7 +261,7 @@ export class GestureRecognizer extends VisionTaskRunner {
       this.handGestureRecognizerGraphOptions.setCannedGestureClassifierGraphOptions(
         graphOptions,
       );
-    } else if (options.cannedGesturesClassifierOptions === undefined) {
+    } else if ('cannedGesturesClassifierOptions' in options) {
       this.handGestureRecognizerGraphOptions
         .getCannedGestureClassifierGraphOptions()
         ?.clearClassifierOptions();
@@ -277,7 +280,7 @@ export class GestureRecognizer extends VisionTaskRunner {
       this.handGestureRecognizerGraphOptions.setCustomGestureClassifierGraphOptions(
         graphOptions,
       );
-    } else if (options.customGesturesClassifierOptions === undefined) {
+    } else if ('customGesturesClassifierOptions' in options) {
       this.handGestureRecognizerGraphOptions
         .getCustomGestureClassifierGraphOptions()
         ?.clearClassifierOptions();
