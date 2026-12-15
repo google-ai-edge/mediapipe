@@ -29,7 +29,6 @@ public final class BaseOptionsJniTest {
   private static final int MP_DELEGATE_CPU = 1;
   private static final int MP_DELEGATE_GPU = 2;
   private static final int MP_DELEGATE_EDGETPU_NNAPI = 3;
-  private static final int MP_DELEGATE_EDGETPU_DARWINN = 4;
   private static final int MP_DELEGATE_NPU = 5;
 
   private static final int MP_HOST_ENVIRONMENT_ANDROID = 1;
@@ -298,7 +297,6 @@ public final class BaseOptionsJniTest {
       MP_DELEGATE_CPU,
       MP_DELEGATE_GPU,
       MP_DELEGATE_EDGETPU_NNAPI,
-      MP_DELEGATE_EDGETPU_DARWINN,
       MP_DELEGATE_NPU,
     };
     for (int delegate : delegates) {
