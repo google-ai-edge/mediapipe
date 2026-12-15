@@ -70,6 +70,7 @@ public final class UniversalEmbedder implements AutoCloseable {
   private static final int MAX_TGA_DIMENSION = 0xFFFF;
   private static final long MAX_NORMALIZED_IMAGE_PIXELS = 16L * 1024L * 1024L;
   private static final int MAX_FTYP_SCAN_BYTES = 256;
+  private static final int MAX_JPEG_MARKERS_TO_SCAN = 1024;
   private static final ImmutableSet<String> HEIF_BRANDS =
       ImmutableSet.of(
           "heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1", "miaf",
@@ -403,7 +404,8 @@ public final class UniversalEmbedder implements AutoCloseable {
     return isWebp(imageBytes)
         || isHeifOrAvif(imageBytes)
         || isTiff(imageBytes)
-        || isBmp(imageBytes);
+        || isBmp(imageBytes)
+        || isCmykJpeg(imageBytes);
   }
 
   private static boolean isWebp(byte[] imageBytes) {
@@ -466,6 +468,60 @@ public final class UniversalEmbedder implements AutoCloseable {
   private static boolean isBmp(byte[] imageBytes) {
     // BMP: "BM" header (stb_image does not support all BMP compression variants).
     return imageBytes.length >= 14 && imageBytes[0] == 'B' && imageBytes[1] == 'M';
+  }
+
+  private static boolean isCmykJpeg(byte[] imageBytes) {
+    // JPEG SOI (0xFF 0xD8): walk marker segments up to SOS/EOI and check whether the SOF*
+    // frame header declares 4 components (CMYK/YCCK), which stb_image does not convert to sRGB.
+    int len = imageBytes.length;
+    if (len < 4 || (imageBytes[0] & 0xFF) != 0xFF || (imageBytes[1] & 0xFF) != 0xD8) {
+      return false;
+    }
+    int pos = 2;
+    int markersScanned = 0;
+    while (pos < len && markersScanned < MAX_JPEG_MARKERS_TO_SCAN) {
+      if ((imageBytes[pos] & 0xFF) != 0xFF) {
+        return false;
+      }
+      while (pos < len && (imageBytes[pos] & 0xFF) == 0xFF) {
+        pos++;
+      }
+      if (pos >= len) {
+        return false;
+      }
+      int marker = imageBytes[pos++] & 0xFF;
+      markersScanned++;
+      // Stop at Start of Scan (0xDA) or End of Image (0xD9).
+      if (marker == 0xDA || marker == 0xD9) {
+        return false;
+      }
+      // Standalone markers without a length field (TEM, RST0..RST7, SOI).
+      if (marker == 0x01 || (marker >= 0xD0 && marker <= 0xD8)) {
+        continue;
+      }
+      if (marker == 0x00 || len - pos < 2) {
+        return false;
+      }
+      int segLen = ((imageBytes[pos] & 0xFF) << 8) | (imageBytes[pos + 1] & 0xFF);
+      if (segLen < 2 || segLen - 2 > len - (pos + 2)) {
+        return false;
+      }
+      // SOF0..SOF15 markers (excluding DHT 0xC4, JPG 0xC8, DAC 0xCC):
+      // after the 2-byte length, layout is precision(1), height(2), width(2), numComponents(1).
+      if (marker >= 0xC0
+          && marker <= 0xCF
+          && marker != 0xC4
+          && marker != 0xC8
+          && marker != 0xCC) {
+        if (segLen < 8) {
+          return false;
+        }
+        int numComponents = imageBytes[pos + 7] & 0xFF;
+        return numComponents == 4;
+      }
+      pos += segLen;
+    }
+    return false;
   }
 
   private static void validateNormalizedDimensions(int width, int height) {
