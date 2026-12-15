@@ -476,10 +476,22 @@ message InferenceCalculatorOptions {
         // Darwinn accelerator options.
         // For phones with Google Tensor chip only. i.e. Pixel 6 and later.
         message Darwinn {
-          // Priority for the DarwiNN inference request.
-          // If set to -1, the inference will use the default priority provided
-          // by DarwiNN runtime.
-          optional int32 inference_priority = 1;
+          reserved 1;
+
+          // Performance modes of the DarwiNN accelerator, see
+          // litert::google_tensor::GoogleTensorOptions::PerformanceMode.
+          // Uses PERFORMANCE_MODE_BALANCED if unset or set to
+          // PERFORMANCE_MODE_DEFAULT.
+          enum PerformanceMode {
+            PERFORMANCE_MODE_DEFAULT = 0;
+            PERFORMANCE_MODE_EXTREME_POWER_SAVER = 1;
+            PERFORMANCE_MODE_POWER_SAVER = 2;
+            PERFORMANCE_MODE_BALANCED = 3;
+            PERFORMANCE_MODE_HIGH_PERFORMANCE = 4;
+            PERFORMANCE_MODE_SUSTAINED_PERFORMANCE = 5;
+            PERFORMANCE_MODE_BURST = 6;
+          }
+          optional PerformanceMode performance_mode = 2;
         }
         message Qualcomm {
           enum HtpPerformanceMode {

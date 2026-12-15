@@ -91,6 +91,10 @@ namespace mediapipe {
 
 namespace {
 
+#ifndef BUILD_FOR_3P
+using ::litert::google_tensor::GoogleTensorOptions;
+#endif  // BUILD_FOR_3P
+
 // Preferred buffer types for input and output tensors.
 // Note: Order indicates the priority of the buffer type, i.e. the order in
 // which LiteRT's buffer requirements will be checked.
@@ -124,6 +128,38 @@ constexpr litert::TensorBufferType kLiteRtManagedBufferTypes[] = {
     litert::TensorBufferType::kWebGpuBuffer,
     litert::TensorBufferType::kWebGpuBufferPacked,
 };
+
+#ifndef BUILD_FOR_3P
+// Returns the Google Tensor performance mode for `mp_mode`, or std::nullopt for
+// PERFORMANCE_MODE_DEFAULT.
+absl::StatusOr<std::optional<GoogleTensorOptions::PerformanceMode>>
+ToLiteRtGoogleTensorPerformanceMode(
+    InferenceCalculatorOptions::Delegate::LiteRt::Npu::Darwinn::PerformanceMode
+        mp_mode) {
+  using DarwinnDelegateOptions =
+      InferenceCalculatorOptions::Delegate::LiteRt::Npu::Darwinn;
+
+  switch (mp_mode) {
+    case DarwinnDelegateOptions::PERFORMANCE_MODE_DEFAULT:
+      return std::nullopt;
+    case DarwinnDelegateOptions::PERFORMANCE_MODE_BALANCED:
+      return GoogleTensorOptions::PerformanceMode::kBalanced;
+    case DarwinnDelegateOptions::PERFORMANCE_MODE_EXTREME_POWER_SAVER:
+      return GoogleTensorOptions::PerformanceMode::kExtremePowerSaver;
+    case DarwinnDelegateOptions::PERFORMANCE_MODE_POWER_SAVER:
+      return GoogleTensorOptions::PerformanceMode::kPowerSaver;
+    case DarwinnDelegateOptions::PERFORMANCE_MODE_HIGH_PERFORMANCE:
+      return GoogleTensorOptions::PerformanceMode::kHighPerformance;
+    case DarwinnDelegateOptions::PERFORMANCE_MODE_SUSTAINED_PERFORMANCE:
+      return GoogleTensorOptions::PerformanceMode::kSustainedPerformance;
+    case DarwinnDelegateOptions::PERFORMANCE_MODE_BURST:
+      return GoogleTensorOptions::PerformanceMode::kBurst;
+    default:
+      return absl::InvalidArgumentError(absl::StrCat(
+          "Unsupported DarwiNN performance mode ", static_cast<int>(mp_mode)));
+  }
+}
+#endif  // BUILD_FOR_3P
 
 absl::StatusOr<litert::qualcomm::QualcommOptions::HtpPerformanceMode>
 ToLiteRtHtpPerformanceMode(InferenceCalculatorOptions::Delegate::LiteRt::Npu::
@@ -747,17 +783,20 @@ InferenceRunnerLiteRt::Create(
 #ifndef BUILD_FOR_3P
     if (options.npu().has_darwinn()) {
       handled_npu_options = true;
-      if (options.npu().darwinn().has_inference_priority()) {
-      } else {
-        LITERT_ASSIGN_OR_RETURN(
-            auto& google_tensor_options,
-            jit_compilation_options
-                .GetOptions<litert::google_tensor::GoogleTensorOptions>());
-        // Preserve any caller-supplied PerformanceMode; GetPerformanceMode()
-        // defaults to kBalanced when unset.
-        google_tensor_options.SetPerformanceMode(
-            google_tensor_options.GetPerformanceMode());
-      }
+      const auto& darwinn_proto = options.npu().darwinn();
+      LITERT_ASSIGN_OR_RETURN(
+          auto& google_tensor_options,
+          jit_compilation_options.GetOptions<GoogleTensorOptions>());
+      ABSL_ASSIGN_OR_RETURN(
+          const std::optional<GoogleTensorOptions::PerformanceMode>
+              performance_mode,
+          ToLiteRtGoogleTensorPerformanceMode(
+              darwinn_proto.performance_mode()));
+      // For PERFORMANCE_MODE_DEFAULT (or unset), keeps a mode set in the
+      // `litert_options` of direct callers, else uses kBalanced (the default of
+      // GetPerformanceMode()).
+      google_tensor_options.SetPerformanceMode(performance_mode.value_or(
+          google_tensor_options.GetPerformanceMode()));
     }
 #endif  // BUILD_FOR_3P
     if (!handled_npu_options && options.npu().has_qualcomm()) {
