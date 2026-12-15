@@ -15,6 +15,9 @@ limitations under the License.
 
 #include "mediapipe/tasks/c/retrieval/universal_embedder/universal_embedder.h"
 
+#include <climits>
+#include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -26,11 +29,13 @@ limitations under the License.
 #include "absl/status/status_macros.h"  // from @com_google_absl
 #include "absl/status/statusor.h"       // from @com_google_absl
 #include "absl/strings/string_view.h"   // from @com_google_absl
+#include "absl/types/span.h"            // from @com_google_absl
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/tasks/c/audio/core/common.h"
 #include "mediapipe/tasks/c/components/containers/embedding_result_converter.h"
 #include "mediapipe/tasks/c/core/base_options.h"
 #include "mediapipe/tasks/c/core/base_options_converter.h"
+#include "mediapipe/tasks/c/core/common.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
 #include "mediapipe/tasks/c/core/mp_status_converter.h"
 #include "mediapipe/tasks/c/retrieval/universal_embedder/universal_embedder_internal.h"
@@ -216,11 +221,68 @@ absl::Status CppUniversalEmbedderEmbedAudio(MpUniversalEmbedderPtr embedder,
 absl::Status CppUniversalEmbedderEmbedMpAudioData(
     MpUniversalEmbedderPtr embedder, const MpAudioData* audio_data,
     MpUniversalEmbedderResult* result) {
+  ABSL_ASSIGN_OR_RETURN(UniversalEmbedder * cpp_embedder,
+                        GetCppEmbedder(embedder));
   if (audio_data == nullptr) {
     return absl::InvalidArgumentError("Input audio data is null.");
   }
-  return CppUniversalEmbedderEmbedAudio(embedder, audio_data->audio_data,
-                                        audio_data->audio_data_size, result);
+  if (result == nullptr) {
+    return absl::InvalidArgumentError("Output result pointer is null.");
+  }
+  if (audio_data->audio_data == nullptr && audio_data->audio_data_size > 0) {
+    return absl::InvalidArgumentError("Input audio data buffer is null.");
+  }
+  if (audio_data->audio_data_size > static_cast<size_t>(INT_MAX)) {
+    return absl::InvalidArgumentError(
+        "Input audio data size exceeds maximum supported length.");
+  }
+  if (!std::isfinite(audio_data->sample_rate) || audio_data->sample_rate < 0 ||
+      audio_data->num_channels < 0) {
+    return absl::InvalidArgumentError(
+        "Input audio sample_rate and num_channels must be finite and "
+        "non-negative.");
+  }
+  const bool has_audio_format = audio_data->sample_rate > 0;
+  if (!has_audio_format && audio_data->num_channels > 0) {
+    return absl::InvalidArgumentError(
+        "Input audio sample_rate must be positive when num_channels is "
+        "specified.");
+  }
+  if (has_audio_format) {
+    ABSL_ASSIGN_OR_RETURN(
+        EmbeddingResult cpp_result,
+        cpp_embedder->EmbedAudio(
+            absl::MakeConstSpan(audio_data->audio_data,
+                                audio_data->audio_data_size),
+            audio_data->sample_rate, audio_data->num_channels));
+    CppConvertToEmbeddingResult(cpp_result, result);
+    return absl::OkStatus();
+  }
+  return CppUniversalEmbedderEmbedAudio(
+      embedder, audio_data->audio_data,
+      static_cast<int>(audio_data->audio_data_size), result);
+}
+
+absl::Status CppUniversalEmbedderEmbedAudioBytes(
+    MpUniversalEmbedderPtr embedder, const char* audio_bytes,
+    int audio_bytes_size, MpUniversalEmbedderResult* result) {
+  ABSL_ASSIGN_OR_RETURN(UniversalEmbedder * cpp_embedder,
+                        GetCppEmbedder(embedder));
+  if (result == nullptr) {
+    return absl::InvalidArgumentError("Output result pointer is null.");
+  }
+  if (audio_bytes == nullptr) {
+    return absl::InvalidArgumentError("Input audio bytes pointer is null.");
+  }
+  if (audio_bytes_size <= 0) {
+    return absl::InvalidArgumentError(
+        "Input audio bytes size must be positive.");
+  }
+  ABSL_ASSIGN_OR_RETURN(EmbeddingResult cpp_result,
+                        cpp_embedder->EmbedAudioBytes(
+                            absl::string_view(audio_bytes, audio_bytes_size)));
+  CppConvertToEmbeddingResult(cpp_result, result);
+  return absl::OkStatus();
 }
 
 absl::Status CppUniversalEmbedderEmbedContent(
@@ -278,6 +340,19 @@ absl::Status CppUniversalEmbedderEmbedContent(
         }
         cpp_parts.push_back(
             UniversalEmbedder::AudioPart{.audio_data = std::move(audio)});
+        break;
+      }
+      case kMpUniversalEmbedderPartTypeAudioBytes: {
+        if (part.value.audio_bytes.size <= 0) {
+          return absl::InvalidArgumentError(
+              "Audio bytes part size must be positive.");
+        }
+        if (part.value.audio_bytes.bytes == nullptr) {
+          return absl::InvalidArgumentError("Audio bytes part is null.");
+        }
+        cpp_parts.push_back(UniversalEmbedder::AudioPart{
+            .audio_bytes = std::string(part.value.audio_bytes.bytes,
+                                       part.value.audio_bytes.size)});
         break;
       }
       default:
@@ -339,7 +414,18 @@ MP_EXPORT MpStatus MpUniversalEmbedderEmbedText(
 MP_EXPORT MpStatus MpUniversalEmbedderEmbedImage(
     MpUniversalEmbedderPtr embedder, const char* image_bytes,
     int image_bytes_size, MpUniversalEmbedderResult* result, char** error_msg) {
-  absl::string_view bytes_view(image_bytes, image_bytes_size);
+  if (image_bytes_size < 0) {
+    return mediapipe::tasks::c::core::HandleStatus(
+        absl::InvalidArgumentError("Input image bytes size is negative."),
+        error_msg);
+  }
+  if (image_bytes == nullptr && image_bytes_size > 0) {
+    return mediapipe::tasks::c::core::HandleStatus(
+        absl::InvalidArgumentError("Input image bytes pointer is null."),
+        error_msg);
+  }
+  absl::string_view bytes_view(image_bytes ? image_bytes : "",
+                               image_bytes_size);
   absl::Status status = mediapipe::tasks::c::retrieval::universal_embedder::
       CppUniversalEmbedderEmbedImage(embedder, bytes_view, result);
   return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
@@ -367,6 +453,15 @@ MP_EXPORT MpStatus MpUniversalEmbedderEmbedMpAudioData(
     MpUniversalEmbedderResult* result, char** error_msg) {
   absl::Status status = mediapipe::tasks::c::retrieval::universal_embedder::
       CppUniversalEmbedderEmbedMpAudioData(embedder, audio_data, result);
+  return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
+}
+
+MP_EXPORT MpStatus MpUniversalEmbedderEmbedAudioBytes(
+    MpUniversalEmbedderPtr embedder, const char* audio_bytes,
+    int audio_bytes_size, MpUniversalEmbedderResult* result, char** error_msg) {
+  absl::Status status = mediapipe::tasks::c::retrieval::universal_embedder::
+      CppUniversalEmbedderEmbedAudioBytes(embedder, audio_bytes,
+                                          audio_bytes_size, result);
   return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
 }
 

@@ -15,9 +15,14 @@ limitations under the License.
 
 #include "mediapipe/tasks/cc/retrieval/universal_embedder/universal_embedder.h"
 
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <filesystem>  // NOLINT(build/c++17)
 #include <fstream>
 #include <ios>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -34,6 +39,7 @@ limitations under the License.
 #include "absl/status/statusor.h"       // from @com_google_absl
 #include "absl/strings/str_cat.h"       // from @com_google_absl
 #include "absl/strings/string_view.h"   // from @com_google_absl
+#include "absl/types/span.h"            // from @com_google_absl
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/timestamp.h"
 #include "mediapipe/tasks/cc/components/containers/embedding_result.h"
@@ -143,6 +149,94 @@ absl::StatusOr<std::unique_ptr<LitertLmLoader>> CreateHeaderLoader(
 #endif  // !__EMSCRIPTEN__
 
 }  // namespace
+
+// Encodes interleaved float32 PCM samples into a 32-bit IEEE float RIFF/WAVE
+// container. Requires finite `sample_rate_hz` in [1000, 384000] Hz,
+// `num_channels` in [1, 32], finite sample values, and `audio_data.size()`
+// divisible by `num_channels`.
+absl::StatusOr<std::string> UniversalEmbedder::EncodePcmFloatToWav(
+    absl::Span<const float> audio_data, double sample_rate_hz,
+    int num_channels) {
+  if (audio_data.empty()) {
+    return absl::InvalidArgumentError("Audio data must not be empty.");
+  }
+  if (!std::isfinite(sample_rate_hz) || sample_rate_hz < 1000.0 ||
+      sample_rate_hz > 384000.0) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "Audio sample rate must be finite and within [1000, 384000] Hz, got ",
+        sample_rate_hz, "."));
+  }
+  if (num_channels < 1 || num_channels > 32) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "Audio channel count must be within [1, 32], got ", num_channels, "."));
+  }
+  if (audio_data.size() % static_cast<size_t>(num_channels) != 0) {
+    return absl::InvalidArgumentError(absl::StrCat(
+        "Audio sample count (", audio_data.size(),
+        ") must be divisible by num_channels (", num_channels, ")."));
+  }
+  // Cap WAV payload at 256 MiB (matching Swift) so downstream copies and
+  // miniaudio decoding stay within mobile memory bounds while remaining well
+  // below the 32-bit RIFF/WAVE chunk size limit.
+  constexpr size_t kWavHeaderBytes = 44;
+  constexpr size_t kMaxWavPayloadBytes = 256u * 1024u * 1024u;
+  static_assert(kMaxWavPayloadBytes <=
+                std::numeric_limits<uint32_t>::max() - kWavHeaderBytes);
+  if (audio_data.size() > kMaxWavPayloadBytes / sizeof(float)) {
+    return absl::InvalidArgumentError(
+        "Audio data exceeds maximum WAV payload size (256 MiB).");
+  }
+  for (float sample : audio_data) {
+    if (!std::isfinite(sample)) {
+      return absl::InvalidArgumentError(
+          "Audio data must contain only finite float samples.");
+    }
+  }
+
+  const uint32_t sample_rate =
+      static_cast<uint32_t>(std::lround(sample_rate_hz));
+  const uint16_t channels = static_cast<uint16_t>(num_channels);
+  const uint32_t data_bytes =
+      static_cast<uint32_t>(audio_data.size() * sizeof(float));
+  const uint32_t riff_chunk_size = 36u + data_bytes;
+  const uint16_t block_align = static_cast<uint16_t>(channels * sizeof(float));
+  const uint32_t byte_rate = sample_rate * static_cast<uint32_t>(block_align);
+
+  std::string wav;
+  wav.reserve(kWavHeaderBytes + data_bytes);
+  auto append_u16_le = [&wav](uint16_t v) {
+    wav.push_back(static_cast<char>(v & 0xFF));
+    wav.push_back(static_cast<char>((v >> 8) & 0xFF));
+  };
+  auto append_u32_le = [&wav](uint32_t v) {
+    wav.push_back(static_cast<char>(v & 0xFF));
+    wav.push_back(static_cast<char>((v >> 8) & 0xFF));
+    wav.push_back(static_cast<char>((v >> 16) & 0xFF));
+    wav.push_back(static_cast<char>((v >> 24) & 0xFF));
+  };
+
+  wav.append("RIFF", 4);
+  append_u32_le(riff_chunk_size);
+  wav.append("WAVE", 4);
+  wav.append("fmt ", 4);
+  append_u32_le(16u);  // PCM/IEEE float fmt chunk size.
+  append_u16_le(3u);   // WAVE_FORMAT_IEEE_FLOAT.
+  append_u16_le(channels);
+  append_u32_le(sample_rate);
+  append_u32_le(byte_rate);
+  append_u16_le(block_align);
+  append_u16_le(32u);  // 32-bit float samples.
+  wav.append("data", 4);
+  append_u32_le(data_bytes);
+
+  for (float sample : audio_data) {
+    uint32_t bits = 0;
+    static_assert(sizeof(bits) == sizeof(sample));
+    std::memcpy(&bits, &sample, sizeof(bits));
+    append_u32_le(bits);
+  }
+  return wav;
+}
 
 #ifndef __EMSCRIPTEN__
 bool UniversalEmbedder::ShouldUseScopedFile(Backend text_backend,
@@ -440,6 +534,27 @@ UniversalEmbedder::EmbedAudio(const std::vector<float>& audio_data) {
 }
 
 absl::StatusOr<components::containers::EmbeddingResult>
+UniversalEmbedder::EmbedAudio(absl::Span<const float> audio_data,
+                              double sample_rate_hz, int num_channels) {
+  ABSL_ASSIGN_OR_RETURN(
+      std::string wav_bytes,
+      EncodePcmFloatToWav(audio_data, sample_rate_hz, num_channels));
+  std::vector<InputData> contents;
+  contents.push_back(InputAudio(std::move(wav_bytes)));
+  return ExecuteInference(contents, "Failed to compute audio embedding.");
+}
+
+absl::StatusOr<components::containers::EmbeddingResult>
+UniversalEmbedder::EmbedAudioBytes(absl::string_view audio_bytes) {
+  if (audio_bytes.empty()) {
+    return absl::InvalidArgumentError("Audio bytes must not be empty.");
+  }
+  std::vector<InputData> contents;
+  contents.push_back(InputAudio(std::string(audio_bytes)));
+  return ExecuteInference(contents, "Failed to compute audio embedding.");
+}
+
+absl::StatusOr<components::containers::EmbeddingResult>
 UniversalEmbedder::EmbedContent(const std::vector<Part>& content) {
   std::vector<InputData> contents;
   for (const auto& part : content) {
@@ -451,7 +566,20 @@ UniversalEmbedder::EmbedContent(const std::vector<Part>& content) {
           } else if constexpr (std::is_same_v<T, ImagePart>) {
             contents.push_back(InputImage(arg.image_bytes));
           } else if constexpr (std::is_same_v<T, AudioPart>) {
-            contents.push_back(InputAudio(arg.audio_data));
+            if (!arg.audio_data.empty() && !arg.audio_bytes.empty()) {
+              return absl::InvalidArgumentError(
+                  "AudioPart must specify either audio_data or audio_bytes, "
+                  "not both.");
+            }
+            if (arg.audio_data.empty() && arg.audio_bytes.empty()) {
+              return absl::InvalidArgumentError(
+                  "AudioPart must specify either audio_data or audio_bytes.");
+            }
+            if (!arg.audio_bytes.empty()) {
+              contents.push_back(InputAudio(arg.audio_bytes));
+            } else {
+              contents.push_back(InputAudio(arg.audio_data));
+            }
           }
           return absl::OkStatus();
         },

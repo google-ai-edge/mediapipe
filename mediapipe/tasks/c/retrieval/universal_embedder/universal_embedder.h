@@ -80,6 +80,7 @@ typedef enum MpUniversalEmbedderPartType {
   kMpUniversalEmbedderPartTypeText = 1,
   kMpUniversalEmbedderPartTypeImage = 2,
   kMpUniversalEmbedderPartTypeAudio = 3,
+  kMpUniversalEmbedderPartTypeAudioBytes = 4,
 } MpUniversalEmbedderPartType;
 
 // Compressed image bytes (JPEG, PNG, TGA, etc.) for an image content part.
@@ -94,6 +95,12 @@ typedef struct MpUniversalEmbedderAudioPart {
   int size;
 } MpUniversalEmbedderAudioPart;
 
+// Encoded audio bytes (e.g., WAV, FLAC, MP3) for an audio content part.
+typedef struct MpUniversalEmbedderAudioBytesPart {
+  const char* bytes;
+  int size;
+} MpUniversalEmbedderAudioBytesPart;
+
 // Payload union for a multi-modal content part.
 typedef union MpUniversalEmbedderPartValue {
   // UTF-8 string when type == kMpUniversalEmbedderPartTypeText.
@@ -104,6 +111,9 @@ typedef union MpUniversalEmbedderPartValue {
 
   // PCM float audio samples when type == kMpUniversalEmbedderPartTypeAudio.
   MpUniversalEmbedderAudioPart audio;
+
+  // Encoded audio bytes when type == kMpUniversalEmbedderPartTypeAudioBytes.
+  MpUniversalEmbedderAudioBytesPart audio_bytes;
 } MpUniversalEmbedderPartValue;
 
 // Represents a single part in a multi-modal content block.
@@ -173,6 +183,12 @@ MP_EXPORT MpStatus MpUniversalEmbedderEmbedAudio(
     int audio_data_size, MpUniversalEmbedderResult* result, char** error_msg);
 
 // Performs embedding extraction on the input MpAudioData container.
+// When `sample_rate` (in [1000, 384000] Hz) and `num_channels` (in [1, 32]) are
+// both positive, interleaved PCM float samples are automatically downmixed to
+// mono and resampled to the model's expected rate. When both `sample_rate == 0`
+// and `num_channels == 0`, samples are treated as legacy pre-resampled mono
+// PCM float audio. Specifying only one of `sample_rate` or `num_channels`
+// returns `kMpInvalidArgument`.
 // If successful, returns `kMpOk` and sets `*result` to the new
 // `MpUniversalEmbedderResult`.
 //
@@ -183,6 +199,19 @@ MP_EXPORT MpStatus MpUniversalEmbedderEmbedAudio(
 MP_EXPORT MpStatus MpUniversalEmbedderEmbedMpAudioData(
     MpUniversalEmbedderPtr embedder, const struct MpAudioData* audio_data,
     MpUniversalEmbedderResult* result, char** error_msg);
+
+// Performs embedding extraction on the input encoded audio bytes (e.g., WAV,
+// FLAC, MP3).
+// If successful, returns `kMpOk` and sets `*result` to the new
+// `MpUniversalEmbedderResult`.
+//
+// To obtain a detailed error, `error_msg` must be non-null pointer to a
+// `char*`, which will be populated with a newly-allocated error message upon
+// failure. It's the caller responsibility to free the error message with
+// `MpErrorFree()`.
+MP_EXPORT MpStatus MpUniversalEmbedderEmbedAudioBytes(
+    MpUniversalEmbedderPtr embedder, const char* audio_bytes,
+    int audio_bytes_size, MpUniversalEmbedderResult* result, char** error_msg);
 
 // Performs embedding extraction on multi-modal parts of a content block.
 // If successful, returns `kMpOk` and sets `*result` to the new

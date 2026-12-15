@@ -42,6 +42,7 @@ cc_library(
         "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/types:span",
         "@litert_lm//runtime/core:embedding_engine_impl",
         "@litert_lm//runtime/engine:embedding_engine",
         "@litert_lm//runtime/engine:embedding_engine_settings",

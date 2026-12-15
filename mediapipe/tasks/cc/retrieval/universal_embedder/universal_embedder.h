@@ -25,6 +25,7 @@ limitations under the License.
 #include "absl/status/status.h"        // from @com_google_absl
 #include "absl/status/statusor.h"      // from @com_google_absl
 #include "absl/strings/string_view.h"  // from @com_google_absl
+#include "absl/types/span.h"           // from @com_google_absl
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/tasks/cc/components/containers/embedding_result.h"
 #include "mediapipe/tasks/cc/core/base_options.h"
@@ -103,9 +104,23 @@ class UniversalEmbedder {
   absl::StatusOr<components::containers::EmbeddingResult> EmbedImage(
       const mediapipe::Image& image);
 
-  // Performs embedding extraction on the input audio float samples.
+  // Performs embedding extraction on the input audio float samples (assumed to
+  // already match the model's expected mono sample rate).
   absl::StatusOr<components::containers::EmbeddingResult> EmbedAudio(
       const std::vector<float>& audio_data);
+
+  // Performs embedding extraction on interleaved PCM float audio samples with
+  // explicit `sample_rate_hz` and `num_channels`. Downmixes to mono and
+  // resamples to the model's expected sample rate automatically.
+  absl::StatusOr<components::containers::EmbeddingResult> EmbedAudio(
+      absl::Span<const float> audio_data, double sample_rate_hz,
+      int num_channels = 1);
+
+  // Performs embedding extraction on encoded audio bytes (e.g., WAV, FLAC,
+  // MP3). Decodes, downmixes to mono, and resamples to the model's expected
+  // sample rate automatically.
+  absl::StatusOr<components::containers::EmbeddingResult> EmbedAudioBytes(
+      absl::string_view audio_bytes);
 
   // Parts representing the contents of a multi-modal block.
   struct TextPart {
@@ -118,6 +133,9 @@ class UniversalEmbedder {
 
   struct AudioPart {
     std::vector<float> audio_data;
+    // Optional encoded audio bytes (e.g., WAV, FLAC, MP3). Mutually exclusive
+    // with `audio_data`.
+    std::string audio_bytes;
   };
 
   using Part = std::variant<TextPart, ImagePart, AudioPart>;
@@ -139,6 +157,10 @@ class UniversalEmbedder {
 
  private:
   friend class UniversalEmbedderTestPeer;
+
+  static absl::StatusOr<std::string> EncodePcmFloatToWav(
+      absl::Span<const float> audio_data, double sample_rate_hz,
+      int num_channels);
 
 #ifndef __EMSCRIPTEN__
   static bool ShouldUseScopedFile(::litert::lm::Backend text_backend,

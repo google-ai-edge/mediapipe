@@ -63,6 +63,6 @@ cc_library(
         "universal_embedder_internal.h",
     ],
     visibility = ["//visibility:public"],
-    deps = UNIVERSAL_EMBEDDER_DEPS,
+    deps = UNIVERSAL_EMBEDDER_DEPS + ["@com_google_absl//absl/types:span"],
     alwayslink = True,
 )
