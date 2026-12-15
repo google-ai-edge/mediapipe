@@ -17,6 +17,7 @@
 load("@aspect_rules_jasmine//jasmine:defs.bzl", "jasmine_test")
 load("@aspect_rules_js//npm:defs.bzl", "npm_package")
 load("@aspect_rules_rollup//rollup:defs.bzl", "rollup")
+load("//mediapipe:version.bzl", "MEDIAPIPE_FULL_VERSION")
 
 def _substitute_impl(ctx):
     """Implementation of substitution rule."""
@@ -33,6 +34,24 @@ _substitute = rule(
     attrs = {
         "src": attr.label(allow_single_file = True, mandatory = True),
         "out_name": attr.string(mandatory = True),
+        "substitutions": attr.string_dict(mandatory = True),
+    },
+)
+
+def _substitute_file_impl(ctx):
+    """Implementation of template substitution with a predeclared output."""
+    ctx.actions.expand_template(
+        template = ctx.file.src,
+        output = ctx.outputs.out,
+        substitutions = ctx.attr.substitutions,
+    )
+    return [DefaultInfo(files = depset([ctx.outputs.out]))]
+
+_substitute_file = rule(
+    implementation = _substitute_file_impl,
+    attrs = {
+        "src": attr.label(allow_single_file = True, mandatory = True),
+        "out": attr.output(mandatory = True),
         "substitutions": attr.string_dict(mandatory = True),
     },
 )
@@ -142,18 +161,22 @@ def pkg_npm(name, package_json = None, srcs = [], substitutions = {}, deps = [],
     )
 
 def mediapipe_ts_template(name, src, out, visibility = None):
-    """Rule for copying an already-scrubbed TS template file in OSS.
+    """Rule for expanding an already-scrubbed TS template file in OSS.
+
+    Substitutes `__MEDIAPIPE_VERSION__` with `MEDIAPIPE_FULL_VERSION`.
 
     Args:
-        name: The name of the genrule target to create.
+        name: The name of the target to create.
         src: The input `.ts.template` source file.
         out: The output `.ts` file name.
         visibility: Optional visibility to apply to the generated target.
     """
-    native.genrule(
+    _substitute_file(
         name = name,
-        srcs = [src],
-        outs = [out],
-        cmd = "cp $< $@",
+        src = src,
+        out = out,
+        substitutions = {
+            "__MEDIAPIPE_VERSION__": MEDIAPIPE_FULL_VERSION,
+        },
         visibility = visibility,
     )

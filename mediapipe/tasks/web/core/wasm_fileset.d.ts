@@ -31,7 +31,10 @@ export declare interface WasmFileset {
   assetBinaryPath?: string;
   /**
    * Shares the Wasm binary through Cross-Origin Storage with the given scope.
-   * Defaults to off (`undefined` / `false`).
+   * Defaults to `'*'` when `FilesetResolver` loads from MediaPipe's versioned
+   * CDN (when `basePath` is omitted; set to `false` to opt out). Explicit
+   * `basePath` calls and manually constructed `WasmFileset` objects default to
+   * off.
    *
    * Experimental: Cross-Origin Storage is an evolving browser API.
    */

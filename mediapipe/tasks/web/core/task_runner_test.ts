@@ -599,6 +599,12 @@ describe('TaskRunner', () => {
         `https://example.com/wasm`,
       );
 
+      expect(fileset.wasmLoaderPath.toString()).toEqual(
+        'https://example.com/wasm/vision_wasm_internal.js',
+      );
+      expect(fileset.wasmBinaryPath.toString()).toEqual(
+        'https://example.com/wasm/vision_wasm_internal.wasm',
+      );
       expect(fileset.crossOriginStorage).toBeUndefined();
     });
 
@@ -614,6 +620,21 @@ describe('TaskRunner', () => {
 
       expect(runner).toBeDefined();
       expect(locator?.crossOriginStorage).toEqual('*');
+    });
+
+    it('resolves default FilesetResolver paths when basePath is omitted', async () => {
+      const fileset = await FilesetResolver.forVisionTasks();
+
+      const loaderPath = fileset.wasmLoaderPath.toString();
+      const binaryPath = fileset.wasmBinaryPath.toString();
+      expect(loaderPath).not.toContain('__MEDIAPIPE_VERSION__');
+      expect(loaderPath).toMatch(
+        /^(\/|https:\/\/www\.gstatic\.com\/mediapipe\/tasks-vision\/\d+\.\d+\.\d+\/)vision_wasm_internal\.js$/,
+      );
+      expect(binaryPath).toEqual(loaderPath.replace(/\.js$/, '.wasm'));
+      expect(fileset.crossOriginStorage).toEqual(
+        loaderPath.startsWith('https://www.gstatic.com/') ? '*' : undefined,
+      );
     });
 
     it('leaves omitted manual WasmFileset crossOriginStorage unset on fileLocator', async () => {
