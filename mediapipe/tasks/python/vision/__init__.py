@@ -28,6 +28,7 @@ import mediapipe.tasks.python.vision.image_segmenter
 import mediapipe.tasks.python.vision.interactive_segmenter
 import mediapipe.tasks.python.vision.object_detector
 import mediapipe.tasks.python.vision.pose_landmarker
+import mediapipe.tasks.python.vision.video_tracker
 
 drawing_styles = drawing_styles
 drawing_utils = drawing_utils
@@ -70,6 +71,14 @@ PoseLandmarker = pose_landmarker.PoseLandmarker
 PoseLandmarkerOptions = pose_landmarker.PoseLandmarkerOptions
 PoseLandmarkerResult = pose_landmarker.PoseLandmarkerResult
 PoseLandmarksConnections = pose_landmarker.PoseLandmarksConnections
+VideoTracker = video_tracker.VideoTracker
+VideoTrackerMaskType = video_tracker.VideoTrackerMaskType
+VideoTrackerObjectSelection = video_tracker.ObjectSelection
+VideoTrackerOptions = video_tracker.VideoTrackerOptions
+VideoTrackerResult = video_tracker.VideoTrackerResult
+VideoTrackerStroke = video_tracker.Stroke
+VideoTrackerStrokeSelection = video_tracker.StrokeSelection
+VideoTrackerTrackedObject = video_tracker.TrackedObject
 
 RunningMode = core.vision_task_running_mode.VisionTaskRunningMode
 
@@ -86,6 +95,7 @@ del image_segmenter
 del interactive_segmenter
 del object_detector
 del pose_landmarker
+del video_tracker
 del mediapipe
 
 # Explicitly list public exports so side-effect submodules (such as
@@ -132,6 +142,14 @@ __all__ = [
     "PoseLandmarkerResult",
     "PoseLandmarksConnections",
     "RunningMode",
+    "VideoTracker",
+    "VideoTrackerMaskType",
+    "VideoTrackerObjectSelection",
+    "VideoTrackerOptions",
+    "VideoTrackerResult",
+    "VideoTrackerStroke",
+    "VideoTrackerStrokeSelection",
+    "VideoTrackerTrackedObject",
     "drawing_styles",
     "drawing_utils",
 ]
