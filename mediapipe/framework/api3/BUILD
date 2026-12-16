@@ -316,7 +316,6 @@ cc_test(
         ":side_packet",
         ":stream",
         "//mediapipe/calculators/core:pass_through_calculator",
-        "//mediapipe/framework:calculator_cc_proto",
         "//mediapipe/framework:calculator_framework",
         "//mediapipe/framework:graph_service",
         "//mediapipe/framework:thread_pool_executor",

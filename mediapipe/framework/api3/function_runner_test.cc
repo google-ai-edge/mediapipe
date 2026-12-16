@@ -34,7 +34,6 @@
 #include "mediapipe/framework/api3/packet.h"
 #include "mediapipe/framework/api3/side_packet.h"
 #include "mediapipe/framework/api3/stream.h"
-#include "mediapipe/framework/calculator.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/graph_service.h"
 #include "mediapipe/framework/port/gmock.h"
