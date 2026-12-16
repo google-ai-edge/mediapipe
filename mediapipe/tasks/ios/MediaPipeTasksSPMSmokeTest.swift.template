@@ -171,6 +171,12 @@ final class MediaPipeTasksSPMSmokeTest: XCTestCase {
       options.baseOptions.modelAssetPath = dummyPath
       return try HolisticLandmarker(options: options)
     }
+
+    verifyTaskInit(name: "VideoTracker", domain: "Vision") {
+      var options = VideoTrackerOptions()
+      options.baseOptions.modelAssetPath = dummyPath
+      return try VideoTracker(options: options)
+    }
   }
 
   private func verifyTextRegistration() {
@@ -337,7 +343,8 @@ final class MediaPipeTasksSPMSmokeTest: XCTestCase {
     )
     XCTAssertTrue(
         nsError.localizedDescription.contains("Unable to open file")
-            || nsError.localizedDescription.contains("Model asset path does not exist"),
+            || nsError.localizedDescription.contains("Model asset path does not exist")
+            || nsError.localizedDescription.contains("Failed to load resource"),
         "\(domain): Unexpected error description: \(nsError.localizedDescription)"
     )
   }
