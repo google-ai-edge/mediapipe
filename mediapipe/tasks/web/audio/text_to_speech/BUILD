@@ -15,6 +15,8 @@ ts_library(
         ":text_to_speech_types",
         "//mediapipe/tasks/cc/core/proto:base_options_jspb_proto",
         "//mediapipe/tasks/web/core",
+        "//mediapipe/tasks/web/core:fileset_resolver",
+        "//mediapipe/tasks/web/core:fileset_utils",
         "//mediapipe/tasks/web/core:task_runner",
         "//mediapipe/tasks/web/core:webgpu_device",
         "//mediapipe/web/graph_runner:graph_runner_ts",

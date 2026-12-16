@@ -20,6 +20,8 @@ ts_library(
         "//mediapipe/tasks/cc/core/proto:base_options_jspb_proto",
         "//mediapipe/tasks/cc/vision/interactive_segmenter/proto:stroke_jspb_proto",
         "//mediapipe/tasks/web/core",
+        "//mediapipe/tasks/web/core:fileset_resolver",
+        "//mediapipe/tasks/web/core:fileset_utils",
         "//mediapipe/tasks/web/core:task_runner",
         "//mediapipe/tasks/web/vision/core:image_shader_context",
         "//mediapipe/tasks/web/vision/core:mask",

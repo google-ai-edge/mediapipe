@@ -96,9 +96,18 @@ export class PoseLandmarker extends VisionTaskRunner {
   static POSE_CONNECTIONS = POSE_CONNECTIONS;
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `PoseLandmarker` from the provided options.
+   * @param poseLandmarkerOptions The options for the PoseLandmarker.
+   *     Note that either a path to the model asset or a model buffer needs to
+   *     be provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    poseLandmarkerOptions: PoseLandmarkerOptions,
+  ): Promise<PoseLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `PoseLandmarker` from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param poseLandmarkerOptions The options for the PoseLandmarker.
@@ -108,18 +117,31 @@ export class PoseLandmarker extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     poseLandmarkerOptions: PoseLandmarkerOptions,
+  ): Promise<PoseLandmarker>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | PoseLandmarkerOptions,
+    poseLandmarkerOptions?: PoseLandmarkerOptions,
   ): Promise<PoseLandmarker> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       PoseLandmarker,
-      wasmFileset,
+      wasmFilesetOrOptions,
       poseLandmarkerOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `PoseLandmarker` based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<PoseLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `PoseLandmarker` based on
    * the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -128,16 +150,33 @@ export class PoseLandmarker extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<PoseLandmarker>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<PoseLandmarker> {
-    return VisionTaskRunner.createVisionInstance(PoseLandmarker, wasmFileset, {
-      baseOptions: {modelAssetBuffer},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
+      PoseLandmarker,
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `PoseLandmarker` based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<PoseLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `PoseLandmarker` based on
    * the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -145,10 +184,17 @@ export class PoseLandmarker extends VisionTaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<PoseLandmarker>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<PoseLandmarker> {
-    return VisionTaskRunner.createVisionInstance(PoseLandmarker, wasmFileset, {
-      baseOptions: {modelAssetPath},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
+      PoseLandmarker,
+      wasmFilesetOrPath,
+      modelAssetPath,
+    );
   }
 
   /** @hideconstructor */

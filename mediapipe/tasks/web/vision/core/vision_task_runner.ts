@@ -15,8 +15,11 @@
  */
 
 import {NormalizedRect} from '../../../../framework/formats/rect_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {resolveOptionalFileset} from '../../../../tasks/web/core/fileset_utils';
 import {TaskRunner} from '../../../../tasks/web/core/task_runner';
 import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
+// Placeholder for internal dependency on trusted resource url
 import {MPImage} from '../../../../tasks/web/vision/core/image';
 import {ImageProcessingOptions} from '../../../../tasks/web/vision/core/image_processing_options';
 import {MPImageShaderContext} from '../../../../tasks/web/vision/core/image_shader_context';
@@ -71,6 +74,56 @@ export abstract class VisionTaskRunner extends TaskRunner {
   ): Promise<T> {
     const canvas = options.canvas ?? createCanvas();
     return TaskRunner.createInstance(type, canvas, fileset, options);
+  }
+
+  protected static async createVisionInstanceFromOptions<
+    T extends VisionTaskRunner,
+    O extends VisionTaskOptions,
+  >(
+    type: WasmMediaPipeConstructor<T>,
+    filesetOrOptions: WasmFileset | O,
+    maybeOptions?: O,
+  ): Promise<T> {
+    const {fileset, value} = await resolveOptionalFileset(
+      filesetOrOptions,
+      maybeOptions,
+      () => FilesetResolver.forVisionTasks(),
+    );
+    return VisionTaskRunner.createVisionInstance(type, fileset, value);
+  }
+
+  protected static async createVisionInstanceFromModelBuffer<
+    T extends VisionTaskRunner,
+  >(
+    type: WasmMediaPipeConstructor<T>,
+    filesetOrBuffer: WasmFileset | Uint8Array | ReadableStreamDefaultReader,
+    maybeBuffer?: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<T> {
+    const {fileset, value} = await resolveOptionalFileset(
+      filesetOrBuffer,
+      maybeBuffer,
+      () => FilesetResolver.forVisionTasks(),
+    );
+    return VisionTaskRunner.createVisionInstance(type, fileset, {
+      baseOptions: {modelAssetBuffer: value},
+    });
+  }
+
+  protected static async createVisionInstanceFromModelPath<
+    T extends VisionTaskRunner,
+  >(
+    type: WasmMediaPipeConstructor<T>,
+    filesetOrPath: WasmFileset | string,
+    maybePath?: string,
+  ): Promise<T> {
+    const {fileset, value} = await resolveOptionalFileset(
+      filesetOrPath,
+      maybePath,
+      () => FilesetResolver.forVisionTasks(),
+    );
+    return VisionTaskRunner.createVisionInstance(type, fileset, {
+      baseOptions: {modelAssetPath: value},
+    });
   }
 
   /**

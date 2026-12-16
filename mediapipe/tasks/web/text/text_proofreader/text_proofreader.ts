@@ -15,6 +15,11 @@
  */
 
 import {BaseOptions as BaseOptionsProto} from '../../../../tasks/cc/core/proto/base_options_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {
+  isWasmFileset,
+  resolveOptionalFileset,
+} from '../../../../tasks/web/core/fileset_utils';
 import {
   CachedGraphRunner,
   TaskRunner,
@@ -119,9 +124,16 @@ export class TextProofreader extends TaskRunner {
   private loggerTimestamp = 0;
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text proofreader based on the provided options.
+   * @param textProofreaderOptions The options for TextProofreader.
+   */
+  static createFromOptions(
+    textProofreaderOptions: TextProofreaderOptions,
+  ): Promise<TextProofreader>;
+  /**
    * Initializes the Wasm runtime and creates a new text proofreader based on
    * the provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param textProofreaderOptions The options for TextProofreader.
@@ -129,19 +141,38 @@ export class TextProofreader extends TaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     textProofreaderOptions: TextProofreaderOptions,
+  ): Promise<TextProofreader>;
+  /** @export */
+  static async createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | TextProofreaderOptions,
+    textProofreaderOptions?: TextProofreaderOptions,
   ): Promise<TextProofreader> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrOptions,
+      textProofreaderOptions,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       TextProofreader,
       /* canvas= */ null,
-      wasmFileset,
-      textProofreaderOptions,
+      fileset,
+      value,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text proofreader based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   * @param maxNumTokens The maximum number of tokens.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+    maxNumTokens?: number,
+  ): Promise<TextProofreader>;
+  /**
    * Initializes the Wasm runtime and creates a new text proofreader based on
    * the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -150,20 +181,58 @@ export class TextProofreader extends TaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
-    maxNumTokens = 0,
+    maxNumTokens?: number,
+  ): Promise<TextProofreader>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPathOrMaxNumTokens?: string | number,
+    maxNumTokens?: number,
   ): Promise<TextProofreader> {
-    return TextProofreader.createFromOptions(wasmFileset, {
+    if (
+      isWasmFileset(wasmFilesetOrPath) ||
+      (modelAssetPathOrMaxNumTokens !== undefined &&
+        typeof modelAssetPathOrMaxNumTokens !== 'number')
+    ) {
+      if (
+        modelAssetPathOrMaxNumTokens === undefined ||
+        typeof modelAssetPathOrMaxNumTokens === 'number'
+      ) {
+        throw new Error('modelAssetPath must be provided.');
+      }
+      return TextProofreader.createFromOptions(
+        // Verified above that a leading WasmFileset argument was supplied.
+        wasmFilesetOrPath as WasmFileset,
+        {
+          baseOptions: {
+            modelAssetPath: modelAssetPathOrMaxNumTokens,
+          },
+          maxNumTokens: maxNumTokens ?? 0,
+        },
+      );
+    }
+    return TextProofreader.createFromOptions({
       baseOptions: {
-        modelAssetPath,
+        modelAssetPath: wasmFilesetOrPath,
       },
-      maxNumTokens,
+      maxNumTokens: modelAssetPathOrMaxNumTokens ?? 0,
     });
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text proofreader based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   * @param maxNumTokens The maximum number of tokens.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+    maxNumTokens?: number,
+  ): Promise<TextProofreader>;
+  /**
    * Initializes the Wasm runtime and creates a new text proofreader based on
    * the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -173,13 +242,47 @@ export class TextProofreader extends TaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
-    maxNumTokens = 0,
+    maxNumTokens?: number,
+  ): Promise<TextProofreader>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBufferOrMaxNumTokens?:
+      | Uint8Array
+      | ReadableStreamDefaultReader
+      | number,
+    maxNumTokens?: number,
   ): Promise<TextProofreader> {
-    return TextProofreader.createFromOptions(wasmFileset, {
+    if (
+      isWasmFileset(wasmFilesetOrBuffer) ||
+      (modelAssetBufferOrMaxNumTokens !== undefined &&
+        typeof modelAssetBufferOrMaxNumTokens !== 'number')
+    ) {
+      if (
+        modelAssetBufferOrMaxNumTokens === undefined ||
+        typeof modelAssetBufferOrMaxNumTokens === 'number'
+      ) {
+        throw new Error('modelAssetBuffer must be provided.');
+      }
+      return TextProofreader.createFromOptions(
+        // Verified above that a leading WasmFileset argument was supplied.
+        wasmFilesetOrBuffer as WasmFileset,
+        {
+          baseOptions: {
+            modelAssetBuffer: modelAssetBufferOrMaxNumTokens,
+          },
+          maxNumTokens: maxNumTokens ?? 0,
+        },
+      );
+    }
+    return TextProofreader.createFromOptions({
       baseOptions: {
-        modelAssetBuffer,
+        modelAssetBuffer: wasmFilesetOrBuffer,
       },
-      maxNumTokens,
+      maxNumTokens: modelAssetBufferOrMaxNumTokens ?? 0,
     });
   }
 

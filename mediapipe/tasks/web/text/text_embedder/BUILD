@@ -29,6 +29,8 @@ ts_library(
         "//mediapipe/tasks/web/components/utils:cosine_similarity",
         "//mediapipe/tasks/web/core",
         "//mediapipe/tasks/web/core:embedder_options",
+        "//mediapipe/tasks/web/core:fileset_resolver",
+        "//mediapipe/tasks/web/core:fileset_utils",
         "//mediapipe/tasks/web/core:task_runner",
         "//mediapipe/tasks/web/genai/llm_inference:model_loading_utils",
         "//mediapipe/web/graph_runner:graph_runner_ts",

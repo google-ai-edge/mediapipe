@@ -21,6 +21,8 @@ import {
   Stroke as StrokeProto,
   Strokes as StrokesProto,
 } from '../../../../tasks/cc/vision/interactive_segmenter/proto/stroke_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {resolveOptionalFileset} from '../../../../tasks/web/core/fileset_utils';
 import {
   CachedGraphRunner,
   TaskRunner,
@@ -199,9 +201,19 @@ export class InteractiveSegmenter extends TaskRunner {
   private loggerTimestamp = 0;
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new interactive segmenter from the provided options.
+   * @param options The options for the Interactive Segmenter. Note that
+   *     either a path to the model asset or a model buffer needs to be
+   *     provided (via `baseOptions`).
+   * @return A new `InteractiveSegmenter`.
+   */
+  static createFromOptions(
+    options: InteractiveSegmenterOptions,
+  ): Promise<InteractiveSegmenter>;
+  /**
    * Initializes the Wasm runtime and creates a new interactive segmenter
    * from the provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of
    *     the Wasm binary and its loader.
    * @param options The options for the Interactive Segmenter. Note that
@@ -212,20 +224,39 @@ export class InteractiveSegmenter extends TaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     options: InteractiveSegmenterOptions,
+  ): Promise<InteractiveSegmenter>;
+  /** @export */
+  static async createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | InteractiveSegmenterOptions,
+    options?: InteractiveSegmenterOptions,
   ): Promise<InteractiveSegmenter> {
-    const canvas = options.canvas ?? createCanvas();
+    const {fileset, value: resolvedOptions} = await resolveOptionalFileset(
+      wasmFilesetOrOptions,
+      options,
+      () => FilesetResolver.forVisionTasks(),
+    );
+    const canvas = resolvedOptions.canvas ?? createCanvas();
     return TaskRunner.createInstance(
       InteractiveSegmenter,
       canvas,
-      wasmFileset,
-      options,
+      fileset,
+      resolvedOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new interactive segmenter based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   * @return A new `InteractiveSegmenter`.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<InteractiveSegmenter>;
+  /**
    * Initializes the Wasm runtime and creates a new interactive segmenter
    * based on the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of
    *     the Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -235,19 +266,40 @@ export class InteractiveSegmenter extends TaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<InteractiveSegmenter>;
+  /** @export */
+  static async createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<InteractiveSegmenter> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+      () => FilesetResolver.forVisionTasks(),
+    );
     return TaskRunner.createInstance(
       InteractiveSegmenter,
       createCanvas(),
-      wasmFileset,
-      {baseOptions: {modelAssetBuffer}},
+      fileset,
+      {baseOptions: {modelAssetBuffer: value}},
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new interactive segmenter based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   * @return A new `InteractiveSegmenter`.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<InteractiveSegmenter>;
+  /**
    * Initializes the Wasm runtime and creates a new interactive segmenter
    * based on the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of
    *     the Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -256,12 +308,22 @@ export class InteractiveSegmenter extends TaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<InteractiveSegmenter>;
+  /** @export */
+  static async createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<InteractiveSegmenter> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrPath,
+      modelAssetPath,
+      () => FilesetResolver.forVisionTasks(),
+    );
     return TaskRunner.createInstance(
       InteractiveSegmenter,
       createCanvas(),
-      wasmFileset,
-      {baseOptions: {modelAssetPath}},
+      fileset,
+      {baseOptions: {modelAssetPath: value}},
     );
   }
 

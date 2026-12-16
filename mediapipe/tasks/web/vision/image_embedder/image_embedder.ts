@@ -57,9 +57,18 @@ export class ImageEmbedder extends VisionTaskRunner {
   private embeddings: ImageEmbedderResult = {embeddings: []};
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new image embedder from the provided options.
+   * @param imageEmbedderOptions The options for the image embedder. Note that
+   *     either a path to the TFLite model or the model itself needs to be
+   *     provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    imageEmbedderOptions: ImageEmbedderOptions,
+  ): Promise<ImageEmbedder>;
+  /**
    * Initializes the Wasm runtime and creates a new image embedder from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param imageEmbedderOptions The options for the image embedder. Note that
@@ -69,18 +78,31 @@ export class ImageEmbedder extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     imageEmbedderOptions: ImageEmbedderOptions,
+  ): Promise<ImageEmbedder>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | ImageEmbedderOptions,
+    imageEmbedderOptions?: ImageEmbedderOptions,
   ): Promise<ImageEmbedder> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       ImageEmbedder,
-      wasmFileset,
+      wasmFilesetOrOptions,
       imageEmbedderOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new image embedder based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<ImageEmbedder>;
+  /**
    * Initializes the Wasm runtime and creates a new image embedder based on the
    * provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -89,16 +111,33 @@ export class ImageEmbedder extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<ImageEmbedder>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<ImageEmbedder> {
-    return VisionTaskRunner.createVisionInstance(ImageEmbedder, wasmFileset, {
-      baseOptions: {modelAssetBuffer},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
+      ImageEmbedder,
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new image embedder based on the path to the model asset.
+   * @param modelAssetPath The path to the TFLite model.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<ImageEmbedder>;
+  /**
    * Initializes the Wasm runtime and creates a new image embedder based on the
    * path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the TFLite model.
@@ -106,10 +145,17 @@ export class ImageEmbedder extends VisionTaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<ImageEmbedder>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<ImageEmbedder> {
-    return VisionTaskRunner.createVisionInstance(ImageEmbedder, wasmFileset, {
-      baseOptions: {modelAssetPath},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
+      ImageEmbedder,
+      wasmFilesetOrPath,
+      modelAssetPath,
+    );
   }
 
   /** @hideconstructor */

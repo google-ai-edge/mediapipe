@@ -15,6 +15,11 @@
  */
 
 import {BaseOptions as BaseOptionsProto} from '../../../../tasks/cc/core/proto/base_options_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {
+  isWasmFileset,
+  resolveOptionalFileset,
+} from '../../../../tasks/web/core/fileset_utils';
 import {
   CachedGraphRunner,
   TaskRunner,
@@ -108,9 +113,16 @@ export class TextSummarizer extends TaskRunner {
   private loggerTimestamp = 0;
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text summarizer based on the provided options.
+   * @param textSummarizerOptions The options for TextSummarizer.
+   */
+  static createFromOptions(
+    textSummarizerOptions: TextSummarizerOptions,
+  ): Promise<TextSummarizer>;
+  /**
    * Initializes the Wasm runtime and creates a new text summarizer based on the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param textSummarizerOptions The options for TextSummarizer.
@@ -118,19 +130,40 @@ export class TextSummarizer extends TaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     textSummarizerOptions: TextSummarizerOptions,
+  ): Promise<TextSummarizer>;
+  /** @export */
+  static async createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | TextSummarizerOptions,
+    textSummarizerOptions?: TextSummarizerOptions,
   ): Promise<TextSummarizer> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrOptions,
+      textSummarizerOptions,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       TextSummarizer,
       /* canvas= */ null,
-      wasmFileset,
-      textSummarizerOptions,
+      fileset,
+      value,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text summarizer based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   * @param maxNumTokens The maximum number of tokens to generate.
+   * @param mode The summarization mode.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+    maxNumTokens?: number,
+    mode?: SummarizationMode,
+  ): Promise<TextSummarizer>;
+  /**
    * Initializes the Wasm runtime and creates a new text summarizer based on the
    * path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -140,22 +173,68 @@ export class TextSummarizer extends TaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
-    maxNumTokens = 0,
-    mode: SummarizationMode = 'KEYPOINTS',
+    maxNumTokens?: number,
+    mode?: SummarizationMode,
+  ): Promise<TextSummarizer>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPathOrMaxNumTokens?: string | number,
+    maxNumTokensOrMode?: number | SummarizationMode,
+    mode?: SummarizationMode,
   ): Promise<TextSummarizer> {
-    return TextSummarizer.createFromOptions(wasmFileset, {
+    if (
+      isWasmFileset(wasmFilesetOrPath) ||
+      (modelAssetPathOrMaxNumTokens !== undefined &&
+        typeof modelAssetPathOrMaxNumTokens !== 'number')
+    ) {
+      if (
+        modelAssetPathOrMaxNumTokens === undefined ||
+        typeof modelAssetPathOrMaxNumTokens === 'number'
+      ) {
+        throw new Error('modelAssetPath must be provided.');
+      }
+      return TextSummarizer.createFromOptions(
+        // Verified above that a leading WasmFileset argument was supplied.
+        wasmFilesetOrPath as WasmFileset,
+        {
+          baseOptions: {
+            modelAssetPath: modelAssetPathOrMaxNumTokens,
+          },
+          maxNumTokens:
+            typeof maxNumTokensOrMode === 'number' ? maxNumTokensOrMode : 0,
+          mode: mode ?? 'KEYPOINTS',
+        },
+      );
+    }
+    return TextSummarizer.createFromOptions({
       baseOptions: {
-        modelAssetPath,
+        modelAssetPath: wasmFilesetOrPath,
       },
-      maxNumTokens,
-      mode,
+      maxNumTokens: modelAssetPathOrMaxNumTokens ?? 0,
+      mode:
+        typeof maxNumTokensOrMode === 'string'
+          ? maxNumTokensOrMode
+          : 'KEYPOINTS',
     });
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text summarizer based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   * @param maxNumTokens The maximum number of tokens to generate.
+   * @param mode The summarization mode.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+    maxNumTokens?: number,
+    mode?: SummarizationMode,
+  ): Promise<TextSummarizer>;
+  /**
    * Initializes the Wasm runtime and creates a new text summarizer based on the
    * provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -166,15 +245,55 @@ export class TextSummarizer extends TaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
-    maxNumTokens = 0,
-    mode: SummarizationMode = 'KEYPOINTS',
+    maxNumTokens?: number,
+    mode?: SummarizationMode,
+  ): Promise<TextSummarizer>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBufferOrMaxNumTokens?:
+      | Uint8Array
+      | ReadableStreamDefaultReader
+      | number,
+    maxNumTokensOrMode?: number | SummarizationMode,
+    mode?: SummarizationMode,
   ): Promise<TextSummarizer> {
-    return TextSummarizer.createFromOptions(wasmFileset, {
+    if (
+      isWasmFileset(wasmFilesetOrBuffer) ||
+      (modelAssetBufferOrMaxNumTokens !== undefined &&
+        typeof modelAssetBufferOrMaxNumTokens !== 'number')
+    ) {
+      if (
+        modelAssetBufferOrMaxNumTokens === undefined ||
+        typeof modelAssetBufferOrMaxNumTokens === 'number'
+      ) {
+        throw new Error('modelAssetBuffer must be provided.');
+      }
+      return TextSummarizer.createFromOptions(
+        // Verified above that a leading WasmFileset argument was supplied.
+        wasmFilesetOrBuffer as WasmFileset,
+        {
+          baseOptions: {
+            modelAssetBuffer: modelAssetBufferOrMaxNumTokens,
+          },
+          maxNumTokens:
+            typeof maxNumTokensOrMode === 'number' ? maxNumTokensOrMode : 0,
+          mode: mode ?? 'KEYPOINTS',
+        },
+      );
+    }
+    return TextSummarizer.createFromOptions({
       baseOptions: {
-        modelAssetBuffer,
+        modelAssetBuffer: wasmFilesetOrBuffer,
       },
-      maxNumTokens,
-      mode,
+      maxNumTokens: modelAssetBufferOrMaxNumTokens ?? 0,
+      mode:
+        typeof maxNumTokensOrMode === 'string'
+          ? maxNumTokensOrMode
+          : 'KEYPOINTS',
     });
   }
 

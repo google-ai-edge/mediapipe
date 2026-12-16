@@ -15,6 +15,11 @@
  */
 
 import {BaseOptions as BaseOptionsProto} from '../../../../tasks/cc/core/proto/base_options_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {
+  isWasmFileset,
+  unpackOptionalFileset,
+} from '../../../../tasks/web/core/fileset_utils';
 import {
   CachedGraphRunner,
   TaskRunner,
@@ -764,20 +769,39 @@ export class DecisionMaker extends TaskRunner {
   private loggerTimestamp = 0;
 
   /**
+   * Initializes the Wasm runtime and creates a new Decision based on options,
+   * using the default Wasm fileset.
+   *
+   * @param options The options for the DecisionMaker. Note that either a path
+   *     to the model or the model itself needs to be provided (via
+   *     `baseOptions`).
+   */
+  static createFromOptions(
+    options: DecisionMakerOptions,
+  ): Promise<DecisionMaker>;
+  /**
    * Initializes the Wasm runtime and creates a new Decision based
    * on options.
    *
-   * @export
    * @param wasmFileset A configuration object that provides the location of
    *     the Wasm binary and its loader.
    * @param options The options for the DecisionMaker. Note that either a path
    *     to the model or the model itself needs to be provided (via
    *     `baseOptions`).
    */
-  static async createFromOptions(
+  static createFromOptions(
     wasmFileset: WasmFileset,
     options: DecisionMakerOptions,
+  ): Promise<DecisionMaker>;
+  /** @export */
+  static async createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | DecisionMakerOptions,
+    maybeOptions?: DecisionMakerOptions,
   ): Promise<DecisionMaker> {
+    const {fileset, value: options} = unpackOptionalFileset(
+      wasmFilesetOrOptions,
+      maybeOptions,
+    );
     const recycledWasm = recycledWasmModules.pop();
     if (recycledWasm) {
       const instance = new DecisionMaker(recycledWasm, null);
@@ -790,19 +814,34 @@ export class DecisionMaker extends TaskRunner {
         throw e;
       }
     }
+    const resolvedFileset =
+      fileset ?? (await FilesetResolver.forDecisionTasks());
     return TaskRunner.createInstance(
       DecisionMaker,
       /* canvas= */ null,
-      wasmFileset,
+      resolvedFileset,
       options,
     );
   }
 
   /**
+   * Initializes the Wasm runtime and creates a new Decision from model asset
+   * path, using the default Wasm fileset.
+   *
+   * @param modelAssetPath The path to the model asset.
+   * @param backendType The backend type (0=AUTO, 1=ENCODER, 2=DIRECT_LOGIT,
+   *     3=EMBEDDING).
+   * @param maxNumTokens The maximum number of tokens in prompt context.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+    backendType?: number,
+    maxNumTokens?: number,
+  ): Promise<DecisionMaker>;
+  /**
    * Initializes the Wasm runtime and creates a new Decision from
    * model asset path.
    *
-   * @export
    * @param wasmFileset A configuration object that provides the location of
    *     the Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -813,23 +852,62 @@ export class DecisionMaker extends TaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
-    backendType = 0,
-    maxNumTokens = 0,
+    backendType?: number,
+    maxNumTokens?: number,
+  ): Promise<DecisionMaker>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrModelAssetPath: WasmFileset | string,
+    modelAssetPathOrBackendType?: string | number,
+    backendTypeOrMaxNumTokens?: number,
+    maxNumTokens?: number,
   ): Promise<DecisionMaker> {
-    return DecisionMaker.createFromOptions(wasmFileset, {
+    if (
+      modelAssetPathOrBackendType !== undefined &&
+      typeof modelAssetPathOrBackendType !== 'number'
+    ) {
+      return DecisionMaker.createFromOptions(
+        wasmFilesetOrModelAssetPath as WasmFileset,
+        {
+          baseOptions: {
+            modelAssetPath: modelAssetPathOrBackendType,
+          },
+          backendType: backendTypeOrMaxNumTokens ?? 0,
+          maxNumTokens: maxNumTokens ?? 0,
+        },
+      );
+    }
+    if (isWasmFileset(wasmFilesetOrModelAssetPath)) {
+      throw new Error('Missing required argument after WasmFileset.');
+    }
+    return DecisionMaker.createFromOptions({
       baseOptions: {
-        modelAssetPath,
+        modelAssetPath: wasmFilesetOrModelAssetPath as string,
       },
-      backendType,
-      maxNumTokens,
+      backendType: modelAssetPathOrBackendType ?? 0,
+      maxNumTokens: backendTypeOrMaxNumTokens ?? 0,
     });
   }
 
   /**
+   * Initializes the Wasm runtime and creates a new Decision from model buffer,
+   * using the default Wasm fileset.
+   *
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *     representation of the model.
+   * @param backendType The backend type (0=AUTO, 1=ENCODER, 2=DIRECT_LOGIT,
+   *     3=EMBEDDING).
+   * @param maxNumTokens The maximum number of tokens in prompt context.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+    backendType?: number,
+    maxNumTokens?: number,
+  ): Promise<DecisionMaker>;
+  /**
    * Initializes the Wasm runtime and creates a new Decision from
    * model buffer.
    *
-   * @export
    * @param wasmFileset A configuration object that provides the location of
    *     the Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -841,15 +919,48 @@ export class DecisionMaker extends TaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
-    backendType = 0,
-    maxNumTokens = 0,
+    backendType?: number,
+    maxNumTokens?: number,
+  ): Promise<DecisionMaker>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrModelAssetBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBufferOrBackendType?:
+      | Uint8Array
+      | ReadableStreamDefaultReader
+      | number,
+    backendTypeOrMaxNumTokens?: number,
+    maxNumTokens?: number,
   ): Promise<DecisionMaker> {
-    return DecisionMaker.createFromOptions(wasmFileset, {
+    if (
+      modelAssetBufferOrBackendType !== undefined &&
+      typeof modelAssetBufferOrBackendType !== 'number'
+    ) {
+      return DecisionMaker.createFromOptions(
+        wasmFilesetOrModelAssetBuffer as WasmFileset,
+        {
+          baseOptions: {
+            modelAssetBuffer: modelAssetBufferOrBackendType,
+          },
+          backendType: backendTypeOrMaxNumTokens ?? 0,
+          maxNumTokens: maxNumTokens ?? 0,
+        },
+      );
+    }
+    if (isWasmFileset(wasmFilesetOrModelAssetBuffer)) {
+      throw new Error('Missing required argument after WasmFileset.');
+    }
+    return DecisionMaker.createFromOptions({
       baseOptions: {
-        modelAssetBuffer,
+        modelAssetBuffer: wasmFilesetOrModelAssetBuffer as
+          | Uint8Array
+          | ReadableStreamDefaultReader,
       },
-      backendType,
-      maxNumTokens,
+      backendType: modelAssetBufferOrBackendType ?? 0,
+      maxNumTokens: backendTypeOrMaxNumTokens ?? 0,
     });
   }
 

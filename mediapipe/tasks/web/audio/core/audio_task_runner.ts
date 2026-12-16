@@ -14,10 +14,13 @@
  * limitations under the License.
  */
 
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {resolveOptionalFileset} from '../../../../tasks/web/core/fileset_utils';
 import {TaskRunner} from '../../../../tasks/web/core/task_runner';
 import {TaskRunnerOptions} from '../../../../tasks/web/core/task_runner_options';
 import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
 import {WasmMediaPipeConstructor} from '../../../../web/graph_runner/graph_runner';
+// Placeholder for internal dependency on trusted resource url
 
 /** Base class for all MediaPipe Audio Tasks. */
 export abstract class AudioTaskRunner<T> extends TaskRunner {
@@ -34,6 +37,59 @@ export abstract class AudioTaskRunner<T> extends TaskRunner {
       fileset,
       options,
     );
+  }
+
+  protected static async createAudioInstanceFromOptions<
+    T,
+    I extends AudioTaskRunner<T>,
+    O extends TaskRunnerOptions,
+  >(
+    type: WasmMediaPipeConstructor<I>,
+    filesetOrOptions: WasmFileset | O,
+    maybeOptions?: O,
+  ): Promise<I> {
+    const {fileset, value} = await resolveOptionalFileset(
+      filesetOrOptions,
+      maybeOptions,
+      () => FilesetResolver.forAudioTasks(),
+    );
+    return AudioTaskRunner.createAudioInstance(type, fileset, value);
+  }
+
+  protected static async createAudioInstanceFromModelBuffer<
+    T,
+    I extends AudioTaskRunner<T>,
+  >(
+    type: WasmMediaPipeConstructor<I>,
+    filesetOrBuffer: WasmFileset | Uint8Array | ReadableStreamDefaultReader,
+    maybeBuffer?: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<I> {
+    const {fileset, value} = await resolveOptionalFileset(
+      filesetOrBuffer,
+      maybeBuffer,
+      () => FilesetResolver.forAudioTasks(),
+    );
+    return AudioTaskRunner.createAudioInstance(type, fileset, {
+      baseOptions: {modelAssetBuffer: value},
+    });
+  }
+
+  protected static async createAudioInstanceFromModelPath<
+    T,
+    I extends AudioTaskRunner<T>,
+  >(
+    type: WasmMediaPipeConstructor<I>,
+    filesetOrPath: WasmFileset | string,
+    maybePath?: string,
+  ): Promise<I> {
+    const {fileset, value} = await resolveOptionalFileset(
+      filesetOrPath,
+      maybePath,
+      () => FilesetResolver.forAudioTasks(),
+    );
+    return AudioTaskRunner.createAudioInstance(type, fileset, {
+      baseOptions: {modelAssetPath: value},
+    });
   }
 
   /**

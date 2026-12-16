@@ -20,7 +20,11 @@ import 'jasmine';
 import {CalculatorGraphConfig} from '../../../../framework/calculator_pb';
 import {Classification, ClassificationList} from '../../../../framework/formats/classification_pb';
 import {ClassificationResult, Classifications} from '../../../../tasks/cc/components/containers/proto/classifications_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {TaskRunner} from '../../../../tasks/web/core/task_runner';
 import {addJasmineCustomFloatEqualityTester, createSpyWasmModule, MediapipeTasksFake, SpyWasmModule, verifyGraph, verifyListenersRegistered} from '../../../../tasks/web/core/task_runner_test_utils';
+import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
+// Placeholder for internal dependency on trusted resource URL builder
 
 import {TextClassifier} from './text_classifier';
 
@@ -155,5 +159,48 @@ describe('TextClassifier', () => {
         headName: 'headName'
       }]
     });
+  });
+
+  it('resolves default text fileset when wasmFileset is omitted', async () => {
+    const defaultFileset: WasmFileset = {
+      wasmLoaderPath: `/text.js`,
+      wasmBinaryPath: `/text.wasm`,
+    };
+    const forTextSpy = spyOn(FilesetResolver, 'forTextTasks').and.resolveTo(
+      defaultFileset,
+    );
+    const taskRunnerStatics = TaskRunner as unknown as {
+      createInstance: (...args: unknown[]) => Promise<unknown>;
+    };
+    const createInstanceSpy = spyOn(
+      taskRunnerStatics,
+      'createInstance',
+    ).and.resolveTo(textClassifier);
+    const modelBuffer = new Uint8Array([1, 2]);
+    const modelPath = `https://example.com/text.tflite`;
+
+    await TextClassifier.createFromOptions({maxResults: 2});
+    await TextClassifier.createFromModelBuffer(modelBuffer);
+    await TextClassifier.createFromModelPath(modelPath);
+
+    expect(forTextSpy).toHaveBeenCalledTimes(3);
+    expect(createInstanceSpy.calls.argsFor(0)).toEqual([
+      TextClassifier,
+      null,
+      defaultFileset,
+      {maxResults: 2},
+    ]);
+    expect(createInstanceSpy.calls.argsFor(1)).toEqual([
+      TextClassifier,
+      null,
+      defaultFileset,
+      {baseOptions: {modelAssetBuffer: modelBuffer}},
+    ]);
+    expect(createInstanceSpy.calls.argsFor(2)).toEqual([
+      TextClassifier,
+      null,
+      defaultFileset,
+      {baseOptions: {modelAssetPath: modelPath}},
+    ]);
   });
 });

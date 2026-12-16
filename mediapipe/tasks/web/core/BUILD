@@ -117,6 +117,29 @@ ts_library(
 )
 
 ts_library(
+    name = "fileset_utils",
+    srcs = ["fileset_utils.ts"],
+    deps = [
+        ":core",
+    ],
+)
+
+ts_library(
+    name = "fileset_utils_test_lib",
+    testonly = True,
+    srcs = ["fileset_utils_test.ts"],
+    deps = [
+        ":core",
+        ":fileset_utils",
+    ],
+)
+
+jasmine_node_test(
+    name = "fileset_utils_test",
+    srcs = [":fileset_utils_test_lib"],
+)
+
+ts_library(
     name = "task_runner_test_utils",
     testonly = True,
     srcs = [

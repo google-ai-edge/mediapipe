@@ -24,6 +24,8 @@ import {Embedding} from '../../../../tasks/web/components/containers/embedding_r
 import {convertEmbedderOptionsToProto} from '../../../../tasks/web/components/processors/embedder_options';
 import {convertFromEmbeddingResultProto} from '../../../../tasks/web/components/processors/embedder_result';
 import {computeCosineSimilarity} from '../../../../tasks/web/components/utils/cosine_similarity';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {resolveOptionalFileset} from '../../../../tasks/web/core/fileset_utils';
 import {
   CachedGraphRunner,
   TaskRunner,
@@ -64,9 +66,18 @@ export class TextEmbedder extends TaskRunner {
   private readonly options = new TextEmbedderGraphOptionsProto();
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text embedder from the provided options.
+   * @param textEmbedderOptions The options for the text embedder. Note that
+   *     either a path to the TFLite model or the model itself needs to be
+   *     provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    textEmbedderOptions: TextEmbedderOptions,
+  ): Promise<TextEmbedder>;
+  /**
    * Initializes the Wasm runtime and creates a new text embedder from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param textEmbedderOptions The options for the text embedder. Note that
@@ -76,19 +87,37 @@ export class TextEmbedder extends TaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     textEmbedderOptions: TextEmbedderOptions,
+  ): Promise<TextEmbedder>;
+  /** @export */
+  static async createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | TextEmbedderOptions,
+    textEmbedderOptions?: TextEmbedderOptions,
   ): Promise<TextEmbedder> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrOptions,
+      textEmbedderOptions,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       TextEmbedder,
       /* canvas= */ null,
-      wasmFileset,
-      textEmbedderOptions,
+      fileset,
+      value,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text embedder based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<TextEmbedder>;
+  /**
    * Initializes the Wasm runtime and creates a new text embedder based on the
    * provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -97,19 +126,39 @@ export class TextEmbedder extends TaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<TextEmbedder>;
+  /** @export */
+  static async createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<TextEmbedder> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       TextEmbedder,
       /* canvas= */ null,
-      wasmFileset,
-      {baseOptions: {modelAssetBuffer}},
+      fileset,
+      {baseOptions: {modelAssetBuffer: value}},
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text embedder based on the path to the model asset.
+   * @param modelAssetPath The path to the TFLite model.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<TextEmbedder>;
+  /**
    * Initializes the Wasm runtime and creates a new text embedder based on the
    * path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the TFLite model.
@@ -117,12 +166,22 @@ export class TextEmbedder extends TaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<TextEmbedder>;
+  /** @export */
+  static async createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<TextEmbedder> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrPath,
+      modelAssetPath,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       TextEmbedder,
       /* canvas= */ null,
-      wasmFileset,
-      {baseOptions: {modelAssetPath}},
+      fileset,
+      {baseOptions: {modelAssetPath: value}},
     );
   }
 

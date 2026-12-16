@@ -101,9 +101,18 @@ export class GestureRecognizer extends VisionTaskRunner {
   static HAND_CONNECTIONS = HAND_CONNECTIONS;
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new gesture recognizer from the provided options.
+   * @param gestureRecognizerOptions The options for the gesture recognizer.
+   *     Note that either a path to the model asset or a model buffer needs to
+   *     be provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    gestureRecognizerOptions: GestureRecognizerOptions,
+  ): Promise<GestureRecognizer>;
+  /**
    * Initializes the Wasm runtime and creates a new gesture recognizer from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param gestureRecognizerOptions The options for the gesture recognizer.
@@ -113,18 +122,31 @@ export class GestureRecognizer extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     gestureRecognizerOptions: GestureRecognizerOptions,
+  ): Promise<GestureRecognizer>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | GestureRecognizerOptions,
+    gestureRecognizerOptions?: GestureRecognizerOptions,
   ): Promise<GestureRecognizer> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       GestureRecognizer,
-      wasmFileset,
+      wasmFilesetOrOptions,
       gestureRecognizerOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new gesture recognizer based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<GestureRecognizer>;
+  /**
    * Initializes the Wasm runtime and creates a new gesture recognizer based on
    * the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -133,18 +155,33 @@ export class GestureRecognizer extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<GestureRecognizer>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<GestureRecognizer> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
       GestureRecognizer,
-      wasmFileset,
-      {baseOptions: {modelAssetBuffer}},
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new gesture recognizer based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<GestureRecognizer>;
+  /**
    * Initializes the Wasm runtime and creates a new gesture recognizer based on
    * the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -152,11 +189,16 @@ export class GestureRecognizer extends VisionTaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<GestureRecognizer>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<GestureRecognizer> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
       GestureRecognizer,
-      wasmFileset,
-      {baseOptions: {modelAssetPath}},
+      wasmFilesetOrPath,
+      modelAssetPath,
     );
   }
 

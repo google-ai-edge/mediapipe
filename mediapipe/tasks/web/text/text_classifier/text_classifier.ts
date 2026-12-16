@@ -21,6 +21,8 @@ import {BaseOptions as BaseOptionsProto} from '../../../../tasks/cc/core/proto/b
 import {TextClassifierGraphOptions} from '../../../../tasks/cc/text/text_classifier/proto/text_classifier_graph_options_pb';
 import {convertClassifierOptionsToProto} from '../../../../tasks/web/components/processors/classifier_options';
 import {convertFromClassificationResultProto} from '../../../../tasks/web/components/processors/classifier_result';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {resolveOptionalFileset} from '../../../../tasks/web/core/fileset_utils';
 import {
   CachedGraphRunner,
   TaskRunner,
@@ -53,9 +55,18 @@ export class TextClassifier extends TaskRunner {
   private readonly options = new TextClassifierGraphOptions();
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text classifier from the provided options.
+   * @param textClassifierOptions The options for the text classifier. Note that
+   *     either a path to the TFLite model or the model itself needs to be
+   *     provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    textClassifierOptions: TextClassifierOptions,
+  ): Promise<TextClassifier>;
+  /**
    * Initializes the Wasm runtime and creates a new text classifier from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param textClassifierOptions The options for the text classifier. Note that
@@ -65,19 +76,37 @@ export class TextClassifier extends TaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     textClassifierOptions: TextClassifierOptions,
+  ): Promise<TextClassifier>;
+  /** @export */
+  static async createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | TextClassifierOptions,
+    textClassifierOptions?: TextClassifierOptions,
   ): Promise<TextClassifier> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrOptions,
+      textClassifierOptions,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       TextClassifier,
       /* canvas= */ null,
-      wasmFileset,
-      textClassifierOptions,
+      fileset,
+      value,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text classifier based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<TextClassifier>;
+  /**
    * Initializes the Wasm runtime and creates a new text classifier based on the
    * provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -86,19 +115,39 @@ export class TextClassifier extends TaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<TextClassifier>;
+  /** @export */
+  static async createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<TextClassifier> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       TextClassifier,
       /* canvas= */ null,
-      wasmFileset,
-      {baseOptions: {modelAssetBuffer}},
+      fileset,
+      {baseOptions: {modelAssetBuffer: value}},
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new text classifier based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<TextClassifier>;
+  /**
    * Initializes the Wasm runtime and creates a new text classifier based on the
    * path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -106,12 +155,22 @@ export class TextClassifier extends TaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<TextClassifier>;
+  /** @export */
+  static async createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<TextClassifier> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrPath,
+      modelAssetPath,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       TextClassifier,
       /* canvas= */ null,
-      wasmFileset,
-      {baseOptions: {modelAssetPath}},
+      fileset,
+      {baseOptions: {modelAssetPath: value}},
     );
   }
 

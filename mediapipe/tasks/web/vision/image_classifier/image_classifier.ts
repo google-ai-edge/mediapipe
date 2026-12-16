@@ -59,9 +59,18 @@ export class ImageClassifier extends VisionTaskRunner {
   private readonly options = new ImageClassifierGraphOptions();
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new image classifier from the provided options.
+   * @param imageClassifierOptions The options for the image classifier. Note
+   *     that either a path to the model asset or a model buffer needs to be
+   *     provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    imageClassifierOptions: ImageClassifierOptions,
+  ): Promise<ImageClassifier>;
+  /**
    * Initializes the Wasm runtime and creates a new image classifier from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location
    *     Wasm binary and its loader.
    * @param imageClassifierOptions The options for the image classifier. Note
@@ -71,18 +80,31 @@ export class ImageClassifier extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     imageClassifierOptions: ImageClassifierOptions,
+  ): Promise<ImageClassifier>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | ImageClassifierOptions,
+    imageClassifierOptions?: ImageClassifierOptions,
   ): Promise<ImageClassifier> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       ImageClassifier,
-      wasmFileset,
+      wasmFilesetOrOptions,
       imageClassifierOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new image classifier based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<ImageClassifier>;
+  /**
    * Initializes the Wasm runtime and creates a new image classifier based on
    * the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -91,16 +113,33 @@ export class ImageClassifier extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<ImageClassifier>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<ImageClassifier> {
-    return VisionTaskRunner.createVisionInstance(ImageClassifier, wasmFileset, {
-      baseOptions: {modelAssetBuffer},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
+      ImageClassifier,
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new image classifier based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<ImageClassifier>;
+  /**
    * Initializes the Wasm runtime and creates a new image classifier based on
    * the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -108,10 +147,17 @@ export class ImageClassifier extends VisionTaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<ImageClassifier>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<ImageClassifier> {
-    return VisionTaskRunner.createVisionInstance(ImageClassifier, wasmFileset, {
-      baseOptions: {modelAssetPath},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
+      ImageClassifier,
+      wasmFilesetOrPath,
+      modelAssetPath,
+    );
   }
 
   /** @hideconstructor */

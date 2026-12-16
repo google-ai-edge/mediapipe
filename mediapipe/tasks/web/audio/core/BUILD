@@ -15,6 +15,8 @@ ts_library(
     srcs = ["audio_task_runner.ts"],
     deps = [
         "//mediapipe/tasks/web/core",
+        "//mediapipe/tasks/web/core:fileset_resolver",
+        "//mediapipe/tasks/web/core:fileset_utils",
         "//mediapipe/tasks/web/core:task_runner",
         "//mediapipe/web/graph_runner:graph_runner_ts",
     ],

@@ -13,6 +13,8 @@ ts_library(
         ":decision_maker_model_types",
         "//mediapipe/tasks/cc/core/proto:base_options_jspb_proto",
         "//mediapipe/tasks/web/core",
+        "//mediapipe/tasks/web/core:fileset_resolver",
+        "//mediapipe/tasks/web/core:fileset_utils",
         "//mediapipe/tasks/web/core:task_runner",
         "//mediapipe/tasks/web/core:webgpu_device",
         "//mediapipe/web/graph_runner:cross_origin_storage",
@@ -38,6 +40,8 @@ ts_library(
     srcs = ["decision_maker_test.ts"],
     deps = [
         ":decision_maker",
+        "//mediapipe/tasks/web/core",
+        "//mediapipe/tasks/web/core:fileset_resolver",
         "//mediapipe/tasks/web/core:task_logger",
         "//mediapipe/web/graph_runner:graph_runner_ts",
     ],

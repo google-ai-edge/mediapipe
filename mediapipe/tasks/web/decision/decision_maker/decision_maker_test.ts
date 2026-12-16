@@ -14,7 +14,9 @@
  * limitations under the License.
  */
 
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
 import {TaskLogger} from '../../../../tasks/web/core/task_logger';
+import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
 import {WasmModule} from '../../../../web/graph_runner/graph_runner';
 import 'jasmine';
 // Placeholder for internal dependency on trusted resource URL builder
@@ -2610,6 +2612,108 @@ describe('DecisionMaker', () => {
 
       expect(freeSpy).toHaveBeenCalledOnceWith(64);
       expect(createFromBuffersSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('optional WasmFileset', () => {
+    const explicitFileset: WasmFileset = {
+      wasmLoaderPath: `/decision.js`,
+      wasmBinaryPath: `/decision.wasm`,
+    };
+
+    it('forwards createFromModelPath arguments with and without WasmFileset', async () => {
+      const createSpy = spyOn(
+        DecisionMaker,
+        'createFromOptions',
+      ).and.resolveTo({} as DecisionMaker);
+      const modelPath = `https://example.com/decision.task`;
+
+      await DecisionMaker.createFromModelPath(modelPath);
+      await DecisionMaker.createFromModelPath(modelPath, 3, 2048);
+      await DecisionMaker.createFromModelPath(
+        explicitFileset,
+        modelPath,
+        2,
+        1024,
+      );
+
+      expect(createSpy.calls.argsFor(0)).toEqual([
+        {
+          baseOptions: {modelAssetPath: modelPath},
+          backendType: 0,
+          maxNumTokens: 0,
+        },
+      ]);
+      expect(createSpy.calls.argsFor(1)).toEqual([
+        {
+          baseOptions: {modelAssetPath: modelPath},
+          backendType: 3,
+          maxNumTokens: 2048,
+        },
+      ]);
+      expect(createSpy.calls.argsFor(2)).toEqual([
+        explicitFileset,
+        {
+          baseOptions: {modelAssetPath: modelPath},
+          backendType: 2,
+          maxNumTokens: 1024,
+        },
+      ]);
+    });
+
+    it('forwards createFromModelBuffer arguments with and without WasmFileset', async () => {
+      const createSpy = spyOn(
+        DecisionMaker,
+        'createFromOptions',
+      ).and.resolveTo({} as DecisionMaker);
+      const modelBuffer = new Uint8Array([1, 2, 3]);
+
+      await DecisionMaker.createFromModelBuffer(modelBuffer);
+      await DecisionMaker.createFromModelBuffer(modelBuffer, 1, 512);
+      await DecisionMaker.createFromModelBuffer(
+        explicitFileset,
+        modelBuffer,
+        3,
+        4096,
+      );
+
+      expect(createSpy.calls.argsFor(0)).toEqual([
+        {
+          baseOptions: {modelAssetBuffer: modelBuffer},
+          backendType: 0,
+          maxNumTokens: 0,
+        },
+      ]);
+      expect(createSpy.calls.argsFor(1)).toEqual([
+        {
+          baseOptions: {modelAssetBuffer: modelBuffer},
+          backendType: 1,
+          maxNumTokens: 512,
+        },
+      ]);
+      expect(createSpy.calls.argsFor(2)).toEqual([
+        explicitFileset,
+        {
+          baseOptions: {modelAssetBuffer: modelBuffer},
+          backendType: 3,
+          maxNumTokens: 4096,
+        },
+      ]);
+    });
+
+    it('reuses a recycled Wasm module without calling FilesetResolver when omitted', async () => {
+      const first = await DecisionMakerFake.create();
+      first.mockModule['createDecision'].calls.reset();
+      const forDecisionSpy = spyOn(FilesetResolver, 'forDecisionTasks');
+
+      first.close();
+      const recycled = await DecisionMaker.createFromOptions({
+        baseOptions: {modelAssetBuffer: new Uint8Array([1]), delegate: 'CPU'},
+      });
+
+      expect(forDecisionSpy).not.toHaveBeenCalled();
+      expect(first.mockModule['createDecision']).toHaveBeenCalledTimes(1);
+      recycled.close();
     });
   });
 });

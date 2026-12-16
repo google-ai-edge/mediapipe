@@ -50,6 +50,7 @@ function runGpuTest(): boolean {
 }
 
 import {BaseOptions as BaseOptionsProto} from '../../../../tasks/cc/core/proto/base_options_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
 import {TaskLogger} from '../../../../tasks/web/core/task_logger';
 import {TaskRunner} from '../../../../tasks/web/core/task_runner';
 import {
@@ -390,6 +391,32 @@ describe('InteractiveSegmenter', () => {
     expect(createInstanceSpy).toHaveBeenCalled();
     const canvas = createInstanceSpy.calls.mostRecent().args[1];
     expect(canvas).toBeUndefined();
+  });
+
+  it('resolves default vision fileset when omitted from createFromOptions', async () => {
+    spyOn(platformUtils, 'supportsOffscreenCanvas').and.returnValue(true);
+    const defaultFileset = {
+      wasmLoaderPath: `/vision.js`,
+      wasmBinaryPath: `/vision.wasm`,
+    };
+    const forVisionSpy = spyOn(FilesetResolver, 'forVisionTasks').and.resolveTo(
+      defaultFileset,
+    );
+    const createInstanceSpy = spyOn(
+      TaskRunner as any,
+      'createInstance',
+    ).and.resolveTo({} as any);
+    const options = {baseOptions: {modelAssetBuffer: new Uint8Array([1])}};
+
+    await InteractiveSegmenter.createFromOptions(options);
+
+    expect(forVisionSpy).toHaveBeenCalledTimes(1);
+    expect(createInstanceSpy).toHaveBeenCalledWith(
+      InteractiveSegmenter,
+      undefined,
+      defaultFileset,
+      options,
+    );
   });
   // tslint:enable:no-any
 

@@ -15,6 +15,8 @@
  */
 
 import {BaseOptions as BaseOptionsProto} from '../../../../tasks/cc/core/proto/base_options_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {unpackOptionalFileset} from '../../../../tasks/web/core/fileset_utils';
 import {
   CachedGraphRunner,
   TaskRunner,
@@ -287,44 +289,71 @@ export class TextToSpeech extends TaskRunner {
   private invocationQueue: Promise<unknown> = Promise.resolve();
 
   /**
+   * Initializes the Wasm runtime using the default Audio fileset and creates a
+   * new `TextToSpeech` instance based on the provided options.
+   *
+   * @param options The options for TextToSpeech. Note that either a path to the
+   *     model or the model buffer itself must be provided via `baseOptions`.
+   */
+  static createFromOptions(
+    options: TextToSpeechOptions,
+  ): Promise<TextToSpeech>;
+  /**
    * Initializes the Wasm runtime and creates a new `TextToSpeech` instance
    * based on the provided options.
    *
-   * @export
    * @param wasmFileset A configuration object that provides the location of
    *     the Wasm binary and its loader.
    * @param options The options for TextToSpeech. Note that either a path to the
    *     model or the model buffer itself must be provided via `baseOptions`.
    */
-  static async createFromOptions(
+  static createFromOptions(
     wasmFileset: WasmFileset,
     options: TextToSpeechOptions,
+  ): Promise<TextToSpeech>;
+  /** @export */
+  static async createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | TextToSpeechOptions,
+    options?: TextToSpeechOptions,
   ): Promise<TextToSpeech> {
+    const {fileset, value: resolvedOptions} = unpackOptionalFileset(
+      wasmFilesetOrOptions,
+      options,
+    );
     const recycledWasm = recycledWasmModules.pop();
     if (recycledWasm) {
       const instance = new TextToSpeech(recycledWasm, null);
-      instance.enableLogging(options);
+      instance.enableLogging(resolvedOptions);
       try {
-        await instance.setOptions(options);
+        await instance.setOptions(resolvedOptions);
         return instance;
       } catch (e) {
         instance.close();
         throw e;
       }
     }
+    const resolvedFileset = fileset ?? (await FilesetResolver.forAudioTasks());
     return TaskRunner.createInstance(
       TextToSpeech,
       /* canvas= */ null,
-      wasmFileset,
-      options,
+      resolvedFileset,
+      resolvedOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Audio fileset and creates a
+   * new `TextToSpeech` instance from a model asset path.
+   *
+   * @param modelAssetPath The path or URL to the `.litertlm` model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string | string,
+  ): Promise<TextToSpeech>;
+  /**
    * Initializes the Wasm runtime and creates a new `TextToSpeech` instance
    * from a model asset path.
    *
-   * @export
    * @param wasmFileset A configuration object that provides the location of
    *     the Wasm binary and its loader.
    * @param modelAssetPath The path or URL to the `.litertlm` model asset.
@@ -332,19 +361,40 @@ export class TextToSpeech extends TaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string | string,
+  ): Promise<TextToSpeech>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string | string,
+    modelAssetPath?: string | string,
   ): Promise<TextToSpeech> {
-    return TextToSpeech.createFromOptions(wasmFileset, {
+    const {fileset, value} = unpackOptionalFileset(
+      wasmFilesetOrPath,
+      modelAssetPath,
+    );
+    const options: TextToSpeechOptions = {
       baseOptions: {
-        modelAssetPath: modelAssetPath as string,
+        modelAssetPath: value as string,
       },
-    });
+    };
+    return fileset
+      ? TextToSpeech.createFromOptions(fileset, options)
+      : TextToSpeech.createFromOptions(options);
   }
 
+  /**
+   * Initializes the Wasm runtime using the default Audio fileset and creates a
+   * new `TextToSpeech` instance from a model asset buffer or stream.
+   *
+   * @param modelAssetBuffer A `Uint8Array` or `ReadableStreamDefaultReader`
+   *     containing the `.litertlm` model bytes.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<TextToSpeech>;
   /**
    * Initializes the Wasm runtime and creates a new `TextToSpeech` instance
    * from a model asset buffer or stream.
    *
-   * @export
    * @param wasmFileset A configuration object that provides the location of
    *     the Wasm binary and its loader.
    * @param modelAssetBuffer A `Uint8Array` or `ReadableStreamDefaultReader`
@@ -353,12 +403,27 @@ export class TextToSpeech extends TaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<TextToSpeech>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<TextToSpeech> {
-    return TextToSpeech.createFromOptions(wasmFileset, {
+    const {fileset, value} = unpackOptionalFileset(
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
+    const options: TextToSpeechOptions = {
       baseOptions: {
-        modelAssetBuffer,
+        modelAssetBuffer: value,
       },
-    });
+    };
+    return fileset
+      ? TextToSpeech.createFromOptions(fileset, options)
+      : TextToSpeech.createFromOptions(options);
   }
 
   /** @hideconstructor */

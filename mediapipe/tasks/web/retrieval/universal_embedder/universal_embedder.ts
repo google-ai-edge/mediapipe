@@ -17,6 +17,8 @@
 import {Embedding} from '../../../../tasks/web/components/containers/embedding_result';
 import {computeCosineSimilarity} from '../../../../tasks/web/components/utils/cosine_similarity';
 import {AsyncMutex} from '../../../../tasks/web/core/async_mutex';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {unpackOptionalFileset} from '../../../../tasks/web/core/fileset_utils';
 import {TaskLogger} from '../../../../tasks/web/core/task_logger';
 import {createTasksLogger} from '../../../../tasks/web/core/task_logger_factory';
 import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
@@ -235,44 +237,61 @@ export class UniversalEmbedder {
   private loggerTimestamp = 0;
 
   /**
-   * Initializes the Wasm runtime and creates a new UniversalEmbedder instance.
-   * @export
+   * Initializes the Wasm runtime using the default Retrieval fileset and
+   * creates a new UniversalEmbedder instance.
    */
-  static async createFromOptions(
+  static createFromOptions(
+    options: UniversalEmbedderOptions,
+  ): Promise<UniversalEmbedder>;
+  /**
+   * Initializes the Wasm runtime and creates a new UniversalEmbedder instance.
+   */
+  static createFromOptions(
     wasmFileset: WasmFileset,
     options: UniversalEmbedderOptions,
+  ): Promise<UniversalEmbedder>;
+  /** @export */
+  static async createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | UniversalEmbedderOptions,
+    options?: UniversalEmbedderOptions,
   ): Promise<UniversalEmbedder> {
-    validateBaseOptions(options.baseOptions);
+    const {fileset, value: resolvedOptions} = unpackOptionalFileset(
+      wasmFilesetOrOptions,
+      options,
+    );
+    validateBaseOptions(resolvedOptions.baseOptions);
 
     // Create the WebGPU device up front only when an encoder runs on GPU and
     // the caller did not provide one; `initialize()` owns the final
     // device/delegate resolution.
-    let device = options.baseOptions.device;
-    if (!device && usesGpu(resolveDelegates(options))) {
+    let device = resolvedOptions.baseOptions.device;
+    if (!device && usesGpu(resolveDelegates(resolvedOptions))) {
       device = await UniversalEmbedder.createWebGpuDevice();
     }
 
+    const resolvedFileset =
+      fileset ?? (await FilesetResolver.forRetrievalTasks());
     const fileLocator: FileLocator = {
       locateFile(file: string): string {
         if (file.endsWith('.wasm')) {
-          return wasmFileset.wasmBinaryPath.toString();
+          return resolvedFileset.wasmBinaryPath.toString();
         }
         return file;
       },
-      ...(wasmFileset.crossOriginStorage !== undefined
-        ? {crossOriginStorage: wasmFileset.crossOriginStorage}
+      ...(resolvedFileset.crossOriginStorage !== undefined
+        ? {crossOriginStorage: resolvedFileset.crossOriginStorage}
         : {}),
     };
 
     const instance = await createMediaPipeLib(
       UniversalEmbedder,
-      wasmFileset.wasmLoaderPath,
-      wasmFileset.assetLoaderPath,
+      resolvedFileset.wasmLoaderPath,
+      resolvedFileset.assetLoaderPath,
       /* glCanvas= */ null,
       fileLocator,
     );
 
-    await instance.initialize(options, device);
+    await instance.initialize(resolvedOptions, device);
     return instance;
   }
 
@@ -318,29 +337,68 @@ export class UniversalEmbedder {
   }
 
   /**
+   * Initializes the Wasm runtime using the default Retrieval fileset and
+   * creates a UniversalEmbedder from a model buffer.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<UniversalEmbedder>;
+  /**
    * Initializes the Wasm runtime and creates a UniversalEmbedder from a model buffer.
-   * @export
    */
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<UniversalEmbedder>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<UniversalEmbedder> {
-    return UniversalEmbedder.createFromOptions(wasmFileset, {
-      baseOptions: {modelAssetBuffer},
-    });
+    const {fileset, value} = unpackOptionalFileset(
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
+    const options: UniversalEmbedderOptions = {
+      baseOptions: {modelAssetBuffer: value},
+    };
+    return fileset
+      ? UniversalEmbedder.createFromOptions(fileset, options)
+      : UniversalEmbedder.createFromOptions(options);
   }
 
   /**
+   * Initializes the Wasm runtime using the default Retrieval fileset and
+   * creates a UniversalEmbedder from a model path.
+   */
+  static createFromModelPath(
+    modelAssetPath: string | string,
+  ): Promise<UniversalEmbedder>;
+  /**
    * Initializes the Wasm runtime and creates a UniversalEmbedder from a model path.
-   * @export
    */
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string | string,
+  ): Promise<UniversalEmbedder>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string | string,
+    modelAssetPath?: string | string,
   ): Promise<UniversalEmbedder> {
-    return UniversalEmbedder.createFromOptions(wasmFileset, {
-      baseOptions: {modelAssetPath: modelAssetPath.toString()},
-    });
+    const {fileset, value} = unpackOptionalFileset(
+      wasmFilesetOrPath,
+      modelAssetPath,
+    );
+    const options: UniversalEmbedderOptions = {
+      baseOptions: {modelAssetPath: value.toString()},
+    };
+    return fileset
+      ? UniversalEmbedder.createFromOptions(fileset, options)
+      : UniversalEmbedder.createFromOptions(options);
   }
 
   private readonly wasmModule: UniversalEmbedderWasmModule;
