@@ -470,7 +470,6 @@ void SyncSet::FillInputSet(Timestamp input_timestamp,
   if (VLOG_IS_ON(1)) {
     logger.emplace(input_stream_handler_->GetNodeName(), input_timestamp);
   }
-  std::vector<std::string> streams_with_missing_packets;
   for (CollectionItemId id : stream_ids_) {
     const auto& stream = input_stream_handler_->input_stream_managers_.Get(id);
     int num_packets_dropped = 0;
