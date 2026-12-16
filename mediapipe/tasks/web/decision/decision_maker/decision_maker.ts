@@ -751,6 +751,16 @@ function enrichOrdinalResult(
 const recycledWasmModules: WasmModule[] = [];
 
 /**
+ * CachedGraphRunner subclass for DecisionMaker, which runs directly on LiteRT
+ * LM without linking the MediaPipe graph runner (`gl_graph_runner_lib`).
+ */
+class DecisionGraphRunner extends CachedGraphRunner {
+  override setAutoRenderToScreen(): void {}
+
+  override closeGraph(): void {}
+}
+
+/**
  * MediaPipe Task that performs semantic decision making.
  */
 export class DecisionMaker extends TaskRunner {
@@ -969,7 +979,7 @@ export class DecisionMaker extends TaskRunner {
     wasmModule: WasmModule,
     glCanvas?: HTMLCanvasElement | OffscreenCanvas | null,
   ) {
-    super(new CachedGraphRunner(wasmModule, glCanvas));
+    super(new DecisionGraphRunner(wasmModule, glCanvas));
   }
 
   protected override getTaskName(): string {

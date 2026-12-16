@@ -2716,4 +2716,18 @@ describe('DecisionMaker', () => {
       recycled.close();
     });
   });
+
+  it('constructs and closes without graph runner exports on the Wasm module', () => {
+    const nonGraphWasmModule: Record<string, unknown> = {
+      'deleteDecision': jasmine.createSpy('deleteDecision'),
+      '_free': jasmine.createSpy('_free'),
+    };
+    const maker = new DecisionMaker(
+      nonGraphWasmModule as unknown as WasmModule,
+      null,
+    );
+    expect(() => {
+      maker.close();
+    }).not.toThrow();
+  });
 });
