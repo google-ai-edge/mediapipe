@@ -32,6 +32,7 @@ VISION_LIBS = [
     "//mediapipe/tasks/web/vision/interactive_segmenter",
     "//mediapipe/tasks/web/vision/object_detector",
     "//mediapipe/tasks/web/vision/pose_landmarker",
+    "//mediapipe/tasks/web/vision/video_tracker",
 ]
 
 ts_library(
@@ -141,5 +142,8 @@ pkg_npm(
         "wasm/vision_wasm_module_internal.js",
         "wasm/vision_wasm_module_internal.wasm",
         ":vision_sources",
-    ],
+    ] + glob(
+        ["wasm/video_tracker_wasm*"],
+        allow_empty = True,
+    ),
 )

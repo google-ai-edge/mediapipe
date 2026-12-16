@@ -16,7 +16,8 @@
     "./__NAME___wasm_internal.js": "./wasm/__NAME___wasm_internal.js",
     "./__NAME___wasm_internal.wasm": "./wasm/__NAME___wasm_internal.wasm",
     "./__NAME___wasm_module_internal.js": "./wasm/__NAME___wasm_module_internal.js",
-    "./__NAME___wasm_module_internal.wasm": "./wasm/__NAME___wasm_module_internal.wasm"
+    "./__NAME___wasm_module_internal.wasm": "./wasm/__NAME___wasm_module_internal.wasm",
+    "./wasm/*": "./wasm/*"
   },
   "author": "mediapipe@google.com",
   "license": "Apache-2.0",
