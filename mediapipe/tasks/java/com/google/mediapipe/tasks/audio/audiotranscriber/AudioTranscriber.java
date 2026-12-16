@@ -192,7 +192,7 @@ public final class AudioTranscriber implements AutoCloseable {
     AUTO(0),
     /** Open-weight ASR models executed via the LiteRT Omni ASR runtime. */
     OMNI(1),
-  ;
+    ;
 
     private final int value;
 
