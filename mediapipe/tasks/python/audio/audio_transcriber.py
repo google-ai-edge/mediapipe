@@ -168,8 +168,7 @@ class AudioTranscriberOptions:
     base_options: Base options for the MediaPipe task (model path and delegate).
     sample_rate_hz: Input PCM audio sample rate in Hz.
     enable_interim_results: Whether to emit interim hypotheses during streaming.
-    model_architecture: ASR model family routing (`AUTO`, `OMNI`, or
-      `TINY_GEMMA`).
+    model_architecture: ASR model family routing (see `ModelArchitecture`).
     prompt: Optional decoding prompt override; `None` uses the model default.
       Mutually exclusive with `language`.
     cache_dir: Optional directory path for compiled weight/program caches;
