@@ -37,7 +37,6 @@ android_library(
     deps = [
         ":libsqlite_vector_store_jni_lib",
         "//mediapipe/calculators/tensor:inference_calculator_java_proto_lite",
-        "//mediapipe/framework:calculator_options_java_proto_lite",
         "//mediapipe/java/com/google/mediapipe/framework:android_framework_no_mff",
         "//mediapipe/java/com/google/mediapipe/framework/image",
         "//mediapipe/tasks/cc/components/containers/proto:embeddings_java_proto_lite",

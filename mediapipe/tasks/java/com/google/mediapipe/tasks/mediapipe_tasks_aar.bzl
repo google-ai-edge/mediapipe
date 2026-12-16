@@ -62,32 +62,6 @@ _VISION_TASKS_JAVA_PROTO_LITE_TARGETS = [
     "//mediapipe/tasks/cc/vision/pose_landmarker/proto:pose_landmarks_detector_graph_options_java_proto_lite",
 ]
 
-_VISION_TASKS_IMAGE_GENERATOR_JAVA_PROTO_LITE_SRC_TARGETS = [
-    "//mediapipe/tasks/cc/vision/image_generator/proto:conditioned_image_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/image_generator/proto:control_plugin_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/image_generator/proto:image_generator_graph_options_java_proto_lite",
-]
-
-_VISION_TASKS_IMAGE_GENERATOR_JAVA_PROTO_LITE_TARGETS = [
-    "//mediapipe/tasks/cc/vision/face_detector/proto:face_detector_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/face_geometry/proto:face_geometry_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/face_geometry/proto:face_geometry_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/face_geometry/proto:mesh_3d_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/face_landmarker/proto:face_blendshapes_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/face_landmarker/proto:face_landmarker_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/face_landmarker/proto:face_landmarks_detector_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/image_generator/diffuser:stable_diffusion_iterate_calculator_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/image_generator/proto:conditioned_image_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/image_generator/proto:control_plugin_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/image_generator/proto:image_generator_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/image_segmenter/proto:image_segmenter_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/image_segmenter/proto:segmenter_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/image_segmenter/calculators:tensors_to_segmentation_calculator_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/hand_detector/proto:hand_detector_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/hand_landmarker/proto:hand_landmarker_graph_options_java_proto_lite",
-    "//mediapipe/tasks/cc/vision/hand_landmarker/proto:hand_landmarks_detector_graph_options_java_proto_lite",
-]
-
 _TEXT_TASKS_JAVA_PROTO_LITE_TARGETS = [
     "//mediapipe/tasks/cc/text/text_classifier/proto:text_classifier_graph_options_java_proto_lite",
     "//mediapipe/tasks/cc/text/text_embedder/proto:text_embedder_graph_options_java_proto_lite",
@@ -126,24 +100,15 @@ def mediapipe_jni_binary(name, deps, uses_explicit_exports = False, shared_lib_n
     # Target to build the JNI library from source.
     cc_binary(
         name = "lib" + name + "_src",
-        defines = [
-            "EXCLUDE_OPENCV_SO_LIB=1",
-            "ABSL_MIN_LOG_LEVEL=2",
-            "libunwind=true",
-            "xnnpack_use_latest_ops=true",
-        ],
         features = ["-legacy_whole_archive"],
-        copts = [
-            "-fvisibility=hidden",
-            "-ffunction-sections",
-            "-fdata-sections",
-            "-fstack-protector",
-        ],
         linkopts = [
             "-Wl,-soname=lib" + name + ".so",
             "-Wl,--no-undefined",
             "-Wl,--strip-all",
             "-Wl,--gc-sections",
+            "-Wl,--icf=all",
+            "-Wl,-Bsymbolic",
+            "-Wl,--as-needed",
             "-Wl,-z,max-page-size=16384",
         ] + extra_linkopts,
         linkshared = 1,
@@ -220,11 +185,6 @@ def mediapipe_tasks_core_aar(name, srcs, manifest, deps = [], proguard_specs = [
             _mediapipe_tasks_java_proto_src_extractor(target = target),
         )
 
-    for target in _VISION_TASKS_IMAGE_GENERATOR_JAVA_PROTO_LITE_SRC_TARGETS:
-        mediapipe_tasks_java_proto_srcs.append(
-            _mediapipe_tasks_java_proto_src_extractor(target = target),
-        )
-
     mediapipe_tasks_java_proto_srcs.append(mediapipe_java_proto_src_extractor(
         target = "//mediapipe/calculators/core:flow_limiter_calculator_java_proto_lite",
         src_out = "com/google/mediapipe/calculator/proto/FlowLimiterCalculatorProto.java",
@@ -243,11 +203,6 @@ def mediapipe_tasks_core_aar(name, srcs, manifest, deps = [], proguard_specs = [
     mediapipe_tasks_java_proto_srcs.append(mediapipe_java_proto_src_extractor(
         target = "//mediapipe/tasks/cc/vision/face_geometry/calculators:geometry_pipeline_calculator_java_proto_lite",
         src_out = "com/google/mediapipe/tasks/vision/facegeometry/calculators/proto/FaceGeometryPipelineCalculatorOptionsProto.java",
-    ))
-
-    mediapipe_tasks_java_proto_srcs.append(mediapipe_java_proto_src_extractor(
-        target = "//mediapipe/tasks/cc/vision/image_generator/diffuser:stable_diffusion_iterate_calculator_java_proto_lite",
-        src_out = "com/google/mediapipe/calculator/proto/StableDiffusionIterateCalculatorOptionsProto.java",
     ))
 
     android_library_name = name + "_aar_library"
@@ -425,7 +380,7 @@ find lib -name 'libLiteRt*.so' -delete
 cp -r lib jni
 mkdir -p META-INF
 cp $$origdir/$(location //mediapipe/tasks/internal/release/android:NOTICE) META-INF/NOTICE
-zip -r $$origdir/$(location :{name}.aar) jni/*/*.so META-INF/NOTICE
+zip -9 -r $$origdir/$(location :{name}.aar) jni/*/*.so META-INF/NOTICE
 {merge_classes_cmd}
 """.format(
             android_library = android_library,
