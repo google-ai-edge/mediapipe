@@ -71,12 +71,14 @@ _ELF_SIZE_LINKOPTS = [
     "-Wl,--gc-sections",
     "-Wl,--icf=all",
     "-Wl,--strip-all",
+    "-Wl,--as-needed",
 ]
 
 # Raw `ld64` options: `apple_xcframework` hands `linkopts` to the linker
 # directly, `cc_binary` goes through the clang driver and needs `-Wl,`.
 _MACHO_SIZE_LDFLAGS = [
     "-dead_strip",
+    "-dead_strip_dylibs",
     "-x",
 ]
 
@@ -146,6 +148,19 @@ def _copy_output_genrule(name, src, out, visibility):
         visibility = visibility,
     )
 
+def mediapipe_tasks_c_exported_symbols(
+        name,
+        version_script,
+        visibility = ["//visibility:private"]):
+    """Generates an Apple `-exported_symbols_list` file from a GNU ld version script."""
+    native.genrule(
+        name = name,
+        srcs = [version_script],
+        outs = [name + ".exp"],
+        cmd = _LDS_TO_EXPORTED_SYMBOLS_CMD,
+        visibility = visibility,
+    )
+
 def mediapipe_tasks_c_shared_library(
         name,
         version_script,
@@ -176,12 +191,9 @@ def mediapipe_tasks_c_shared_library(
     effective_version_script = version_script
 
     exported_symbols = name + "_exported_symbols.exp"
-    native.genrule(
+    mediapipe_tasks_c_exported_symbols(
         name = name + "_exported_symbols",
-        srcs = [effective_version_script],
-        outs = [exported_symbols],
-        cmd = _LDS_TO_EXPORTED_SYMBOLS_CMD,
-        visibility = ["//visibility:private"],
+        version_script = effective_version_script,
     )
 
     cc_binary(
@@ -193,21 +205,31 @@ def mediapipe_tasks_c_shared_library(
         linkopts = select({
             "@platforms//os:android": [
                 "-Wl,-soname=lib%s.so" % name,
-                "-Wl,--version-script=$(location %s)" % effective_version_script,
+                "-Wl,--version-script=$(execpath %s)" % effective_version_script,
                 "-Wl,-Bsymbolic",
             ] + _ELF_SIZE_LINKOPTS,
             "@platforms//os:linux": [
                 "-Wl,-soname=lib%s.so" % name,
-                "-Wl,--version-script=$(location %s)" % effective_version_script,
+                "-Wl,--version-script=$(execpath %s)" % effective_version_script,
                 "-Wl,-Bsymbolic",
             ] + _ELF_SIZE_LINKOPTS,
             "@platforms//os:osx": [
                 "-Wl,-install_name,@rpath/lib%s.dylib" % name,
-                "-Wl,-exported_symbols_list,$(location :%s)" % exported_symbols,
+                "-Wl,-exported_symbols_list,$(execpath :%s)" % exported_symbols,
             ] + _MACHO_LINKOPTS,
             # Windows relies on `MP_EXPORT` (`__declspec(dllexport)`) to
             # restrict the exported symbol set.
             "@platforms//os:windows": _PE_SIZE_LINKOPTS,
+            "//conditions:default": [],
+        }) + select({
+            # Strip 2 MiB hugepage ELF segment padding on Linux while preserving
+            # 4 KiB page alignment on x86_64 and 64 KiB page alignment on arm64.
+            "//mediapipe/tasks/c:linux_x86_64": [
+                "-Wl,-z,max-page-size=4096",
+            ],
+            "//mediapipe/tasks/c:linux_arm64": [
+                "-Wl,-z,max-page-size=65536",
+            ],
             "//conditions:default": [],
         }),
         linkshared = True,
@@ -222,7 +244,14 @@ def mediapipe_tasks_c_shared_library(
         # and other static registrations) instead of every object of every
         # dependency. Without this, the linker has nothing to garbage-collect
         # and the libraries carry the whole transitive closure.
-        features = ["-legacy_whole_archive"],
+        features = ["-legacy_whole_archive"] + select({
+            # Disable ThinLTO on Linux shared libs: ThinLTO indexing resolves
+            # libc++abi / libunwind symbols against build-time SwiftShader
+            # libEGL/libGLESv2 instead of statically linking libc++abi,
+            # leaving unresolved C++ ABI symbols at runtime.
+            "@platforms//os:linux": ["-thin_lto"],
+            "//conditions:default": [],
+        }),
         **kwargs
     )
 

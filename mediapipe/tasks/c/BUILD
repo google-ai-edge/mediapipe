@@ -13,7 +13,11 @@
 # limitations under the License.
 
 load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
-load(":mediapipe_tasks_c_shared_library.bzl", "mediapipe_tasks_c_shared_library")
+load(
+    ":mediapipe_tasks_c_shared_library.bzl",
+    "mediapipe_tasks_c_exported_symbols",
+    "mediapipe_tasks_c_shared_library",
+)
 
 package(default_visibility = ["//mediapipe/tasks:internal"])
 
@@ -27,6 +31,24 @@ exports_files([
     "mediapipe_tasks_text_version_script.lds",
     "mediapipe_tasks_vision_version_script.lds",
 ])
+
+config_setting(
+    name = "linux_x86_64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+    ],
+    visibility = ["//mediapipe/tasks:internal"],
+)
+
+config_setting(
+    name = "linux_arm64",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:aarch64",
+    ],
+    visibility = ["//mediapipe/tasks:internal"],
+)
 
 # C API libraries that are part of every domain library.
 MEDIAPIPE_TASKS_C_CORE_DEPS = [
@@ -153,34 +175,76 @@ mediapipe_tasks_c_shared_library(
            MEDIAPIPE_TASKS_C_RETRIEVAL_BORROWED_DEPS,
 )
 
+# Exported symbol list for macOS monolithic Python shared library, derived
+# directly from the GNU ld version script.
+mediapipe_tasks_c_exported_symbols(
+    name = "mediapipe_source_exported_symbols",
+    version_script = ":mediapipe_tasks_c_version_script.lds",
+)
+
 # Monolithic library containing all domains. Used by the Python package.
 #
-# bazel build -c opt --linkopt -s --strip always --define MEDIAPIPE_DISABLE_GPU=1 \
+# bazel build -c opt --define MEDIAPIPE_DISABLE_GPU=1 \
 # //mediapipe/tasks/c:libmediapipe.so
 cc_binary(
     name = "mediapipe_source",
+    additional_linker_inputs = [
+        ":mediapipe_tasks_c_version_script.lds",
+        ":mediapipe_source_exported_symbols",
+    ],
+    features = ["-legacy_whole_archive"] + select({
+        # Disable ThinLTO on Linux shared libs: ThinLTO indexing resolves
+        # libc++abi / libunwind symbols against build-time SwiftShader
+        # libEGL/libGLESv2 instead of statically linking libc++abi,
+        # leaving undefined `_ZTVN10__cxxabiv1*` / `__cxa_*` symbols against
+        # system libEGL.so.1 at runtime.
+        "@platforms//os:linux": ["-thin_lto"],
+        "//conditions:default": [],
+    }),
     linkopts = select({
         "@platforms//os:linux": [
             "-Wl,-soname=libmediapipe.so",
             "-Wl,--version-script=$(execpath :mediapipe_tasks_c_version_script.lds)",
-            "-fvisibility=hidden",
+            "-Wl,--gc-sections",
+            "-Wl,--as-needed",
+        ],
+        "@platforms//os:osx": [
+            "-Wl,-install_name,@rpath/libmediapipe.dylib",
+            "-Wl,-exported_symbols_list,$(execpath :mediapipe_source_exported_symbols)",
+            "-Wl,-dead_strip",
+            "-Wl,-dead_strip_dylibs",
+            "-Wl,-x",
+            "-Wl,-headerpad_max_install_names",
+        ],
+        "@platforms//os:windows": [
+            "/OPT:REF",
+            "/OPT:ICF",
+        ],
+        "//conditions:default": [],
+    }) + select({
+        ":linux_x86_64": [
+            "-Wl,-z,max-page-size=4096",
+        ],
+        ":linux_arm64": [
+            "-Wl,-z,max-page-size=65536",
         ],
         "//conditions:default": [],
     }),
     linkshared = True,
     linkstatic = True,
+    stamp = 0,
     tags = [
         "manual",
         "nobuilder",
         "notap",
     ],
-    deps = [":mediapipe_tasks_c_version_script.lds"] +
-           MEDIAPIPE_TASKS_C_CORE_DEPS +
+    deps = MEDIAPIPE_TASKS_C_CORE_DEPS +
            MEDIAPIPE_TASKS_C_MODEL_MAKER_DEPS +
            MEDIAPIPE_TASKS_C_AUDIO_DEPS +
            MEDIAPIPE_TASKS_C_RETRIEVAL_DEPS +
            MEDIAPIPE_TASKS_C_TEXT_DEPS +
-           MEDIAPIPE_TASKS_C_VISION_DEPS,
+           MEDIAPIPE_TASKS_C_VISION_DEPS + [
+    ],
 )
 
 # Genrule to provide a consistent libmediapipe.so output in bazel-bin.
