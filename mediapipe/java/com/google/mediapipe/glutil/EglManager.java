@@ -22,6 +22,7 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import com.google.mediapipe.framework.Compat;
+import com.google.mediapipe.glutil.ShaderUtil.GlRuntimeException;
 import java.util.HashMap;
 import java.util.Map;
 import javax.annotation.Nullable;
@@ -62,6 +63,8 @@ public class EglManager {
    *
    * @param parentContext another EGL context with which to share data (e.g. textures); can be an
    *     {@link EGLContext} or an {@link android.opengl.EGLContext}; can be null.
+   * @throws GlRuntimeException if the EGL context could not be created; its {@link
+   *     GlRuntimeException#getErrorCode()} is the EGL error reported by {@code eglGetError}.
    */
   public EglManager(@Nullable Object parentContext) {
     this(parentContext, null);
@@ -74,6 +77,8 @@ public class EglManager {
    *     {@link EGLContext} or an {@link android.opengl.EGLContext}; can be null.
    * @param additionalConfigAttributes a list of attributes for eglChooseConfig to be added to the
    *     default ones.
+   * @throws GlRuntimeException if the EGL context could not be created; its {@link
+   *     GlRuntimeException#getErrorCode()} is the EGL error reported by {@code eglGetError}.
    */
   public EglManager(@Nullable Object parentContext, @Nullable int[] additionalConfigAttributes) {
     singleIntArray = new int[1];
@@ -171,6 +176,8 @@ public class EglManager {
    *
    * @param surface can be a {@link Surface}, {@link SurfaceTexture}, {@link SurfaceHolder} or
    *        {@link SurfaceView}.
+   * @throws GlRuntimeException if an EGL error occurs while creating the window surface; its {@link
+   *     GlRuntimeException#getErrorCode()} is the EGL error reported by {@code eglGetError}.
    */
   public EGLSurface createWindowSurface(Object surface) {
     if (!(surface instanceof Surface
@@ -199,6 +206,9 @@ public class EglManager {
    * OpenGL, such as a texture.
    * <p>If you want to use an EGLContext but do not really care about the EGLSurface, you can use
    * a 1x1 surface created with this method.
+   *
+   * @throws GlRuntimeException if an EGL error occurs while creating the offscreen surface; its
+   *     {@link GlRuntimeException#getErrorCode()} is the EGL error reported by {@code eglGetError}.
    */
   public EGLSurface createOffscreenSurface(int width, int height) {
     int[] surfaceAttribs = {EGL10.EGL_WIDTH, width, EGL10.EGL_HEIGHT, height, EGL10.EGL_NONE};
@@ -242,12 +252,13 @@ public class EglManager {
     eglContext = egl.eglCreateContext(eglDisplay, eglConfig, parentContext, contextAttrs);
     if (eglContext == null || eglContext == EGL10.EGL_NO_CONTEXT) {
       int error = egl.eglGetError();
-      throw new RuntimeException(
+      throw new GlRuntimeException(
           "Could not create GL context: EGL error: 0x"
               + Integer.toHexString(error)
               + (error == EGL10.EGL_BAD_CONTEXT
                   ? ": parent context uses a different version of OpenGL"
-                  : ""));
+                  : ""),
+          error);
     }
   }
 
@@ -404,7 +415,7 @@ public class EglManager {
   private void checkEglError(String msg) {
     int error;
     if ((error = egl.eglGetError()) != EGL10.EGL_SUCCESS) {
-      throw new RuntimeException(msg + ": EGL error: 0x" + Integer.toHexString(error));
+      throw new GlRuntimeException(msg + ": EGL error: 0x" + Integer.toHexString(error), error);
     }
   }
 
