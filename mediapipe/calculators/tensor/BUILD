@@ -750,10 +750,11 @@ cc_library(
         "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/time",
-        "@com_google_absl//absl/types:optional",
         "@litert//litert/c:litert_common",
+        "@litert//litert/c/options:litert_cpu_options",
         "@litert//litert/cc:litert_macros",
         "@litert//litert/cc:litert_options",
+        "@litert//litert/cc/options:litert_cpu_options",
         "@litert//litert/tflite_support/op_resolver",
         "@litert//tflite:mutable_op_resolver",
     ] + select({

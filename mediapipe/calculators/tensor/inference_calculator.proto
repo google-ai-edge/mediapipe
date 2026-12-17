@@ -223,6 +223,11 @@ message InferenceCalculatorOptions {
       // hardware accelerators can be chosen within delegate.
 
       // LiteRt::Cpu Accelerator.
+      // Uses XNNPACK by default. However, when an OP_RESOLVER side packet
+      // without default delegates (e.g.,
+      // BuiltinOpResolverWithoutDefaultDelegates or a custom MutableOpResolver)
+      // is supplied and `xnnpack` is not explicitly set, LiteRT runs builtin
+      // CPU kernels without XNNPACK to match legacy TFLite behavior.
       message Cpu {
         optional int32 num_threads = 1;
 

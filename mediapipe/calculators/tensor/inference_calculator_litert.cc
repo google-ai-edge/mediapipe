@@ -23,8 +23,10 @@
 #include "absl/status/statusor.h"       // from @com_google_absl
 #include "absl/time/time.h"             // from @com_google_absl
 #include "litert/c/litert_common.h"     // from @litert  // IWYU pragma: keep
-#include "litert/cc/litert_macros.h"    // from @litert
-#include "litert/cc/litert_options.h"   // from @litert
+#include "litert/c/options/litert_cpu_options.h"            // from @litert
+#include "litert/cc/litert_macros.h"                        // from @litert
+#include "litert/cc/litert_options.h"                       // from @litert
+#include "litert/cc/options/litert_cpu_options.h"           // from @litert
 #include "litert/tflite_support/op_resolver/op_resolver.h"  // from @litert
 #include "mediapipe/calculators/tensor/inference_calculator.h"
 #include "mediapipe/calculators/tensor/inference_runner.h"
@@ -227,6 +229,18 @@ InferenceCalculatorLiteRtImpl::CreateInferenceRunner(CalculatorContext* cc) {
       LITERT_ASSIGN_OR_RETURN(litert_options, litert::Options::Create());
       LITERT_RETURN_IF_ERROR(litert::tflite_support::SetOpResolver(
           *litert_options, &resolver_without_default_delegates));
+      // When the caller supplies an op resolver without default delegates
+      // (e.g., BuiltinOpResolverWithoutDefaultDelegates or a custom
+      // MutableOpResolver) and does not explicitly request XNNPACK, run
+      // builtin CPU kernels to match legacy TFLite's behavior and avoid
+      // XNNPACK weight-packing memory/init overhead.
+      if (litert.has_cpu() && !litert.cpu().has_xnnpack() &&
+          op_resolver->GetDelegateCreators().empty()) {
+        LITERT_ASSIGN_OR_RETURN(auto& cpu_options,
+                                litert_options->GetCpuOptions());
+        LITERT_RETURN_IF_ERROR(
+            cpu_options.SetKernelMode(kLiteRtCpuKernelModeBuiltin));
+      }
     }
   }
 #else
