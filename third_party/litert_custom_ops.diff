@@ -1,8 +1,8 @@
 diff --git a/tflite/delegates/gpu/common/BUILD b/tflite/delegates/gpu/common/BUILD
-index 63a52dc..749f88d 100644
+index 260ed29..dd567ee 100644
 --- a/tflite/delegates/gpu/common/BUILD
 +++ b/tflite/delegates/gpu/common/BUILD
-@@ -279,7 +279,7 @@ cc_library(
+@@ -288,7 +288,7 @@ cc_library(
          "@com_google_absl//absl/container:flat_hash_set",
          "@com_google_absl//absl/status",
          "@com_google_absl//absl/strings",

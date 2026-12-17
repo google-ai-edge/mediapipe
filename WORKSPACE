@@ -850,7 +850,7 @@ http_archive(
     url = "https://curl.haxx.se/download/curl-8.10.1.tar.gz",
 )
 
-# LiteRT (commit f3c8f18acbf1563e0f8f91d1d0b69f872d45202b)
+# LiteRT v2.5.0 (commit e12b78b3e474e4e6f35cb9d15258d3f4b6d9c765)
 # Fetch just the source tree and let it use our already-defined workspace
 # dependencies (@org_tensorflow, @xla, etc.) to avoid collisions.
 #
@@ -876,9 +876,9 @@ http_archive(
         "@//third_party:litert_custom_ops.diff",
         "@//third_party:litert_internal_fbs_fix.diff",
     ],
-    sha256 = "46fdf6dd79025a8b28e68f9c1610b1d08003e32b806aed55c0bb1b01db727757",
-    strip_prefix = "LiteRT-f3c8f18acbf1563e0f8f91d1d0b69f872d45202b",
-    urls = ["https://github.com/google-ai-edge/LiteRT/archive/f3c8f18acbf1563e0f8f91d1d0b69f872d45202b.tar.gz"],
+    sha256 = "673186b396949f603680fbb84842afad0ad6bfe5017a679ffe4d981141b927b8",
+    strip_prefix = "LiteRT-2.5.0",
+    urls = ["https://github.com/google-ai-edge/LiteRT/archive/refs/tags/v2.5.0.tar.gz"],
 )
 
 # SafeInt (transitive dependency of LiteRT)
@@ -891,7 +891,7 @@ http_archive(
 )
 
 # ML Drift (transitive dependency of LiteRT)
-_ML_DRIFT_COMMIT = "1b18771f44c0be3d972847b31a80f6dc3d6964b5"
+_ML_DRIFT_COMMIT = "22c0ba79714537e735efaa5cbb79589f066d5c95"
 
 http_archive(
     name = "ml_drift",
@@ -899,15 +899,13 @@ http_archive(
         # Add external/ml_drift to flatc include paths for gl_inference_context_cc_fbs.
         "sed -i -e 's|\"-I .\",|\"-I .\", \"-I external/ml_drift\",|g' ml_drift/gl/BUILD",
         # Avoid passing -ldl to MSVC linker on Windows in opencl_wrapper.
-        "grep -q '\"//conditions:default\": \\[\"-ldl\"\\],' ml_drift/cl/BUILD && sed -i -e 's|\"//conditions:default\": \\[\"-ldl\"\\],|\"@platforms//os:windows\": [], \"//conditions:default\": [\"-ldl\"],|g' ml_drift/cl/BUILD",
-        # Avoid int -> uint32_t narrowing conversion in VulkanInfo default member initializers on MSVC.
-        "grep -q 'uint32_t api_version.* = -1;' ml_drift/common/gpu_info.h && sed -i -e 's|uint32_t api_version\\(.*\\) = -1;|uint32_t api_version\\1 = static_cast<uint32_t>(-1);|g' ml_drift/common/gpu_info.h",
+        "if grep -q '\"//conditions:default\": \\[\"-ldl\"\\],' ml_drift/cl/BUILD; then sed -i -e 's|\"//conditions:default\": \\[\"-ldl\"\\],|\"@platforms//os:windows\": [], \"//conditions:default\": [\"-ldl\"],|g' ml_drift/cl/BUILD; fi",
     ],
     repo_mapping = {
         "@fp16": "@FP16",
         "@com_github_google_re2": "@com_googlesource_code_re2",
     },
-    sha256 = "0a7384901754a4ee84220561bcf5447fde4363cbc8a42c94743f183d178feb30",
+    sha256 = "6782a316f061d34240ae9226e77b6bfe7066fb13eda723f0109e43a9e85bd1c1",
     strip_prefix = "ml-drift-" + _ML_DRIFT_COMMIT,
     urls = [
         "https://github.com/google-ai-edge/ml-drift/archive/" + _ML_DRIFT_COMMIT + ".tar.gz",

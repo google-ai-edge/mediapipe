@@ -15,7 +15,7 @@ index 0000000..390e1e4
 +def py_test(strict_deps = None, **kwargs):
 +    _py_test(**kwargs)
 diff --git a/tflite/build_def.bzl b/tflite/build_def.bzl
-index c9ad8a9..92fcffd 100644
+index a5ffefc..07acb07 100644
 --- a/tflite/build_def.bzl
 +++ b/tflite/build_def.bzl
 @@ -15,7 +15,7 @@
@@ -41,11 +41,11 @@ index a78f6d8..4bddce1 100644
  # Default values used by the test runner.
  _default_test_file_exts = ["mlir", ".pbtxt", ".td"]
 diff --git a/tflite/converter/python/BUILD b/tflite/converter/python/BUILD
-index 3c0ab17..1bf1a87 100644
+index 62acfd2..2d1492e 100644
 --- a/tflite/converter/python/BUILD
 +++ b/tflite/converter/python/BUILD
 @@ -16,7 +16,7 @@
- load("@org_tensorflow//tensorflow:tensorflow.bzl", "tf_cc_test")
+ load("@org_tensorflow//tensorflow:tensorflow.bzl", "check_deps", "tf_cc_test")
  load("@org_tensorflow//tensorflow:tensorflow.default.bzl", "tf_python_pybind_extension")
  load("@org_tensorflow//tensorflow/core/platform:rules_cc.bzl", "cc_library")
 -load("@xla//third_party/rules_python/python:py_library.bzl", "py_library")
@@ -53,14 +53,14 @@ index 3c0ab17..1bf1a87 100644
  load("@xla//xla/tsl/platform:build_config_root.bzl", "if_pywrap")
  
  licenses(["notice"])
-@@ -325,7 +325,6 @@ py_library(
+@@ -472,7 +472,6 @@ py_library(
      srcs = [
          "wrap_converter.py",
      ],
 -    strict_deps = True,
+     # copybara:uncomment type_checking = False,
      deps = [
          ":_pywrap_converter_api",
-         "@org_tensorflow//tensorflow/compiler/mlir/quantization/tensorflow/python:py_function_lib_py",
 diff --git a/tflite/experimental/acceleration/compatibility/BUILD b/tflite/experimental/acceleration/compatibility/BUILD
 index 92863b7..edada77 100644
 --- a/tflite/experimental/acceleration/compatibility/BUILD
@@ -96,10 +96,10 @@ index a9ca09f..57a4906 100644
  package(
      # copybara:uncomment default_applicable_licenses = ["@org_tensorflow//tensorflow:license"],
 diff --git a/tflite/python/BUILD b/tflite/python/BUILD
-index 3b145a9..af50216 100644
+index e27bd21..487810a 100644
 --- a/tflite/python/BUILD
 +++ b/tflite/python/BUILD
-@@ -19,8 +19,8 @@ load("@org_tensorflow//tensorflow:tensorflow.bzl", "py_test")
+@@ -18,8 +18,8 @@ load("@org_tensorflow//tensorflow:tensorflow.bzl", "py_test")
  load("@org_tensorflow//tensorflow:tensorflow.default.bzl", "get_compatible_with_portable", "pywrap_binaries", "pywrap_library")
  load("@org_tensorflow//tensorflow/core/platform:build_config_root.bzl", "if_pywrap")
  load("@rules_shell//shell:sh_test.bzl", "sh_test")
@@ -110,7 +110,7 @@ index 3b145a9..af50216 100644
  load("//tflite:api_visibility.bzl", "TFLITE_PYTHON_CLIENTS_VISIBILITY")
  load("//tflite:build_def.bzl", "tflite_exec_properties")
  load("//tflite:special_rules.bzl", "internal_visibility_allowlist")
-@@ -63,7 +63,6 @@ py_library(
+@@ -62,7 +62,6 @@ py_library(
          "interpreter.py",
      ],
      compatible_with = get_compatible_with_portable(),
@@ -118,7 +118,7 @@ index 3b145a9..af50216 100644
      visibility = TFLITE_PYTHON_CLIENTS_VISIBILITY,
      deps = [
          "//tflite/python/interpreter_wrapper:_pywrap_litert_interpreter_wrapper",
-@@ -85,7 +84,6 @@ py_test(
+@@ -84,7 +83,6 @@ py_test(
      # Static linking is required because this loads a cc_binary as a shared
      # library, which would otherwise create ODR violations.
      # copybara:uncomment linking_mode = "static",
@@ -126,7 +126,7 @@ index 3b145a9..af50216 100644
      tags = [
          "no_oss",  # TODO(b/190842754): Enable test in OSS.
      ],
-@@ -106,7 +104,6 @@ py_test(
+@@ -105,7 +103,6 @@ py_test(
  py_library(
      name = "test_util",
      srcs = ["test_util.py"],
@@ -134,7 +134,7 @@ index 3b145a9..af50216 100644
      visibility = ["//visibility:public"],
      deps = [
          ":lite",
-@@ -123,7 +120,6 @@ py_test(
+@@ -122,7 +119,6 @@ py_test(
          "//tflite:testdata/add.bin",
          "//tflite:testdata/softplus_flex.bin",
      ],
@@ -142,7 +142,7 @@ index 3b145a9..af50216 100644
      deps = [
          ":test_util",
          #internal proto upb dep
-@@ -137,7 +133,6 @@ py_test(
+@@ -136,7 +132,6 @@ py_test(
  py_library(
      name = "lite",
      srcs = ["lite.py"],
@@ -150,7 +150,7 @@ index 3b145a9..af50216 100644
      tags = [
          "ignore_for_dep=third_party.py.keras",
      ],
-@@ -196,7 +191,6 @@ py_test(
+@@ -195,7 +190,6 @@ py_test(
          "@tflite_mobilenet_ssd_quant_protobuf//:tflite_graph.pb",
      ],
      shard_count = 4,
@@ -158,7 +158,7 @@ index 3b145a9..af50216 100644
      tags = [
          "no_windows",
      ],
-@@ -245,7 +239,6 @@ py_test(
+@@ -244,7 +238,6 @@ py_test(
      ],
      exec_properties = tflite_exec_properties(),
      shard_count = 18,
@@ -166,7 +166,7 @@ index 3b145a9..af50216 100644
      tags = [
          "no_windows",
      ],
-@@ -288,7 +281,6 @@ py_library(
+@@ -287,7 +280,6 @@ py_library(
      name = "lite_v2_test_util",
      testonly = 1,
      srcs = ["lite_v2_test_util.py"],
@@ -174,7 +174,7 @@ index 3b145a9..af50216 100644
      tags = [
          "no_windows",
      ],
-@@ -314,7 +306,6 @@ py_library(
+@@ -313,7 +305,6 @@ py_library(
  py_test(
      name = "lite_flex_test",
      srcs = ["lite_flex_test.py"],
@@ -182,7 +182,7 @@ index 3b145a9..af50216 100644
      deps = [
          ":convert",
          ":interpreter",
-@@ -346,7 +337,6 @@ py_test(
+@@ -345,7 +336,6 @@ py_test(
  py_library(
      name = "util",
      srcs = ["util.py"],
@@ -190,7 +190,7 @@ index 3b145a9..af50216 100644
      visibility = internal_visibility_allowlist(),
      deps = [
          ":conversion_metadata_schema_py",
-@@ -371,7 +361,6 @@ py_library(
+@@ -370,7 +360,6 @@ py_library(
  py_test(
      name = "util_test",
      srcs = ["util_test.py"],
@@ -198,7 +198,7 @@ index 3b145a9..af50216 100644
      tags = [
          "no_windows",
      ],
-@@ -400,7 +389,6 @@ py_library(
+@@ -399,7 +388,6 @@ py_library(
      srcs = [
          "tflite_keras_util.py",
      ],
@@ -206,7 +206,7 @@ index 3b145a9..af50216 100644
      deps = [
          "@org_tensorflow//tensorflow/python/eager:def_function",
          "@org_tensorflow//tensorflow/python/framework:tensor_spec",
-@@ -413,7 +401,6 @@ py_library(
+@@ -412,7 +400,6 @@ py_library(
  py_library(
      name = "lite_constants",
      srcs = ["lite_constants.py"],
@@ -214,7 +214,7 @@ index 3b145a9..af50216 100644
      deps = [
          "//tflite/converter:converter_flags_proto_py",
          "@org_tensorflow//tensorflow/python/framework:dtypes",
-@@ -451,7 +438,6 @@ pytype_strict_library(
+@@ -451,7 +438,6 @@ py_library(
  py_library(
      name = "op_hint",
      srcs = ["op_hint.py"],
@@ -222,7 +222,7 @@ index 3b145a9..af50216 100644
      visibility = ["//visibility:public"],
      deps = [
          "@org_tensorflow//tensorflow/core:protos_all_py",
-@@ -499,7 +485,6 @@ pytype_strict_contrib_test(
+@@ -500,7 +486,6 @@ py_test(
  py_library(
      name = "convert_saved_model",
      srcs = ["convert_saved_model.py"],
@@ -230,7 +230,7 @@ index 3b145a9..af50216 100644
      visibility = [
          "//tflite:__subpackages__",
      ],
-@@ -519,7 +504,6 @@ py_library(
+@@ -520,7 +505,6 @@ py_library(
  py_test(
      name = "convert_saved_model_test",
      srcs = ["convert_saved_model_test.py"],
@@ -238,7 +238,7 @@ index 3b145a9..af50216 100644
      tags = [
          "no_windows",
      ],
-@@ -546,7 +530,6 @@ py_test(
+@@ -547,7 +531,6 @@ py_test(
  py_binary(
      name = "convert_file_to_c_source",
      srcs = ["convert_file_to_c_source.py"],
@@ -246,7 +246,7 @@ index 3b145a9..af50216 100644
      visibility = ["//visibility:public"],
      deps = [
          ":util",
-@@ -564,7 +547,6 @@ sh_test(
+@@ -565,7 +548,6 @@ sh_test(
  py_library(
      name = "schema_util",
      srcs = ["schema_util.py"],
@@ -254,7 +254,7 @@ index 3b145a9..af50216 100644
      visibility = ["//tflite/schema:utils_friends"],
      deps = [
          "@org_tensorflow//tensorflow/python/util:all_util",
-@@ -576,7 +558,6 @@ py_library(
+@@ -577,7 +559,6 @@ py_library(
  py_library(
      name = "convert_phase",
      srcs = ["convert_phase.py"],
@@ -262,7 +262,7 @@ index 3b145a9..af50216 100644
      visibility = ["//tflite:__subpackages__"],
      deps = [
          "//tflite/converter/metrics:converter_error_data_proto_py",
-@@ -589,7 +570,6 @@ py_library(
+@@ -590,7 +571,6 @@ py_library(
      srcs = [
          "analyzer.py",
      ],
@@ -270,7 +270,7 @@ index 3b145a9..af50216 100644
      visibility = ["//visibility:public"],
      deps = [
          "//tflite/converter/python:wrap_converter",
-@@ -613,7 +593,6 @@ py_test(
+@@ -614,7 +594,6 @@ py_test(
          "//tflite:testdata/multi_add_flex.bin",
      ],
      exec_properties = tflite_exec_properties(),
@@ -278,7 +278,7 @@ index 3b145a9..af50216 100644
      deps = [
          ":analyzer",
          #internal proto upb dep
-@@ -635,7 +614,6 @@ py_test(
+@@ -636,7 +615,6 @@ py_test(
  # and refer pywrap_tflite to any target that needsd to selected shared objects.
  py_library(
      name = "tflite_pywrap_deps",
@@ -287,10 +287,19 @@ index 3b145a9..af50216 100644
      deps = [
          "//tflite/experimental/genai:pywrap_genai_ops",
 diff --git a/tflite/python/metrics/BUILD b/tflite/python/metrics/BUILD
-index 26b22b8..f7b939e 100644
+index de1d317..774d8c8 100644
 --- a/tflite/python/metrics/BUILD
 +++ b/tflite/python/metrics/BUILD
-@@ -80,7 +80,6 @@ pytype_strict_library(
+@@ -16,7 +16,7 @@
+ load("@org_tensorflow//tensorflow:tensorflow.bzl", "py_test")
+ load("@org_tensorflow//tensorflow:tensorflow.default.bzl", "get_compatible_with_portable", "if_portable", "pybind_extension")
+ load("@rules_cc//cc:cc_library.bzl", "cc_library")
+-load("@xla//third_party/rules_python/python:py_library.bzl", "py_library")
++load("//:rules_python_compat.bzl", "py_library")
+ 
+ package(
+     # copybara:uncomment default_applicable_licenses = ["@org_tensorflow//tensorflow:license"],
+@@ -81,7 +81,6 @@ py_library(
  py_test(
      name = "metrics_wrapper_test",
      srcs = ["wrapper/metrics_wrapper_test.py"],
@@ -298,7 +307,7 @@ index 26b22b8..f7b939e 100644
      deps = [
          ":metrics_wrapper",
          #internal proto upb dep
-@@ -140,7 +139,6 @@ py_test(
+@@ -143,7 +142,6 @@ py_test(
          if_false = "metrics_nonportable_test.py",
          if_true = "metrics_portable_test.py",
      ),
@@ -349,7 +358,7 @@ index 63c2885..168134b 100644
  
  package(
 diff --git a/tflite/schema/BUILD b/tflite/schema/BUILD
-index 388b82c..c2b23e3 100644
+index 65a4585..ebdca75 100644
 --- a/tflite/schema/BUILD
 +++ b/tflite/schema/BUILD
 @@ -17,8 +17,8 @@ load("@flatbuffers//:build_defs.bzl", "flatbuffer_cc_library")
@@ -368,18 +377,18 @@ index 388b82c..c2b23e3 100644
      name = "upgrade_schema",
      srcs = ["upgrade_schema.py"],
 -    strict_deps = True,
+     # copybara:uncomment type_checking = False,
      deps = [":upgrade_schema_main_lib"],
  )
- 
-@@ -69,7 +68,6 @@ py_library(
+@@ -70,7 +69,6 @@ py_library(
          "//tflite/converter/schema:schema_v3.fbs",
          "@flatbuffers//:flatc",
      ],
 -    strict_deps = True,
+     # copybara:uncomment type_checking = False,
      deps = [
          "@org_tensorflow//tensorflow:tensorflow_py",
-         "@org_tensorflow//tensorflow/python/platform:resource_loader",
-@@ -80,7 +78,6 @@ py_test(
+@@ -82,7 +80,6 @@ py_test(
      name = "upgrade_schema_test",
      size = "small",
      srcs = ["upgrade_schema_test.py"],
@@ -570,19 +579,28 @@ index 76c937f..76d4df4 100644
      deps = [
          "@absl_py//absl:app",
 diff --git a/tflite/tools/optimize/debugging/python/BUILD b/tflite/tools/optimize/debugging/python/BUILD
-index 39d0ae3..512e0f6 100644
+index ba00a58..3df86cc 100644
 --- a/tflite/tools/optimize/debugging/python/BUILD
 +++ b/tflite/tools/optimize/debugging/python/BUILD
-@@ -26,7 +26,6 @@ py_test(
+@@ -1,7 +1,7 @@
+ load("@org_tensorflow//tensorflow:tensorflow.bzl", "py_test")
+ 
+ # QuantizationDebugger for TFLite accuracy tooling.
+-load("@xla//third_party/rules_python/python:py_library.bzl", "py_library")
++load("//:rules_python_compat.bzl", "py_library")
+ 
+ package(
+     # copybara:uncomment default_applicable_licenses = ["@org_tensorflow//tensorflow:license"],
+@@ -28,7 +28,6 @@ py_test(
          "debugger_test.py",
      ],
      exec_properties = {"cpp_link.mem": "16g"},
 -    strict_deps = True,
+     # copybara:uncomment type_checking = False,
      deps = [
          ":debugger",
-         "@absl_py//absl/testing:parameterized",
 diff --git a/tflite/tools/optimize/python/BUILD b/tflite/tools/optimize/python/BUILD
-index ca7bc10..56637bb 100644
+index 40c1ddb..044c18a 100644
 --- a/tflite/tools/optimize/python/BUILD
 +++ b/tflite/tools/optimize/python/BUILD
 @@ -15,8 +15,8 @@
@@ -601,35 +619,35 @@ index ca7bc10..56637bb 100644
      name = "modify_model_interface",
      srcs = ["modify_model_interface.py"],
 -    strict_deps = True,
+     # copybara:uncomment type_checking = False,
      deps = [
          ":modify_model_interface_constants",
-         ":modify_model_interface_lib",
-@@ -41,7 +40,6 @@ py_binary(
+@@ -42,7 +41,6 @@ py_binary(
  py_library(
      name = "modify_model_interface_lib",
      srcs = ["modify_model_interface_lib.py"],
 -    strict_deps = True,
+     # copybara:uncomment type_checking = False,
      deps = [
          ":_pywrap_modify_model_interface",
-         ":modify_model_interface_constants",
-@@ -53,7 +51,6 @@ py_library(
+@@ -55,7 +53,6 @@ py_library(
  py_test(
      name = "modify_model_interface_lib_test",
      srcs = ["modify_model_interface_lib_test.py"],
 -    strict_deps = True,
+     # copybara:uncomment type_checking = False,
      deps = [
          ":modify_model_interface_lib",
-         #internal proto upb dep
-@@ -68,7 +65,6 @@ py_test(
+@@ -71,7 +68,6 @@ py_test(
  py_library(
      name = "modify_model_interface_constants",
      srcs = ["modify_model_interface_constants.py"],
 -    strict_deps = True,
+     # copybara:uncomment type_checking = False,
      deps = ["@org_tensorflow//tensorflow/python/framework:dtypes"],
  )
- 
 diff --git a/tflite/tools/optimize/sparsity/BUILD b/tflite/tools/optimize/sparsity/BUILD
-index d52df51..70ca26b 100644
+index 2db8cfa..b54ef0c 100644
 --- a/tflite/tools/optimize/sparsity/BUILD
 +++ b/tflite/tools/optimize/sparsity/BUILD
 @@ -53,7 +53,6 @@ pybind_extension(
@@ -637,6 +655,6 @@ index d52df51..70ca26b 100644
      name = "format_converter_wrapper_pybind11_test",
      srcs = ["format_converter_wrapper_pybind11_test.py"],
 -    strict_deps = True,
+     # copybara:uncomment type_checking = False,
      deps = [
          ":format_converter_wrapper_pybind11",
-         "@absl_py//absl/testing:absltest",
