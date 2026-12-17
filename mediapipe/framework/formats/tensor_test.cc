@@ -8,6 +8,7 @@
 #include "mediapipe/framework/memory_manager.h"
 #include "mediapipe/framework/port.h"  // IWYU pragma: keep
 #include "mediapipe/framework/port/gtest.h"
+#include "mediapipe/framework/port/threadpool.h"
 #include "mediapipe/gpu/multi_pool.h"
 #if !MEDIAPIPE_DISABLE_GPU
 #include "mediapipe/gpu/gl_context.h"  // IWYU pragma: keep
@@ -58,6 +59,30 @@ TEST(Cpu, TestMemoryAllocation) {
   EXPECT_NE(f1, nullptr);
 }
 
+TEST(Cpu, TestReuseCpuBufferAcrossThreads) {
+  // Concurrently allocate, access, and destroy page-sized tensors on
+  // independent threads to verify that virtual-memory reuse does not trigger
+  // false-positive TSan data races.
+  constexpr int kIterations = 50;
+  ThreadPool pool("tensor_reuse_test", /*num_threads=*/2);
+  pool.StartWorkers();
+  for (int i = 0; i < 2; ++i) {
+    const float value = static_cast<float>(i + 1);
+    pool.Schedule([value]() {
+      for (int iter = 0; iter < kIterations; ++iter) {
+        Tensor tensor(Tensor::ElementType::kFloat32,
+                      Tensor::Shape{1, 64, 64, 4});
+        {
+          auto write_view = tensor.GetCpuWriteView();
+          write_view.buffer<float>()[0] = value;
+        }
+        auto read_view = tensor.GetCpuReadView();
+        EXPECT_EQ(read_view.buffer<float>()[0], value);
+      }
+    });
+  }
+}
+
 TEST(Cpu, TestAlignedMemoryAllocation) {
   for (int i = 0; i < 8; ++i) {
     const int alignment_bytes = sizeof(void*) << i;
@@ -72,7 +97,7 @@ TEST(Cpu, TestAlignedMemoryAllocation) {
 
 // XNNPACK kernels may read up to 16 bytes (XNN_EXTRA_BYTES) past the end of a
 // tensor that is passed to the runtime without a copy, so CPU buffers (both
-// malloc-backed and Apple vm_allocate-backed, including page-multiple sizes)
+// malloc-backed and Apple mmap-backed, including page-multiple sizes)
 // are padded with zeroed bytes.
 TEST(Cpu, CpuBufferIsPaddedWithZeroedBytes) {
   constexpr int kPaddingBytes = 16;

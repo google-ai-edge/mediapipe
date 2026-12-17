@@ -714,6 +714,8 @@ cc_test(
         "//mediapipe/framework:memory_manager",
         "//mediapipe/framework:port",
         "//mediapipe/framework/port:gtest_main",
+        "//mediapipe/framework/port:threadpool",
+        "//mediapipe/gpu:multi_pool",
     ] + select({
         "//conditions:default": [
             "//mediapipe/gpu:gl_context",

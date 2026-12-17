@@ -44,8 +44,8 @@
 
 #if MEDIAPIPE_METAL_ENABLED
 #import <Metal/Metal.h>
-#include <mach/mach_init.h>
-#include <mach/vm_map.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "mediapipe/framework/formats/tensor_mtl_buffer_view.h"
 #else
@@ -117,17 +117,26 @@ size_t PaddedVirtualMemorySize(int num_bytes) {
 }
 
 void* AllocateVirtualMemory(size_t size) {
-  vm_address_t data;
-  auto error = vm_allocate(mach_task_self(), &data, AlignToPageSize(size),
-                           VM_FLAGS_ANYWHERE);
-  ABSL_LOG_IF(FATAL, error != KERN_SUCCESS)
+  if (size == 0) {
+    return nullptr;
+  }
+  const size_t aligned_size = AlignToPageSize(size);
+  ABSL_LOG_IF(FATAL, aligned_size < size)
+      << "Tensor virtual memory size overflow.";
+  // Use mmap/munmap instead of vm_allocate/vm_deallocate so ThreadSanitizer
+  // on Darwin tracks virtual memory reuse across threads.
+  void* data = mmap(nullptr, aligned_size, PROT_READ | PROT_WRITE,
+                    MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  ABSL_PCHECK(data != MAP_FAILED)
       << "Can't allocate virtual memory for Tensor.";
-  return reinterpret_cast<void*>(data);
+  return data;
 }
 
 void DeallocateVirtualMemory(void* pointer, size_t size) {
-  vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(pointer),
-                size);
+  if (pointer != nullptr && size > 0) {
+    ABSL_PCHECK(munmap(pointer, size) == 0)
+        << "Can't deallocate virtual memory for Tensor.";
+  }
 }
 }  // namespace
 
