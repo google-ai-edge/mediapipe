@@ -13,8 +13,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ==============================================================================*/
 
-#ifndef MEDIAPIPE_TASKS_C_VISION_VIDEO_TRACKER_VIDEO_TRACKER_H_
-#define MEDIAPIPE_TASKS_C_VISION_VIDEO_TRACKER_VIDEO_TRACKER_H_
+#ifndef MEDIAPIPE_TASKS_C_VISION_MASK_TRACKER_MASK_TRACKER_H_
+#define MEDIAPIPE_TASKS_C_VISION_MASK_TRACKER_MASK_TRACKER_H_
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -30,37 +30,37 @@ limitations under the License.
 extern "C" {
 #endif
 
-// C API for the VideoTracker task.
+// C API for the MaskTracker task.
 
-typedef struct MpVideoTrackerInternal* MpVideoTrackerPtr;
+typedef struct MpMaskTrackerInternal* MpMaskTrackerPtr;
 
 // Output mask type.
-enum MpVideoTrackerMaskType {
-  // No masks, only per-object metadata (`MpVideoTrackerResult::masks_count`
+enum MpMaskTrackerMaskType {
+  // No masks, only per-object metadata (`MpMaskTrackerResult::masks_count`
   // is 0).
-  MP_VIDEO_TRACKER_MASK_TYPE_NONE = 0,
+  MP_MASK_TRACKER_MASK_TYPE_NONE = 0,
   // One binary RGBA8 mask per tracked object (255 = object, R channel).
   // `masks[i]` corresponds to `objects[i]`.
-  MP_VIDEO_TRACKER_MASK_TYPE_OBJECT_MASKS = 1,
+  MP_MASK_TRACKER_MASK_TYPE_OBJECT_MASKS = 1,
   // A single color-coded RGBA8 mask for all objects in `masks[0]` (empty when
   // no objects are tracked). Background pixels are opaque black (0, 0, 0, 255);
-  // object colors come from `MpVideoTrackerOptions::mask_colors`, or default
+  // object colors come from `MpMaskTrackerOptions::mask_colors`, or default
   // to cycling through white, red, green, blue, yellow, cyan, and magenta.
-  MP_VIDEO_TRACKER_MASK_TYPE_CATEGORY_MASK = 2,
+  MP_MASK_TRACKER_MASK_TYPE_CATEGORY_MASK = 2,
   // Packs up to 4 binary masks into the R, G, B, A channels of each RGBA8
   // image, outputting `(objects_count + 3) / 4` images in `masks` (channel
   // `i % 4` of `masks[i / 4]` corresponds to `objects[i]`).
-  MP_VIDEO_TRACKER_MASK_TYPE_PACKED_BINARY_MASKS = 3,
+  MP_MASK_TRACKER_MASK_TYPE_PACKED_BINARY_MASKS = 3,
   // Advanced: raw low-res mask logits from the mask decoder as one VEC32F1
   // (single-channel float32) image per tracked object in `masks` (`masks[i]`
   // corresponds to `objects[i]`). Logits are relative to
-  // `MpVideoTrackerResult::prev_roi`, not `roi`.
-  MP_VIDEO_TRACKER_MASK_TYPE_RAW_LOGITS = 4,
+  // `MpMaskTrackerResult::prev_roi`, not `roi`.
+  MP_MASK_TRACKER_MASK_TYPE_RAW_LOGITS = 4,
 };
 
 // RGBA color with components in [0.0, 1.0], used for
-// `MpVideoTrackerOptions::mask_colors`.
-struct MpVideoTrackerMaskColor {
+// `MpMaskTrackerOptions::mask_colors`.
+struct MpMaskTrackerMaskColor {
   float r;
   float g;
   float b;
@@ -68,10 +68,10 @@ struct MpVideoTrackerMaskColor {
 };
 
 // Metadata for a single tracked object.
-struct MpVideoTrackerTrackedObject {
-  // The id passed to `MpVideoTrackerAddObject()`,
-  // `MpVideoTrackerAddObjectFromMask()` or
-  // `MpVideoTrackerAddObjectFromStrokes()`.
+struct MpMaskTrackerTrackedObject {
+  // The id passed to `MpMaskTrackerAddObject()`,
+  // `MpMaskTrackerAddObjectFromMask()` or
+  // `MpMaskTrackerAddObjectFromStrokes()`.
   int id;
   // Object score logit. Higher is better; negative means the object is lost.
   float score;
@@ -82,12 +82,12 @@ struct MpVideoTrackerTrackedObject {
   struct MpRectF bounding_box;
 };
 
-struct MpVideoTrackerResult {
+struct MpMaskTrackerResult {
   // Metadata for each tracked object.
-  struct MpVideoTrackerTrackedObject* objects;
+  struct MpMaskTrackerTrackedObject* objects;
   uint32_t objects_count;
-  // Output masks in the format configured by `MpVideoTrackerOptions::mask_type`
-  // (empty when `mask_type` is `MP_VIDEO_TRACKER_MASK_TYPE_NONE` or when no
+  // Output masks in the format configured by `MpMaskTrackerOptions::mask_type`
+  // (empty when `mask_type` is `MP_MASK_TRACKER_MASK_TYPE_NONE` or when no
   // objects are tracked).
   MpImagePtr* masks;
   uint32_t masks_count;
@@ -95,7 +95,7 @@ struct MpVideoTrackerResult {
   // coordinates (origin top-left).
   struct MpRectF roi;
   // Region of interest used to process this frame, in normalized coordinates
-  // (origin top-left). `MP_VIDEO_TRACKER_MASK_TYPE_RAW_LOGITS` masks are
+  // (origin top-left). `MP_MASK_TRACKER_MASK_TYPE_RAW_LOGITS` masks are
   // relative to `prev_roi`.
   struct MpRectF prev_roi;
   // Timestamp of the frame the result belongs to, in milliseconds.
@@ -106,7 +106,7 @@ struct MpVideoTrackerResult {
 // At least one of `positive_points`, `negative_points`, or `box` must be
 // set. At most 8 points total are supported; a box counts as 2 points.
 // `MpNormalizedKeypoint::label`, `score`, and `has_score` are ignored.
-struct MpVideoTrackerObjectSelection {
+struct MpMaskTrackerObjectSelection {
   // Points on the object in normalized coordinates (may be null if
   // `positive_points_count` is 0).
   const struct MpNormalizedKeypoint* positive_points;
@@ -123,7 +123,7 @@ struct MpVideoTrackerObjectSelection {
 // A stroke drawn on the image: the line through `points`, or a dot if there is
 // a single point. Points are in normalized coordinates (origin top-left).
 // `MpNormalizedKeypoint::label`, `score`, and `has_score` are ignored.
-struct MpVideoTrackerStroke {
+struct MpMaskTrackerStroke {
   // May be null if `points_count` is 0. A stroke without points is ignored.
   const struct MpNormalizedKeypoint* points;
   uint32_t points_count;
@@ -133,47 +133,47 @@ struct MpVideoTrackerStroke {
 // image. At least one stroke must have a point.
 //
 // CAVEAT: only models with stroke inputs use the strokes as drawn (see
-// `MpVideoTrackerSupportsStrokes()`). Other models, including EdgeTAM, emulate
+// `MpMaskTrackerSupportsStrokes()`). Other models, including EdgeTAM, emulate
 // strokes with up to 8 points sampled along the positive strokes:
 // - The sampled points can select a part of an object where a continuous
 //   stroke would select the whole object.
 // - Negative strokes have no effect, so they cannot remove a part of a
 //   selection, and a selection without a positive stroke is rejected.
-struct MpVideoTrackerStrokeSelection {
+struct MpMaskTrackerStrokeSelection {
   // Strokes that lie on the object (may be null if `positive_strokes_count`
   // is 0).
-  const struct MpVideoTrackerStroke* positive_strokes;
+  const struct MpMaskTrackerStroke* positive_strokes;
   uint32_t positive_strokes_count;
   // Strokes that lie on the background (may be null if
   // `negative_strokes_count` is 0).
-  const struct MpVideoTrackerStroke* negative_strokes;
+  const struct MpMaskTrackerStroke* negative_strokes;
   uint32_t negative_strokes_count;
 };
 
 // LIVE_STREAM result callback. `user_data` is the `result_callback_user_data`
-// pointer passed in `MpVideoTrackerOptions`. When `status != kMpOk`,
+// pointer passed in `MpMaskTrackerOptions`. When `status != kMpOk`,
 // `error_msg` holds a human-readable error message (valid only for the
 // lifetime of the callback; do not pass it to `MpErrorFree()`) and `result` is
 // null. `result` and `image` are only valid for the lifetime of the callback.
-// Called on an internal thread; must not call `MpVideoTrackerClose()`.
-typedef void (*MpVideoTrackerResultCallback)(
+// Called on an internal thread; must not call `MpMaskTrackerClose()`.
+typedef void (*MpMaskTrackerResultCallback)(
     void* user_data, MpStatus status, const char* error_msg,
-    const struct MpVideoTrackerResult* result, MpImagePtr image,
+    const struct MpMaskTrackerResult* result, MpImagePtr image,
     int64_t timestamp_ms);
 
-// Options for configuring a VideoTracker task.
+// Options for configuring a MaskTracker task.
 //
 // The struct has no default values, in C or in C++: a field that is never
 // written is indeterminate. Zero-initialize the struct (`= {0}` in C, `= {}`
 // in C++) and then set its fields. Note that `running_mode == 0` is invalid
 // (must be set to `MP_RUNNING_MODE_VIDEO` or `MP_RUNNING_MODE_LIVE_STREAM`),
 // and zero-initializing leaves `enable_roi_tracking = false` and
-// `mask_type = MP_VIDEO_TRACKER_MASK_TYPE_NONE` (both different from the C++
+// `mask_type = MP_MASK_TRACKER_MASK_TYPE_NONE` (both different from the C++
 // defaults).
-struct MpVideoTrackerOptions {
+struct MpMaskTrackerOptions {
   // Base options. `model_asset_path`, `model_asset_buffer`, or
   // `file_descriptor` must point to a `.xpak` model package, or to a
-  // MediaPipe `.task` bundle that contains the package as `video_tracker.xpak`.
+  // MediaPipe `.task` bundle that contains the package as `mask_tracker.xpak`.
   // `delegate` selects CPU, GPU or NPU (`npu_dispatch_library_dir` sets the
   // directory of LiteRT NPU dispatch libraries when `delegate` is
   // `MP_DELEGATE_NPU`).
@@ -183,12 +183,12 @@ struct MpVideoTrackerOptions {
   enum MpRunningMode running_mode;
 
   // Output mask type.
-  enum MpVideoTrackerMaskType mask_type;
+  enum MpMaskTrackerMaskType mask_type;
 
-  // Optional per-object colors for `MP_VIDEO_TRACKER_MASK_TYPE_CATEGORY_MASK`
+  // Optional per-object colors for `MP_MASK_TRACKER_MASK_TYPE_CATEGORY_MASK`
   // (RGBA in [0.0, 1.0]). May be null if `mask_colors_count` is 0, in which
   // case a default palette is used. Ignored for other mask types.
-  const struct MpVideoTrackerMaskColor* mask_colors;
+  const struct MpMaskTrackerMaskColor* mask_colors;
   uint32_t mask_colors_count;
 
   // Tracks a region of interest around the objects. Recommended.
@@ -203,10 +203,10 @@ struct MpVideoTrackerOptions {
   const char* cache_dir;
 
   // LIVE_STREAM only.
-  MpVideoTrackerResultCallback result_callback;
+  MpMaskTrackerResultCallback result_callback;
 
   // Pointer passed as `user_data` to every invocation of `result_callback`.
-  // May be null. Must remain valid until `MpVideoTrackerClose()` returns.
+  // May be null. Must remain valid until `MpMaskTrackerClose()` returns.
   void* result_callback_user_data;
 };
 
@@ -214,48 +214,48 @@ struct MpVideoTrackerOptions {
 // non-null pointer to a `char*`, which is populated with a newly-allocated
 // error message on failure. Free it with `MpErrorFree()`.
 MP_EXPORT MpStatus
-MpVideoTrackerCreate(const struct MpVideoTrackerOptions* options,
-                     MpVideoTrackerPtr* tracker, char** error_msg);
+MpMaskTrackerCreate(const struct MpMaskTrackerOptions* options,
+                    MpMaskTrackerPtr* tracker, char** error_msg);
 
 // Starts tracking a new object with the given unique `id`, beginning with the
 // next frame, using points and/or a bounding box.
-MP_EXPORT MpStatus MpVideoTrackerAddObject(
-    MpVideoTrackerPtr tracker, int id,
-    const struct MpVideoTrackerObjectSelection* selection, char** error_msg);
+MP_EXPORT MpStatus MpMaskTrackerAddObject(
+    MpMaskTrackerPtr tracker, int id,
+    const struct MpMaskTrackerObjectSelection* selection, char** error_msg);
 
 // Starts tracking a new object with the given unique `id`, beginning with the
 // next frame, using an 8-bit GRAY8, SRGB, or SRGBA binary mask (non-zero in
 // channel 0 = object). The image is not retained after the call returns.
-MP_EXPORT MpStatus MpVideoTrackerAddObjectFromMask(MpVideoTrackerPtr tracker,
-                                                   int id, MpImagePtr mask,
-                                                   char** error_msg);
+MP_EXPORT MpStatus MpMaskTrackerAddObjectFromMask(MpMaskTrackerPtr tracker,
+                                                  int id, MpImagePtr mask,
+                                                  char** error_msg);
 
 // Starts tracking a new object with the given unique `id`, beginning with the
 // next frame, using strokes with at least one positive stroke.
 //
 // CAVEAT: models without stroke inputs, including EdgeTAM, only emulate strokes
 // with points sampled along the positive strokes, and ignore negative strokes.
-// See `MpVideoTrackerStrokeSelection` and `MpVideoTrackerSupportsStrokes()`.
-MP_EXPORT MpStatus MpVideoTrackerAddObjectFromStrokes(
-    MpVideoTrackerPtr tracker, int id,
-    const struct MpVideoTrackerStrokeSelection* strokes, char** error_msg);
+// See `MpMaskTrackerStrokeSelection` and `MpMaskTrackerSupportsStrokes()`.
+MP_EXPORT MpStatus MpMaskTrackerAddObjectFromStrokes(
+    MpMaskTrackerPtr tracker, int id,
+    const struct MpMaskTrackerStrokeSelection* strokes, char** error_msg);
 
 // Restarts tracking the object with the given `id` from new points and/or a
 // bounding box, beginning with the next frame. The object keeps its `id` and
 // its place in the results. Returns `kMpNotFound` if `id` is not tracked.
-MP_EXPORT MpStatus MpVideoTrackerUpdateObject(
-    MpVideoTrackerPtr tracker, int id,
-    const struct MpVideoTrackerObjectSelection* selection, char** error_msg);
+MP_EXPORT MpStatus MpMaskTrackerUpdateObject(
+    MpMaskTrackerPtr tracker, int id,
+    const struct MpMaskTrackerObjectSelection* selection, char** error_msg);
 
-// Like `MpVideoTrackerUpdateObject()`, with a mask as in
-// `MpVideoTrackerAddObjectFromMask()`.
-MP_EXPORT MpStatus MpVideoTrackerUpdateObjectFromMask(MpVideoTrackerPtr tracker,
-                                                      int id, MpImagePtr mask,
-                                                      char** error_msg);
+// Like `MpMaskTrackerUpdateObject()`, with a mask as in
+// `MpMaskTrackerAddObjectFromMask()`.
+MP_EXPORT MpStatus MpMaskTrackerUpdateObjectFromMask(MpMaskTrackerPtr tracker,
+                                                     int id, MpImagePtr mask,
+                                                     char** error_msg);
 
-// Like `MpVideoTrackerUpdateObject()`, with strokes.
+// Like `MpMaskTrackerUpdateObject()`, with strokes.
 //
-// With a model that has stroke inputs (see `MpVideoTrackerSupportsStrokes()`),
+// With a model that has stroke inputs (see `MpMaskTrackerSupportsStrokes()`),
 // the strokes refine the latest mask of the object instead of restarting it:
 // positive strokes add to it, negative strokes remove from it. Pass all strokes
 // of the current gesture, e.g. a stroke as it grows while the user draws it,
@@ -265,50 +265,50 @@ MP_EXPORT MpStatus MpVideoTrackerUpdateObjectFromMask(MpVideoTrackerPtr tracker,
 // mask. They restart tracking from points sampled along the positive strokes:
 // negative strokes have no effect, so strokes cannot remove a part of the
 // object.
-MP_EXPORT MpStatus MpVideoTrackerUpdateObjectFromStrokes(
-    MpVideoTrackerPtr tracker, int id,
-    const struct MpVideoTrackerStrokeSelection* strokes, char** error_msg);
+MP_EXPORT MpStatus MpMaskTrackerUpdateObjectFromStrokes(
+    MpMaskTrackerPtr tracker, int id,
+    const struct MpMaskTrackerStrokeSelection* strokes, char** error_msg);
 
 // Sets `supports_strokes` to whether the model has stroke inputs. If so,
 // strokes are used as drawn, and strokes passed to
-// `MpVideoTrackerUpdateObjectFromStrokes()` refine the latest mask of the
+// `MpMaskTrackerUpdateObjectFromStrokes()` refine the latest mask of the
 // object. Otherwise (e.g. EdgeTAM) strokes are emulated with points sampled
 // along the positive strokes, with the limits described at
-// `MpVideoTrackerStrokeSelection`.
-MP_EXPORT MpStatus MpVideoTrackerSupportsStrokes(MpVideoTrackerPtr tracker,
-                                                 bool* supports_strokes,
-                                                 char** error_msg);
+// `MpMaskTrackerStrokeSelection`.
+MP_EXPORT MpStatus MpMaskTrackerSupportsStrokes(MpMaskTrackerPtr tracker,
+                                                bool* supports_strokes,
+                                                char** error_msg);
 
 // Stops tracking the object with the given `id`.
-MP_EXPORT MpStatus MpVideoTrackerRemoveObject(MpVideoTrackerPtr tracker, int id,
-                                              char** error_msg);
+MP_EXPORT MpStatus MpMaskTrackerRemoveObject(MpMaskTrackerPtr tracker, int id,
+                                             char** error_msg);
 
 // Stops tracking all objects and resets the internal tracking state, including
 // the timestamp monotonicity watermark so a new clip can start from timestamp
 // 0.
 //
 // In `MP_RUNNING_MODE_LIVE_STREAM` mode, any pending or in-flight frames
-// submitted before `MpVideoTrackerReset()` are dropped without invoking
-// `result_callback`, and `MpVideoTrackerReset()` waits for any currently
+// submitted before `MpMaskTrackerReset()` are dropped without invoking
+// `result_callback`, and `MpMaskTrackerReset()` waits for any currently
 // executing `result_callback` to return (unless called from inside
 // `result_callback`).
-MP_EXPORT MpStatus MpVideoTrackerReset(MpVideoTrackerPtr tracker,
-                                       char** error_msg);
+MP_EXPORT MpStatus MpMaskTrackerReset(MpMaskTrackerPtr tracker,
+                                      char** error_msg);
 
 // VIDEO mode: tracks the objects in `image`. On success, `result` must be
-// released with `MpVideoTrackerCloseResult()`.
-MP_EXPORT MpStatus MpVideoTrackerTrackForVideo(
-    MpVideoTrackerPtr tracker, MpImagePtr image, int64_t timestamp_ms,
-    struct MpVideoTrackerResult* result, char** error_msg);
+// released with `MpMaskTrackerCloseResult()`.
+MP_EXPORT MpStatus MpMaskTrackerTrackForVideo(
+    MpMaskTrackerPtr tracker, MpImagePtr image, int64_t timestamp_ms,
+    struct MpMaskTrackerResult* result, char** error_msg);
 
 // LIVE_STREAM mode: queues `image`; the result is passed to `result_callback`.
-MP_EXPORT MpStatus MpVideoTrackerTrackAsync(MpVideoTrackerPtr tracker,
-                                            MpImagePtr image,
-                                            int64_t timestamp_ms,
-                                            char** error_msg);
+MP_EXPORT MpStatus MpMaskTrackerTrackAsync(MpMaskTrackerPtr tracker,
+                                           MpImagePtr image,
+                                           int64_t timestamp_ms,
+                                           char** error_msg);
 
 // Frees the memory owned by `result`.
-MP_EXPORT void MpVideoTrackerCloseResult(struct MpVideoTrackerResult* result);
+MP_EXPORT void MpMaskTrackerCloseResult(struct MpMaskTrackerResult* result);
 
 // Shuts down and frees the tracker. In live stream mode, waits for the frame
 // being processed and its `result_callback`; a pending frame that is not being
@@ -319,11 +319,11 @@ MP_EXPORT void MpVideoTrackerCloseResult(struct MpVideoTrackerResult* result);
 // except when called from inside `result_callback`, which returns
 // `kMpFailedPrecondition` without freeing `tracker` so the caller can close it
 // from outside the callback.
-MP_EXPORT MpStatus MpVideoTrackerClose(MpVideoTrackerPtr tracker,
-                                       char** error_msg);
+MP_EXPORT MpStatus MpMaskTrackerClose(MpMaskTrackerPtr tracker,
+                                      char** error_msg);
 
 #ifdef __cplusplus
 }  // extern "C"
 #endif
 
-#endif  // MEDIAPIPE_TASKS_C_VISION_VIDEO_TRACKER_VIDEO_TRACKER_H_
+#endif  // MEDIAPIPE_TASKS_C_VISION_MASK_TRACKER_MASK_TRACKER_H_

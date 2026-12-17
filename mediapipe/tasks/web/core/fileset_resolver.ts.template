@@ -23,7 +23,7 @@ export type {CrossOriginStorageScope, WasmFileset};
 
 /** The categories of tasks supported by MediaPipe. */
 type MediaPipeTaskCategory =
-    'audio'|'decision'|'retrieval'|'text'|'video_tracker'|'vision';
+    'audio'|'decision'|'mask_tracker'|'retrieval'|'text'|'vision';
 
 function createFileset(
     taskName: MediaPipeTaskCategory,
@@ -140,7 +140,7 @@ export class FilesetResolver {
   }
 
   /**
-   * Creates a fileset for the MediaPipe VideoTracker task, which has its own
+   * Creates a fileset for the MediaPipe MaskTracker task, which has its own
    * Wasm files and is not part of the Vision tasks fileset.
    *
    * @export
@@ -149,13 +149,13 @@ export class FilesetResolver {
    *    loaded from the host's root directory.
    * @param useModule Whether to use ES6 Modules for the Wasm files.
    * @return A `WasmFileset` that can be used to initialize the MediaPipe
-   *    VideoTracker task.
+   *    MaskTracker task.
    */
-  static forVideoTracker(
+  static forMaskTracker(
       basePath?: string,
       useModule = false): Promise<WasmFileset> {
     return createFileset(
-        'video_tracker', basePath ?? ``, useModule);
+        'mask_tracker', basePath ?? ``, useModule);
   }
 }
 

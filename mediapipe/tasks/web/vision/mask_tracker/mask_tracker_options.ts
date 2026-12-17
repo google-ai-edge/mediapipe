@@ -21,11 +21,11 @@ import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
 
 export type {NormalizedKeypoint, RectF, WasmFileset};
 
-/** Output mask type for VideoTracker. */
-export type VideoTrackerMaskType = 'NONE' | 'OBJECT_MASKS' | 'CATEGORY_MASK';
+/** Output mask type for MaskTracker. */
+export type MaskTrackerMaskType = 'NONE' | 'OBJECT_MASKS' | 'CATEGORY_MASK';
 
-/** Supported video frame input types for `VideoTracker.trackForVideo()`. */
-export type VideoTrackerImageSource =
+/** Supported video frame input types for `MaskTracker.trackForVideo()`. */
+export type MaskTrackerImageSource =
   | HTMLVideoElement
   | HTMLCanvasElement
   | OffscreenCanvas
@@ -34,9 +34,9 @@ export type VideoTrackerImageSource =
 
 /**
  * An RGBA color with components in [0.0, 1.0] (`[r, g, b, a]`), used for
- * `VideoTrackerOptions.maskColors`.
+ * `MaskTrackerOptions.maskColors`.
  */
-export type VideoTrackerMaskColor = readonly [number, number, number, number];
+export type MaskTrackerMaskColor = readonly [number, number, number, number];
 
 /**
  * Selects an object to track with positive/negative points and/or a box.
@@ -55,7 +55,7 @@ export declare interface ObjectSelection {
  * a single point. `NormalizedKeypoint.label` and `NormalizedKeypoint.score`
  * are ignored.
  */
-export declare interface VideoTrackerStroke {
+export declare interface MaskTrackerStroke {
   readonly points: readonly NormalizedKeypoint[];
 }
 
@@ -64,16 +64,16 @@ export declare interface VideoTrackerStroke {
  * image. At least one stroke must have a point.
  *
  * Only models with stroke inputs use the strokes as drawn (see
- * `VideoTracker.supportsStrokes()`). Other models, including EdgeTAM, emulate
+ * `MaskTracker.supportsStrokes()`). Other models, including EdgeTAM, emulate
  * strokes with up to 8 points sampled along the positive strokes. For them,
  * negative strokes have no effect, and a selection without a positive stroke
  * is rejected.
  */
 export declare interface StrokeSelection {
   /** Strokes that lie on the object. */
-  readonly positiveStrokes?: readonly VideoTrackerStroke[];
+  readonly positiveStrokes?: readonly MaskTrackerStroke[];
   /** Strokes that lie on the background. */
-  readonly negativeStrokes?: readonly VideoTrackerStroke[];
+  readonly negativeStrokes?: readonly MaskTrackerStroke[];
 }
 
 /** A single tracked object in a video frame. */
@@ -89,8 +89,8 @@ export declare interface TrackedObject {
   readonly mask?: ImageData;
 }
 
-/** Tracking result returned by `VideoTracker.trackForVideo()`. */
-export declare interface VideoTrackerResult {
+/** Tracking result returned by `MaskTracker.trackForVideo()`. */
+export declare interface MaskTrackerResult {
   readonly objects: readonly TrackedObject[];
   /**
    * Color-coded RGBA mask of all objects when maskType is CATEGORY_MASK. The
@@ -100,8 +100,8 @@ export declare interface VideoTrackerResult {
   readonly timestampMs: number;
 }
 
-/** Options for the GPU delegate of VideoTracker. */
-export declare interface VideoTrackerGpuOptions {
+/** Options for the GPU delegate of MaskTracker. */
+export declare interface MaskTrackerGpuOptions {
   /**
    * Optional WebGPU device for the GPU delegate. The caller keeps ownership.
    * By default, the tracker creates a device on a hardware GPU.
@@ -110,23 +110,23 @@ export declare interface VideoTrackerGpuOptions {
 }
 
 /**
- * Options for configuring the MediaPipe VideoTracker Web task.
+ * Options for configuring the MediaPipe MaskTracker Web task.
  *
  * `baseOptions` must have the model, a `.task` bundle or an `.xpak` model
  * package, as `modelAssetPath` or `modelAssetBuffer`.
  * `baseOptions.delegate` defaults to 'GPU' (WebGPU).
  */
-export declare interface VideoTrackerOptions extends TaskRunnerOptions {
+export declare interface MaskTrackerOptions extends TaskRunnerOptions {
   /** Options for the GPU delegate. Ignored with the CPU delegate. */
-  readonly gpuOptions?: VideoTrackerGpuOptions;
+  readonly gpuOptions?: MaskTrackerGpuOptions;
   /** Output mask type. Defaults to 'OBJECT_MASKS'. */
-  readonly maskType?: VideoTrackerMaskType;
+  readonly maskType?: MaskTrackerMaskType;
   /**
    * Per-object colors of the 'CATEGORY_MASK' mask. The colors repeat if there
    * are fewer of them than tracked objects. Defaults to white, red, green,
    * blue, yellow, cyan, and magenta. Ignored for other mask types.
    */
-  readonly maskColors?: readonly VideoTrackerMaskColor[];
+  readonly maskColors?: readonly MaskTrackerMaskColor[];
   /** Whether to track an ROI around tracked objects. Defaults to true. */
   readonly enableRoiTracking?: boolean;
 }

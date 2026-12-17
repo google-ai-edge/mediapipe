@@ -172,10 +172,10 @@ final class MediaPipeTasksSPMSmokeTest: XCTestCase {
       return try HolisticLandmarker(options: options)
     }
 
-    verifyTaskInit(name: "VideoTracker", domain: "Vision") {
-      var options = VideoTrackerOptions()
+    verifyTaskInit(name: "MaskTracker", domain: "Vision") {
+      var options = MaskTrackerOptions()
       options.baseOptions.modelAssetPath = dummyPath
-      return try VideoTracker(options: options)
+      return try MaskTracker(options: options)
     }
   }
 

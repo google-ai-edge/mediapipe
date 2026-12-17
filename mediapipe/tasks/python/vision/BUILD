@@ -309,8 +309,8 @@ py_library(
 )
 
 py_library(
-    name = "video_tracker",
-    srcs = ["video_tracker.py"],
+    name = "mask_tracker",
+    srcs = ["mask_tracker.py"],
     deps = [
         "//mediapipe/tasks/python/components/containers:keypoint",
         "//mediapipe/tasks/python/components/containers:keypoint_c",

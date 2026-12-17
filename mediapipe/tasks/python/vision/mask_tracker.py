@@ -11,7 +11,7 @@
 # WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 # See the License for the specific language governing permissions and
 # limitations under the License.
-"""MediaPipe video tracker task."""
+"""MediaPipe mask tracker task."""
 
 from __future__ import annotations
 
@@ -44,8 +44,8 @@ _CFunction = mediapipe_c_utils.CFunction
 _CStatusFunction = mediapipe_c_utils.CStatusFunction
 
 
-class MpVideoTrackerMaskColorC(ctypes.Structure):
-  """C types for MpVideoTrackerMaskColor."""
+class MpMaskTrackerMaskColorC(ctypes.Structure):
+  """C types for MpMaskTrackerMaskColor."""
 
   _fields_ = [
       ('r', ctypes.c_float),
@@ -55,8 +55,8 @@ class MpVideoTrackerMaskColorC(ctypes.Structure):
   ]
 
 
-class MpVideoTrackerTrackedObjectC(ctypes.Structure):
-  """C types for MpVideoTrackerTrackedObject."""
+class MpMaskTrackerTrackedObjectC(ctypes.Structure):
+  """C types for MpMaskTrackerTrackedObject."""
 
   _fields_ = [
       ('id', ctypes.c_int),
@@ -66,11 +66,11 @@ class MpVideoTrackerTrackedObjectC(ctypes.Structure):
   ]
 
 
-class MpVideoTrackerResultC(ctypes.Structure):
-  """C types for MpVideoTrackerResult."""
+class MpMaskTrackerResultC(ctypes.Structure):
+  """C types for MpMaskTrackerResult."""
 
   _fields_ = [
-      ('objects', ctypes.POINTER(MpVideoTrackerTrackedObjectC)),
+      ('objects', ctypes.POINTER(MpMaskTrackerTrackedObjectC)),
       ('objects_count', ctypes.c_uint32),
       ('masks', ctypes.POINTER(ctypes.c_void_p)),
       ('masks_count', ctypes.c_uint32),
@@ -80,8 +80,8 @@ class MpVideoTrackerResultC(ctypes.Structure):
   ]
 
 
-class MpVideoTrackerObjectSelectionC(ctypes.Structure):
-  """C types for MpVideoTrackerObjectSelection."""
+class MpMaskTrackerObjectSelectionC(ctypes.Structure):
+  """C types for MpMaskTrackerObjectSelection."""
 
   _fields_ = [
       (
@@ -99,8 +99,8 @@ class MpVideoTrackerObjectSelectionC(ctypes.Structure):
   ]
 
 
-class MpVideoTrackerStrokeC(ctypes.Structure):
-  """C types for MpVideoTrackerStroke."""
+class MpMaskTrackerStrokeC(ctypes.Structure):
+  """C types for MpMaskTrackerStroke."""
 
   _fields_ = [
       ('points', ctypes.POINTER(keypoint_c_module.MpNormalizedKeypointC)),
@@ -108,13 +108,13 @@ class MpVideoTrackerStrokeC(ctypes.Structure):
   ]
 
 
-class MpVideoTrackerStrokeSelectionC(ctypes.Structure):
-  """C types for MpVideoTrackerStrokeSelection."""
+class MpMaskTrackerStrokeSelectionC(ctypes.Structure):
+  """C types for MpMaskTrackerStrokeSelection."""
 
   _fields_ = [
-      ('positive_strokes', ctypes.POINTER(MpVideoTrackerStrokeC)),
+      ('positive_strokes', ctypes.POINTER(MpMaskTrackerStrokeC)),
       ('positive_strokes_count', ctypes.c_uint32),
-      ('negative_strokes', ctypes.POINTER(MpVideoTrackerStrokeC)),
+      ('negative_strokes', ctypes.POINTER(MpMaskTrackerStrokeC)),
       ('negative_strokes_count', ctypes.c_uint32),
   ]
 
@@ -124,20 +124,20 @@ _C_TYPES_RESULT_CALLBACK = ctypes.CFUNCTYPE(
     ctypes.c_void_p,  # user_data
     ctypes.c_int32,  # MpStatus
     ctypes.c_char_p,  # error_msg
-    ctypes.POINTER(MpVideoTrackerResultC),
+    ctypes.POINTER(MpMaskTrackerResultC),
     ctypes.c_void_p,  # MpImagePtr
     ctypes.c_int64,  # timestamp_ms
 )
 
 
-class MpVideoTrackerOptionsC(ctypes.Structure):
-  """C types for MpVideoTrackerOptions."""
+class MpMaskTrackerOptionsC(ctypes.Structure):
+  """C types for MpMaskTrackerOptions."""
 
   _fields_ = [
       ('base_options', base_options_c.MpBaseOptionsC),
       ('running_mode', ctypes.c_int),
       ('mask_type', ctypes.c_int),
-      ('mask_colors', ctypes.POINTER(MpVideoTrackerMaskColorC)),
+      ('mask_colors', ctypes.POINTER(MpMaskTrackerMaskColorC)),
       ('mask_colors_count', ctypes.c_uint32),
       ('enable_roi_tracking', ctypes.c_bool),
       ('cache_dir', ctypes.c_char_p),
@@ -151,46 +151,22 @@ class MpVideoTrackerOptionsC(ctypes.Structure):
 # `pyrefly: ignore[missing-attribute]`.
 _CTYPES_SIGNATURES = (
     _CStatusFunction(
-        'MpVideoTrackerCreate',
+        'MpMaskTrackerCreate',
         (
-            ctypes.POINTER(MpVideoTrackerOptionsC),
+            ctypes.POINTER(MpMaskTrackerOptionsC),
             ctypes.POINTER(ctypes.c_void_p),
         ),
     ),
     _CStatusFunction(
-        'MpVideoTrackerAddObject',
+        'MpMaskTrackerAddObject',
         (
             ctypes.c_void_p,
             ctypes.c_int,
-            ctypes.POINTER(MpVideoTrackerObjectSelectionC),
+            ctypes.POINTER(MpMaskTrackerObjectSelectionC),
         ),
     ),
     _CStatusFunction(
-        'MpVideoTrackerAddObjectFromMask',
-        (
-            ctypes.c_void_p,
-            ctypes.c_int,
-            ctypes.c_void_p,
-        ),
-    ),
-    _CStatusFunction(
-        'MpVideoTrackerAddObjectFromStrokes',
-        (
-            ctypes.c_void_p,
-            ctypes.c_int,
-            ctypes.POINTER(MpVideoTrackerStrokeSelectionC),
-        ),
-    ),
-    _CStatusFunction(
-        'MpVideoTrackerUpdateObject',
-        (
-            ctypes.c_void_p,
-            ctypes.c_int,
-            ctypes.POINTER(MpVideoTrackerObjectSelectionC),
-        ),
-    ),
-    _CStatusFunction(
-        'MpVideoTrackerUpdateObjectFromMask',
+        'MpMaskTrackerAddObjectFromMask',
         (
             ctypes.c_void_p,
             ctypes.c_int,
@@ -198,42 +174,66 @@ _CTYPES_SIGNATURES = (
         ),
     ),
     _CStatusFunction(
-        'MpVideoTrackerUpdateObjectFromStrokes',
+        'MpMaskTrackerAddObjectFromStrokes',
         (
             ctypes.c_void_p,
             ctypes.c_int,
-            ctypes.POINTER(MpVideoTrackerStrokeSelectionC),
+            ctypes.POINTER(MpMaskTrackerStrokeSelectionC),
         ),
     ),
     _CStatusFunction(
-        'MpVideoTrackerSupportsStrokes',
+        'MpMaskTrackerUpdateObject',
+        (
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.POINTER(MpMaskTrackerObjectSelectionC),
+        ),
+    ),
+    _CStatusFunction(
+        'MpMaskTrackerUpdateObjectFromMask',
+        (
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.c_void_p,
+        ),
+    ),
+    _CStatusFunction(
+        'MpMaskTrackerUpdateObjectFromStrokes',
+        (
+            ctypes.c_void_p,
+            ctypes.c_int,
+            ctypes.POINTER(MpMaskTrackerStrokeSelectionC),
+        ),
+    ),
+    _CStatusFunction(
+        'MpMaskTrackerSupportsStrokes',
         (
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_bool),
         ),
     ),
     _CStatusFunction(
-        'MpVideoTrackerRemoveObject',
+        'MpMaskTrackerRemoveObject',
         (
             ctypes.c_void_p,
             ctypes.c_int,
         ),
     ),
     _CStatusFunction(
-        'MpVideoTrackerReset',
+        'MpMaskTrackerReset',
         (ctypes.c_void_p,),
     ),
     _CStatusFunction(
-        'MpVideoTrackerTrackForVideo',
+        'MpMaskTrackerTrackForVideo',
         (
             ctypes.c_void_p,
             ctypes.c_void_p,
             ctypes.c_int64,
-            ctypes.POINTER(MpVideoTrackerResultC),
+            ctypes.POINTER(MpMaskTrackerResultC),
         ),
     ),
     _CStatusFunction(
-        'MpVideoTrackerTrackAsync',
+        'MpMaskTrackerTrackAsync',
         (
             ctypes.c_void_p,
             ctypes.c_void_p,
@@ -241,19 +241,19 @@ _CTYPES_SIGNATURES = (
         ),
     ),
     _CFunction(
-        'MpVideoTrackerCloseResult',
-        [ctypes.POINTER(MpVideoTrackerResultC)],
+        'MpMaskTrackerCloseResult',
+        [ctypes.POINTER(MpMaskTrackerResultC)],
         None,
     ),
     _CStatusFunction(
-        'MpVideoTrackerClose',
+        'MpMaskTrackerClose',
         (ctypes.c_void_p,),
     ),
 )
 
 
-class VideoTrackerMaskType(enum.IntEnum):
-  """Output mask format for `VideoTracker`."""
+class MaskTrackerMaskType(enum.IntEnum):
+  """Output mask format for `MaskTracker`."""
 
   NONE = 0
   OBJECT_MASKS = 1
@@ -285,7 +285,7 @@ class ObjectSelection:
 
   @doc_controls.do_not_generate_docs
   @contextlib.contextmanager
-  def as_ctypes(self) -> Iterator[MpVideoTrackerObjectSelectionC]:
+  def as_ctypes(self) -> Iterator[MpMaskTrackerObjectSelectionC]:
     """Yields the C form of this selection while keeping its buffers alive."""
     c_positive_points = _to_c_keypoints(self.positive_points)
     c_negative_points = _to_c_keypoints(self.negative_points)
@@ -295,7 +295,7 @@ class ObjectSelection:
         if self.box is not None
         else rect_c_module.MpRectFC()
     )
-    yield MpVideoTrackerObjectSelectionC(
+    yield MpMaskTrackerObjectSelectionC(
         positive_points=c_positive_points,
         positive_points_count=len(self.positive_points),
         negative_points=c_negative_points,
@@ -319,10 +319,10 @@ class Stroke:
 
   @doc_controls.do_not_generate_docs
   @contextlib.contextmanager
-  def as_ctypes(self) -> Iterator[MpVideoTrackerStrokeC]:
+  def as_ctypes(self) -> Iterator[MpMaskTrackerStrokeC]:
     """Yields the C form of this stroke while keeping its points alive."""
     c_points = _to_c_keypoints(self.points)
-    yield MpVideoTrackerStrokeC(
+    yield MpMaskTrackerStrokeC(
         points=c_points,
         points_count=len(self.points),
     )
@@ -335,7 +335,7 @@ class StrokeSelection:
   At least one stroke must have a point.
 
   Models with stroke inputs use the strokes as drawn (see
-  `VideoTracker.supports_strokes`). Other models, including EdgeTAM, emulate
+  `MaskTracker.supports_strokes`). Other models, including EdgeTAM, emulate
   strokes with up to 8 points sampled along the positive strokes: the points can
   select a part of an object where a continuous stroke would select the whole
   object, negative strokes have no effect, and a selection without a positive
@@ -353,21 +353,21 @@ class StrokeSelection:
   def _to_c_strokes(
       strokes: Sequence[Stroke],
       stack: contextlib.ExitStack,
-  ) -> ctypes.Array[MpVideoTrackerStrokeC] | None:
+  ) -> ctypes.Array[MpMaskTrackerStrokeC] | None:
     if not strokes:
       return None
-    return (MpVideoTrackerStrokeC * len(strokes))(
+    return (MpMaskTrackerStrokeC * len(strokes))(
         *(stack.enter_context(stroke.as_ctypes()) for stroke in strokes)
     )
 
   @doc_controls.do_not_generate_docs
   @contextlib.contextmanager
-  def as_ctypes(self) -> Iterator[MpVideoTrackerStrokeSelectionC]:
+  def as_ctypes(self) -> Iterator[MpMaskTrackerStrokeSelectionC]:
     """Yields the C form of this selection while keeping its buffers alive."""
     with contextlib.ExitStack() as stack:
       c_positive_strokes = self._to_c_strokes(self.positive_strokes, stack)
       c_negative_strokes = self._to_c_strokes(self.negative_strokes, stack)
-      yield MpVideoTrackerStrokeSelectionC(
+      yield MpMaskTrackerStrokeSelectionC(
           positive_strokes=c_positive_strokes,
           positive_strokes_count=len(self.positive_strokes),
           negative_strokes=c_negative_strokes,
@@ -406,13 +406,13 @@ def _to_c_keypoints(
 
 
 @dataclasses.dataclass
-class VideoTrackerResult:
+class MaskTrackerResult:
   """Tracking output for a single video frame.
 
   Attributes:
     objects: Tracked objects for this frame.
     masks: Output masks in the format configured by
-      `VideoTrackerOptions.mask_type` (empty when `mask_type` is `NONE` or when
+      `MaskTrackerOptions.mask_type` (empty when `mask_type` is `NONE` or when
       no objects are tracked).
     roi: Region of interest used for tracking the next frame, in normalized
       coordinates.
@@ -429,8 +429,8 @@ class VideoTrackerResult:
 
   @classmethod
   @doc_controls.do_not_generate_docs
-  def from_ctypes(cls, c_result: MpVideoTrackerResultC) -> VideoTrackerResult:
-    """Creates a `VideoTrackerResult` from a ctypes `MpVideoTrackerResultC`."""
+  def from_ctypes(cls, c_result: MpMaskTrackerResultC) -> MaskTrackerResult:
+    """Creates a `MaskTrackerResult` from a ctypes `MpMaskTrackerResultC`."""
     objects = [
         TrackedObject(
             id=int(c_result.objects[i].id),
@@ -455,13 +455,13 @@ class VideoTrackerResult:
 
 
 @dataclasses.dataclass
-class VideoTrackerOptions:
-  """Options for configuring a `VideoTracker` task.
+class MaskTrackerOptions:
+  """Options for configuring a `MaskTracker` task.
 
   Attributes:
-    base_options: Base options for the video tracker task. `model_asset_path` or
+    base_options: Base options for the mask tracker task. `model_asset_path` or
       `model_asset_buffer` must point to a `.xpak` model package or a MediaPipe
-      `.task` bundle containing `video_tracker.xpak`.
+      `.task` bundle containing `mask_tracker.xpak`.
     running_mode: Running mode of the task (`VIDEO` or `LIVE_STREAM`). Defaults
       to `VIDEO`.
     mask_type: Output mask type. Defaults to `OBJECT_MASKS`.
@@ -483,16 +483,16 @@ class VideoTrackerOptions:
 
   base_options: _BaseOptions
   running_mode: _RunningMode = _RunningMode.VIDEO
-  mask_type: VideoTrackerMaskType = VideoTrackerMaskType.OBJECT_MASKS
+  mask_type: MaskTrackerMaskType = MaskTrackerMaskType.OBJECT_MASKS
   mask_colors: Sequence[tuple[float, float, float, float]] = ()
   enable_roi_tracking: bool = True
   cache_dir: str | None = None
   result_callback: (
-      Callable[[VideoTrackerResult, image_module.Image, int], None] | None
+      Callable[[MaskTrackerResult, image_module.Image, int], None] | None
   ) = None
 
 
-class VideoTracker:
+class MaskTracker:
   """Tracks selected objects across video frames or a live stream."""
 
   _lib: serial_dispatcher.SerialDispatcher
@@ -507,11 +507,11 @@ class VideoTracker:
       dispatcher: _AsyncResultDispatcher,
       async_callback: _C_TYPES_RESULT_CALLBACK,
   ) -> None:
-    """Initializes the `VideoTracker` instance.
+    """Initializes the `MaskTracker` instance.
 
     Args:
-      lib: The dispatch library to use for the video tracker.
-      handle: The C pointer to the video tracker.
+      lib: The dispatch library to use for the mask tracker.
+      handle: The C pointer to the mask tracker.
       dispatcher: The async result handler for live stream mode.
       async_callback: The C callback wrapper kept alive for the tracker.
     """
@@ -521,34 +521,34 @@ class VideoTracker:
     self._async_callback = async_callback
 
   @classmethod
-  def create_from_model_path(cls, model_path: str) -> VideoTracker:
-    """Creates a `VideoTracker` in `VIDEO` mode with default options.
+  def create_from_model_path(cls, model_path: str) -> MaskTracker:
+    """Creates a `MaskTracker` in `VIDEO` mode with default options.
 
     Args:
       model_path: Path to a `.task` bundle or `.xpak` model package.
 
     Returns:
-      A `VideoTracker` instance configured for `VIDEO` mode.
+      A `MaskTracker` instance configured for `VIDEO` mode.
 
     Raises:
       ValueError: If the model path or options are invalid.
       RuntimeError: If tracker initialization fails.
     """
-    options = VideoTrackerOptions(
+    options = MaskTrackerOptions(
         base_options=_BaseOptions(model_asset_path=model_path),
         running_mode=_RunningMode.VIDEO,
     )
     return cls.create_from_options(options)
 
   @classmethod
-  def create_from_options(cls, options: VideoTrackerOptions) -> VideoTracker:
-    """Creates a `VideoTracker` from the given options.
+  def create_from_options(cls, options: MaskTrackerOptions) -> MaskTracker:
+    """Creates a `MaskTracker` from the given options.
 
     Args:
-      options: Configuration options for the video tracker task.
+      options: Configuration options for the mask tracker task.
 
     Returns:
-      A `VideoTracker` instance.
+      A `MaskTracker` instance.
 
     Raises:
       ValueError: If `options` are invalid (for example, unsupported running
@@ -560,7 +560,7 @@ class VideoTracker:
         _RunningMode.LIVE_STREAM,
     ):
       raise ValueError(
-          'VideoTracker only supports VIDEO and LIVE_STREAM running modes, '
+          'MaskTracker only supports VIDEO and LIVE_STREAM running modes, '
           f'got {options.running_mode}.'
       )
     # validate_running_mode() is annotated for the packet callbacks of the
@@ -574,11 +574,11 @@ class VideoTracker:
     # ctypes.POINTER() returns a type at runtime, which Pyrefly does not
     # accept in an annotation.
     def convert_result(
-        c_result_ptr: ctypes.POINTER(MpVideoTrackerResultC),  # pyrefly: ignore[invalid-annotation]
+        c_result_ptr: ctypes.POINTER(MpMaskTrackerResultC),  # pyrefly: ignore[invalid-annotation]
         image_ptr: ctypes.c_void_p,
         timestamp_ms: int,
-    ) -> tuple[VideoTrackerResult, image_module.Image, int]:
-      py_result = VideoTrackerResult.from_ctypes(c_result_ptr[0])
+    ) -> tuple[MaskTrackerResult, image_module.Image, int]:
+      py_result = MaskTrackerResult.from_ctypes(c_result_ptr[0])
       py_image = image_module.Image.create_from_ctypes(image_ptr)
       return (py_result, py_image, timestamp_ms)
 
@@ -586,14 +586,14 @@ class VideoTracker:
     c_callback = dispatcher.wrap_callback(
         options.result_callback, _C_TYPES_RESULT_CALLBACK
     )
-    # Keep `c_mask_colors` alive until `MpVideoTrackerCreate` returns.
+    # Keep `c_mask_colors` alive until `MpMaskTrackerCreate` returns.
     if options.mask_colors:
-      c_mask_colors = (MpVideoTrackerMaskColorC * len(options.mask_colors))(*(
-          MpVideoTrackerMaskColorC(r=r, g=g, b=b, a=a)
+      c_mask_colors = (MpMaskTrackerMaskColorC * len(options.mask_colors))(*(
+          MpMaskTrackerMaskColorC(r=r, g=g, b=b, a=a)
           for r, g, b, a in options.mask_colors
       ))
       c_mask_colors_ptr = ctypes.cast(
-          c_mask_colors, ctypes.POINTER(MpVideoTrackerMaskColorC)
+          c_mask_colors, ctypes.POINTER(MpMaskTrackerMaskColorC)
       )
     else:
       c_mask_colors = None
@@ -601,7 +601,7 @@ class VideoTracker:
     c_cache_dir = (
         options.cache_dir.encode('utf-8') if options.cache_dir else None
     )
-    c_options = MpVideoTrackerOptionsC(
+    c_options = MpMaskTrackerOptionsC(
         base_options=options.base_options.to_ctypes(),
         running_mode=options.running_mode.ctype,
         mask_type=int(options.mask_type),
@@ -614,7 +614,7 @@ class VideoTracker:
     )
     tracker_handle = ctypes.c_void_p()
     try:
-      lib.MpVideoTrackerCreate(  # pyrefly: ignore[missing-attribute]
+      lib.MpMaskTrackerCreate(  # pyrefly: ignore[missing-attribute]
           ctypes.byref(c_options), ctypes.byref(tracker_handle)
       )
     except Exception:
@@ -636,7 +636,7 @@ class VideoTracker:
       RuntimeError: If the tracker is closed.
     """
     if not self._handle:
-      raise RuntimeError('VideoTracker is closed.')
+      raise RuntimeError('MaskTracker is closed.')
     return self._handle
 
   def add_object(self, object_id: int, selection: ObjectSelection) -> None:
@@ -655,7 +655,7 @@ class VideoTracker:
     handle = self._open_handle()
     with selection.as_ctypes() as c_selection:
       # Bound at runtime by SerialDispatcher.
-      self._lib.MpVideoTrackerAddObject(  # pyrefly: ignore[missing-attribute]
+      self._lib.MpMaskTrackerAddObject(  # pyrefly: ignore[missing-attribute]
           handle, object_id, ctypes.byref(c_selection)
       )
 
@@ -677,7 +677,7 @@ class VideoTracker:
     """
     handle = self._open_handle()
     c_mask = mask._image_ptr  # pylint: disable=protected-access
-    self._lib.MpVideoTrackerAddObjectFromMask(  # pyrefly: ignore[missing-attribute]
+    self._lib.MpMaskTrackerAddObjectFromMask(  # pyrefly: ignore[missing-attribute]
         handle, object_id, c_mask
     )
 
@@ -700,7 +700,7 @@ class VideoTracker:
     handle = self._open_handle()
     with strokes.as_ctypes() as c_strokes:
       # Bound at runtime by SerialDispatcher.
-      self._lib.MpVideoTrackerAddObjectFromStrokes(  # pyrefly: ignore[missing-attribute]
+      self._lib.MpMaskTrackerAddObjectFromStrokes(  # pyrefly: ignore[missing-attribute]
           handle, object_id, ctypes.byref(c_strokes)
       )
 
@@ -721,7 +721,7 @@ class VideoTracker:
     handle = self._open_handle()
     with selection.as_ctypes() as c_selection:
       # Bound at runtime by SerialDispatcher.
-      self._lib.MpVideoTrackerUpdateObject(  # pyrefly: ignore[missing-attribute]
+      self._lib.MpMaskTrackerUpdateObject(  # pyrefly: ignore[missing-attribute]
           handle, object_id, ctypes.byref(c_selection)
       )
 
@@ -744,7 +744,7 @@ class VideoTracker:
     handle = self._open_handle()
     c_mask = mask._image_ptr  # pylint: disable=protected-access
     # Bound at runtime by SerialDispatcher.
-    self._lib.MpVideoTrackerUpdateObjectFromMask(  # pyrefly: ignore[missing-attribute]
+    self._lib.MpMaskTrackerUpdateObjectFromMask(  # pyrefly: ignore[missing-attribute]
         handle, object_id, c_mask
     )
 
@@ -777,7 +777,7 @@ class VideoTracker:
     handle = self._open_handle()
     with strokes.as_ctypes() as c_strokes:
       # Bound at runtime by SerialDispatcher.
-      self._lib.MpVideoTrackerUpdateObjectFromStrokes(  # pyrefly: ignore[missing-attribute]
+      self._lib.MpMaskTrackerUpdateObjectFromStrokes(  # pyrefly: ignore[missing-attribute]
           handle, object_id, ctypes.byref(c_strokes)
       )
 
@@ -795,7 +795,7 @@ class VideoTracker:
     handle = self._open_handle()
     c_supports_strokes = ctypes.c_bool()
     # Bound at runtime by SerialDispatcher.
-    self._lib.MpVideoTrackerSupportsStrokes(  # pyrefly: ignore[missing-attribute]
+    self._lib.MpMaskTrackerSupportsStrokes(  # pyrefly: ignore[missing-attribute]
         handle, ctypes.byref(c_supports_strokes)
     )
     return c_supports_strokes.value
@@ -811,7 +811,7 @@ class VideoTracker:
       RuntimeError: If removing the object fails.
     """
     handle = self._open_handle()
-    self._lib.MpVideoTrackerRemoveObject(handle, object_id)  # pyrefly: ignore[missing-attribute]
+    self._lib.MpMaskTrackerRemoveObject(handle, object_id)  # pyrefly: ignore[missing-attribute]
 
   def reset(self) -> None:
     """Stops tracking all objects and resets internal tracking state.
@@ -823,11 +823,11 @@ class VideoTracker:
       RuntimeError: If resetting the tracker fails.
     """
     handle = self._open_handle()
-    self._lib.MpVideoTrackerReset(handle)  # pyrefly: ignore[missing-attribute]
+    self._lib.MpMaskTrackerReset(handle)  # pyrefly: ignore[missing-attribute]
 
   def track_for_video(
       self, image: image_module.Image, timestamp_ms: int
-  ) -> VideoTrackerResult:
+  ) -> MaskTrackerResult:
     """Tracks selected objects on a video frame (`VIDEO` mode).
 
     Args:
@@ -844,20 +844,20 @@ class VideoTracker:
     """
     handle = self._open_handle()
     c_image = image._image_ptr  # pylint: disable=protected-access
-    c_result = MpVideoTrackerResultC()
-    self._lib.MpVideoTrackerTrackForVideo(  # pyrefly: ignore[missing-attribute]
+    c_result = MpMaskTrackerResultC()
+    self._lib.MpMaskTrackerTrackForVideo(  # pyrefly: ignore[missing-attribute]
         handle, c_image, timestamp_ms, ctypes.byref(c_result)
     )
     try:
-      return VideoTrackerResult.from_ctypes(c_result)
+      return MaskTrackerResult.from_ctypes(c_result)
     finally:
-      self._lib.MpVideoTrackerCloseResult(ctypes.byref(c_result))  # pyrefly: ignore[missing-attribute]
+      self._lib.MpMaskTrackerCloseResult(ctypes.byref(c_result))  # pyrefly: ignore[missing-attribute]
 
   def track_async(self, image: image_module.Image, timestamp_ms: int) -> None:
     """Queues a frame for asynchronous tracking (`LIVE_STREAM` mode).
 
     Results are delivered to the `result_callback` configured in
-    `VideoTrackerOptions`.
+    `MaskTrackerOptions`.
 
     Args:
       image: Input live stream frame.
@@ -870,10 +870,10 @@ class VideoTracker:
     """
     handle = self._open_handle()
     c_image = image._image_ptr  # pylint: disable=protected-access
-    self._lib.MpVideoTrackerTrackAsync(handle, c_image, timestamp_ms)  # pyrefly: ignore[missing-attribute]
+    self._lib.MpMaskTrackerTrackAsync(handle, c_image, timestamp_ms)  # pyrefly: ignore[missing-attribute]
 
   def close(self) -> None:
-    """Shuts down and releases the `VideoTracker`."""
+    """Shuts down and releases the `MaskTracker`."""
     if not self._handle:
       return
     # The C library frees the task even if it fails to close, so the handle
@@ -881,17 +881,17 @@ class VideoTracker:
     handle = self._handle
     self._handle = None
     try:
-      self._lib.MpVideoTrackerClose(handle)  # pyrefly: ignore[missing-attribute]
+      self._lib.MpMaskTrackerClose(handle)  # pyrefly: ignore[missing-attribute]
     finally:
       self._dispatcher.close()
       self._lib.close()
 
-  def __enter__(self) -> VideoTracker:
+  def __enter__(self) -> MaskTracker:
     """Returns `self` upon entering the runtime context."""
     return self
 
   def __exit__(self, exc_type, exc_value, traceback) -> None:
-    """Closes the `VideoTracker` and exits the context manager."""
+    """Closes the `MaskTracker` and exits the context manager."""
     self.close()
 
   def __del__(self) -> None:

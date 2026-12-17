@@ -14,16 +14,16 @@
 
 import Foundation
 package import third_party_mediapipe_tasks_c_vision_core_image
-package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_lib
+package import third_party_mediapipe_tasks_c_vision_mask_tracker_mask_tracker_lib
 
 #if !MEDIAPIPE_SINGLE_MODULE
   @_exported import MediaPipeTasksCore
   @_exported import MediaPipeTasksVisionCore
 #endif
 
-/// Output mask type for `VideoTracker`.
-@frozen public enum VideoTrackerMaskType: Int, Sendable, Equatable, Hashable, CaseIterable {
-  /// No masks, only per-object metadata (`VideoTrackerResult.masks` is empty).
+/// Output mask type for `MaskTracker`.
+@frozen public enum MaskTrackerMaskType: Int, Sendable, Equatable, Hashable, CaseIterable {
+  /// No masks, only per-object metadata (`MaskTrackerResult.masks` is empty).
   case none = 0
 
   /// One binary RGBA8 mask per tracked object (`255` = object, R channel). `masks[i]` corresponds
@@ -32,7 +32,7 @@ package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_
 
   /// A single color-coded RGBA8 mask for all tracked objects in `masks[0]` (empty when no objects
   /// are tracked). Background pixels are opaque black; object colors come from
-  /// `VideoTrackerOptions.maskColors` or a default palette.
+  /// `MaskTrackerOptions.maskColors` or a default palette.
   case categoryMask = 2
 
   /// Packs up to 4 binary masks into the R, G, B, A channels of each RGBA8 image, outputting
@@ -41,22 +41,22 @@ package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_
 
   /// Advanced: raw low-res mask logits from the mask decoder as one single-channel float32
   /// (`VEC32F1`) image per tracked object in `masks`. Logits are relative to
-  /// `VideoTrackerResult.prevROI`, not `roi`.
+  /// `MaskTrackerResult.prevROI`, not `roi`.
   case rawLogits = 4
 
-  package var cMaskType: MpVideoTrackerMaskType {
+  package var cMaskType: MpMaskTrackerMaskType {
     switch self {
-    case .none: return MP_VIDEO_TRACKER_MASK_TYPE_NONE
-    case .objectMasks: return MP_VIDEO_TRACKER_MASK_TYPE_OBJECT_MASKS
-    case .categoryMask: return MP_VIDEO_TRACKER_MASK_TYPE_CATEGORY_MASK
-    case .packedBinaryMasks: return MP_VIDEO_TRACKER_MASK_TYPE_PACKED_BINARY_MASKS
-    case .rawLogits: return MP_VIDEO_TRACKER_MASK_TYPE_RAW_LOGITS
+    case .none: return MP_MASK_TRACKER_MASK_TYPE_NONE
+    case .objectMasks: return MP_MASK_TRACKER_MASK_TYPE_OBJECT_MASKS
+    case .categoryMask: return MP_MASK_TRACKER_MASK_TYPE_CATEGORY_MASK
+    case .packedBinaryMasks: return MP_MASK_TRACKER_MASK_TYPE_PACKED_BINARY_MASKS
+    case .rawLogits: return MP_MASK_TRACKER_MASK_TYPE_RAW_LOGITS
     }
   }
 }
 
-/// RGBA color with components in `0.0...1.0`, used for `VideoTrackerOptions.maskColors`.
-public struct VideoTrackerMaskColor: Sendable, Equatable, Hashable {
+/// RGBA color with components in `0.0...1.0`, used for `MaskTrackerOptions.maskColors`.
+public struct MaskTrackerMaskColor: Sendable, Equatable, Hashable {
   public var r: Float
   public var g: Float
   public var b: Float
@@ -70,31 +70,31 @@ public struct VideoTrackerMaskColor: Sendable, Equatable, Hashable {
   }
 }
 
-/// Options for configuring a `VideoTracker` task.
+/// Options for configuring a `MaskTracker` task.
 ///
 /// Not `Equatable` or `Hashable` because `liveStreamResultHandler` is a closure.
-public struct VideoTrackerOptions: Sendable {
+public struct MaskTrackerOptions: Sendable {
   /// Receives asynchronous `.liveStream` tracking results (or errors) with their input timestamp on
   /// a private serial queue.
   public typealias LiveStreamResultHandler =
-    @Sendable (Result<VideoTrackerResult, any Error>, _ timestampInMilliseconds: Int) -> Void
+    @Sendable (Result<MaskTrackerResult, any Error>, _ timestampInMilliseconds: Int) -> Void
 
   /// Base options for model loading and hardware acceleration delegation.
   ///
   /// The model must be a `.xpak` model package or a MediaPipe `.task` bundle that contains it as
-  /// `video_tracker.xpak`.
+  /// `mask_tracker.xpak`.
   public var baseOptions: BaseOptions
 
   /// Execution mode of the tracker: `.video` (default) or `.liveStream`. `.image` is unsupported.
   public var runningMode: VisionRunningMode
 
   /// Output mask type. Defaults to `.objectMasks`.
-  public var maskType: VideoTrackerMaskType
+  public var maskType: MaskTrackerMaskType
 
   /// Optional per-object RGBA colors in `0.0...1.0` for `.categoryMask`. Colors repeat if fewer
   /// than the number of tracked objects; when empty, a default palette is used. Ignored for other
   /// mask types.
-  public var maskColors: [VideoTrackerMaskColor]
+  public var maskColors: [MaskTrackerMaskColor]
 
   /// Whether to track a region of interest around the tracked objects. Defaults to `true`.
   public var enableROITracking: Bool
@@ -114,8 +114,8 @@ public struct VideoTrackerOptions: Sendable {
   public init(
     baseOptions: BaseOptions = BaseOptions(),
     runningMode: VisionRunningMode = .video,
-    maskType: VideoTrackerMaskType = .objectMasks,
-    maskColors: [VideoTrackerMaskColor] = [],
+    maskType: MaskTrackerMaskType = .objectMasks,
+    maskColors: [MaskTrackerMaskColor] = [],
     enableROITracking: Bool = true,
     cacheDirectory: String? = nil,
     liveStreamResultHandler: LiveStreamResultHandler? = nil
@@ -129,20 +129,20 @@ public struct VideoTrackerOptions: Sendable {
     self.liveStreamResultHandler = liveStreamResultHandler
   }
 
-  /// Invokes `body` with a C `MpVideoTrackerOptions` struct whose pointer fields remain valid for
+  /// Invokes `body` with a C `MpMaskTrackerOptions` struct whose pointer fields remain valid for
   /// the duration of the closure call.
   package func withCOptions<Result>(
-    liveStreamContext: VisionLiveStreamContext<MpVideoTrackerResult>?,
-    _ body: (inout MpVideoTrackerOptions) throws -> Result
+    liveStreamContext: VisionLiveStreamContext<MpMaskTrackerResult>?,
+    _ body: (inout MpMaskTrackerOptions) throws -> Result
   ) rethrows -> Result {
     let cMaskColors = maskColors.map {
-      MpVideoTrackerMaskColor(r: $0.r, g: $0.g, b: $0.b, a: $0.a)
+      MpMaskTrackerMaskColor(r: $0.r, g: $0.g, b: $0.b, a: $0.a)
     }
     let nonEmptyCacheDirectory = (cacheDirectory?.isEmpty == false) ? cacheDirectory : nil
     return try cMaskColors.withUnsafeBufferPointer { colorsBuffer in
       try baseOptions.withCOptions { cBaseOptions in
         try nonEmptyCacheDirectory.withCString { cacheDirPtr in
-          var cOptions = MpVideoTrackerOptions()
+          var cOptions = MpMaskTrackerOptions()
           cOptions.base_options = cBaseOptions
           cOptions.running_mode = runningMode.cRunningMode
           cOptions.mask_type = maskType.cMaskType

@@ -15,7 +15,7 @@
 import Foundation
 package import third_party_mediapipe_tasks_c_core_mp_status
 package import third_party_mediapipe_tasks_c_vision_core_image
-package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_lib
+package import third_party_mediapipe_tasks_c_vision_mask_tracker_mask_tracker_lib
 
 #if !MEDIAPIPE_SINGLE_MODULE
   @_exported import MediaPipeTasksCore
@@ -27,12 +27,12 @@ package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_
 ///
 /// - Note: This class is not thread-safe. Concurrent callers should serialize access (for example,
 ///   by isolating an instance inside a Swift `actor`).
-public final class VideoTracker {
-  private let cTracker: MpVideoTrackerPtr
+public final class MaskTracker {
+  private let cTracker: MpMaskTrackerPtr
   private let runner: VisionTaskRunner
   /// Receives live-stream results. The C task keeps an unretained pointer to it until
-  /// `MpVideoTrackerClose` returns in `deinit`.
-  private let liveStreamContext: VisionLiveStreamContext<MpVideoTrackerResult>?
+  /// `MpMaskTrackerClose` returns in `deinit`.
+  private let liveStreamContext: VisionLiveStreamContext<MpMaskTrackerResult>?
 
   /// Whether the model has stroke inputs. If so, strokes are used as drawn, and strokes passed to
   /// `updateObject(id:strokes:)` refine the latest mask of the object. Otherwise (for example
@@ -40,12 +40,12 @@ public final class VideoTracker {
   /// described at `StrokeSelection`.
   public let supportsStrokes: Bool
 
-  /// Creates a video tracker from `options`.
+  /// Creates a mask tracker from `options`.
   ///
   /// - Throws: `TasksError` if `options` are inconsistent or model initialization fails.
-  public init(options: VideoTrackerOptions) throws {
+  public init(options: MaskTrackerOptions) throws {
     guard options.runningMode != .image else {
-      throw TasksError.invalidArgument("VideoTracker does not support .image running mode.")
+      throw TasksError.invalidArgument("MaskTracker does not support .image running mode.")
     }
     let runner = try VisionTaskRunner(
       baseOptions: options.baseOptions,
@@ -53,37 +53,37 @@ public final class VideoTracker {
       hasLiveStreamHandler: options.liveStreamResultHandler != nil
     )
     let liveStreamContext = options.liveStreamResultHandler.map { handler in
-      VisionLiveStreamContext<MpVideoTrackerResult>(
-        queueLabelSuffix: "videoTracker",
+      VisionLiveStreamContext<MpMaskTrackerResult>(
+        queueLabelSuffix: "maskTracker",
         decode: { cResult, _, _ in
-          try VideoTrackerResult(cResult: cResult.pointee)
+          try MaskTrackerResult(cResult: cResult.pointee)
         },
         handler: handler
       )
     }
-    let cTracker: MpVideoTrackerPtr = try options.withCOptions(
+    let cTracker: MpMaskTrackerPtr = try options.withCOptions(
       liveStreamContext: liveStreamContext
     ) { cOptions in
-      var trackerPtr: MpVideoTrackerPtr?
-      try MpStatus.check(defaultMessage: "Failed to create VideoTracker.") { errorMessage in
-        MpVideoTrackerCreate(&cOptions, &trackerPtr, &errorMessage)
+      var trackerPtr: MpMaskTrackerPtr?
+      try MpStatus.check(defaultMessage: "Failed to create MaskTracker.") { errorMessage in
+        MpMaskTrackerCreate(&cOptions, &trackerPtr, &errorMessage)
       }
       guard let trackerPtr else {
-        throw TasksError.internalError("MpVideoTrackerCreate returned a null pointer.")
+        throw TasksError.internalError("MpMaskTrackerCreate returned a null pointer.")
       }
       return trackerPtr
     }
     var supportsStrokes = false
     do {
-      try MpStatus.check(defaultMessage: "Failed to read the stroke support of VideoTracker.") {
+      try MpStatus.check(defaultMessage: "Failed to read the stroke support of MaskTracker.") {
         errorMessage in
-        MpVideoTrackerSupportsStrokes(cTracker, &supportsStrokes, &errorMessage)
+        MpMaskTrackerSupportsStrokes(cTracker, &supportsStrokes, &errorMessage)
       }
     } catch {
       // The C task keeps an unretained pointer to the context until it is closed, and the context
       // is not stored on `self` yet.
       withExtendedLifetime(liveStreamContext) {
-        _ = MpVideoTrackerClose(cTracker, nil)
+        _ = MpMaskTrackerClose(cTracker, nil)
       }
       throw error
     }
@@ -93,37 +93,37 @@ public final class VideoTracker {
     self.liveStreamContext = liveStreamContext
   }
 
-  /// Creates a video tracker in `.video` mode from a local `.task` or `.xpak` model file path.
+  /// Creates a mask tracker in `.video` mode from a local `.task` or `.xpak` model file path.
   ///
   /// - Throws: `TasksError` if the model cannot be loaded or initialized.
   public convenience init(modelPath: String) throws {
     try self.init(
-      options: VideoTrackerOptions(baseOptions: BaseOptions(modelAssetPath: modelPath)))
+      options: MaskTrackerOptions(baseOptions: BaseOptions(modelAssetPath: modelPath)))
   }
 
   deinit {
-    _ = MpVideoTrackerClose(cTracker, nil)
+    _ = MpMaskTrackerClose(cTracker, nil)
   }
 
-  /// Starts tracking a new object with the given unique `id`, beginning with the next frame,
-  /// using points and/or a bounding box.
+  /// Starts tracking a new object with the given unique `id`, beginning with the next frame, using
+  /// points and/or a bounding box.
   public func addObject(id: Int, selection: ObjectSelection) throws {
     let cId = try Self.cObjectId(id)
     try selection.withCSelection { cSelection in
-      try MpStatus.check(defaultMessage: "Failed to add object to VideoTracker.") { errorMessage in
-        MpVideoTrackerAddObject(cTracker, cId, cSelection, &errorMessage)
+      try MpStatus.check(defaultMessage: "Failed to add object to MaskTracker.") { errorMessage in
+        MpMaskTrackerAddObject(cTracker, cId, cSelection, &errorMessage)
       }
     }
   }
 
-  /// Starts tracking a new object with the given unique `id`, beginning with the next frame,
-  /// using an 8-bit binary mask (non-zero in channel 0 = object).
+  /// Starts tracking a new object with the given unique `id`, beginning with the next frame, using
+  /// an 8-bit binary mask (non-zero in channel 0 = object).
   public func addObject(id: Int, mask: MPImage) throws {
     let cId = try Self.cObjectId(id)
     try Self.validateOrientation(of: mask)
     try mask.withCImage { cMask in
-      try MpStatus.check(defaultMessage: "Failed to add object to VideoTracker.") { errorMessage in
-        MpVideoTrackerAddObjectFromMask(cTracker, cId, cMask, &errorMessage)
+      try MpStatus.check(defaultMessage: "Failed to add object to MaskTracker.") { errorMessage in
+        MpMaskTrackerAddObjectFromMask(cTracker, cId, cMask, &errorMessage)
       }
     }
   }
@@ -137,8 +137,8 @@ public final class VideoTracker {
   public func addObject(id: Int, strokes: StrokeSelection) throws {
     let cId = try Self.cObjectId(id)
     try strokes.withCStrokes { cStrokes in
-      try MpStatus.check(defaultMessage: "Failed to add object to VideoTracker.") { errorMessage in
-        MpVideoTrackerAddObjectFromStrokes(cTracker, cId, cStrokes, &errorMessage)
+      try MpStatus.check(defaultMessage: "Failed to add object to MaskTracker.") { errorMessage in
+        MpMaskTrackerAddObjectFromStrokes(cTracker, cId, cStrokes, &errorMessage)
       }
     }
   }
@@ -150,9 +150,9 @@ public final class VideoTracker {
   public func updateObject(id: Int, selection: ObjectSelection) throws {
     let cId = try Self.cObjectId(id)
     try selection.withCSelection { cSelection in
-      try MpStatus.check(defaultMessage: "Failed to update object of VideoTracker.") {
+      try MpStatus.check(defaultMessage: "Failed to update object of MaskTracker.") {
         errorMessage in
-        MpVideoTrackerUpdateObject(cTracker, cId, cSelection, &errorMessage)
+        MpMaskTrackerUpdateObject(cTracker, cId, cSelection, &errorMessage)
       }
     }
   }
@@ -166,9 +166,9 @@ public final class VideoTracker {
     let cId = try Self.cObjectId(id)
     try Self.validateOrientation(of: mask)
     try mask.withCImage { cMask in
-      try MpStatus.check(defaultMessage: "Failed to update object of VideoTracker.") {
+      try MpStatus.check(defaultMessage: "Failed to update object of MaskTracker.") {
         errorMessage in
-        MpVideoTrackerUpdateObjectFromMask(cTracker, cId, cMask, &errorMessage)
+        MpMaskTrackerUpdateObjectFromMask(cTracker, cId, cMask, &errorMessage)
       }
     }
   }
@@ -189,9 +189,9 @@ public final class VideoTracker {
   public func updateObject(id: Int, strokes: StrokeSelection) throws {
     let cId = try Self.cObjectId(id)
     try strokes.withCStrokes { cStrokes in
-      try MpStatus.check(defaultMessage: "Failed to update object of VideoTracker.") {
+      try MpStatus.check(defaultMessage: "Failed to update object of MaskTracker.") {
         errorMessage in
-        MpVideoTrackerUpdateObjectFromStrokes(cTracker, cId, cStrokes, &errorMessage)
+        MpMaskTrackerUpdateObjectFromStrokes(cTracker, cId, cStrokes, &errorMessage)
       }
     }
   }
@@ -199,9 +199,9 @@ public final class VideoTracker {
   /// Stops tracking the object with the given `id`.
   public func removeObject(id: Int) throws {
     let cId = try Self.cObjectId(id)
-    try MpStatus.check(defaultMessage: "Failed to remove object from VideoTracker.") {
+    try MpStatus.check(defaultMessage: "Failed to remove object from MaskTracker.") {
       errorMessage in
-      MpVideoTrackerRemoveObject(cTracker, cId, &errorMessage)
+      MpMaskTrackerRemoveObject(cTracker, cId, &errorMessage)
     }
   }
 
@@ -211,8 +211,8 @@ public final class VideoTracker {
   /// In `.liveStream` mode, queued and undelivered results from frames submitted before `reset()`
   /// are dropped and will not be delivered to `liveStreamResultHandler`.
   public func reset() throws {
-    try MpStatus.check(defaultMessage: "Failed to reset VideoTracker.") { errorMessage in
-      MpVideoTrackerReset(cTracker, &errorMessage)
+    try MpStatus.check(defaultMessage: "Failed to reset MaskTracker.") { errorMessage in
+      MpMaskTrackerReset(cTracker, &errorMessage)
     }
     liveStreamContext?.invalidatePendingResults()
   }
@@ -222,24 +222,24 @@ public final class VideoTracker {
   public func track(
     videoFrame: MPImage,
     timestampInMilliseconds: Int
-  ) throws -> VideoTrackerResult {
+  ) throws -> MaskTrackerResult {
     try runner.validate(runningMode: .video)
     try Self.validateOrientation(of: videoFrame)
     let cTimestamp = try runner.cTimestamp(timestampInMilliseconds)
-    var cResult = MpVideoTrackerResult()
-    defer { MpVideoTrackerCloseResult(&cResult) }
+    var cResult = MpMaskTrackerResult()
+    defer { MpMaskTrackerCloseResult(&cResult) }
     try videoFrame.withCImage { cImage in
       try MpStatus.check(defaultMessage: "Failed to track video frame.") { errorMessage in
-        MpVideoTrackerTrackForVideo(cTracker, cImage, cTimestamp, &cResult, &errorMessage)
+        MpMaskTrackerTrackForVideo(cTracker, cImage, cTimestamp, &cResult, &errorMessage)
       }
     }
-    return try VideoTrackerResult(cResult: cResult)
+    return try MaskTrackerResult(cResult: cResult)
   }
 
   /// Sends a live-stream frame at monotonically increasing `timestampInMilliseconds` for
   /// asynchronous tracking in `.liveStream` running mode.
   ///
-  /// Results are delivered to `VideoTrackerOptions.liveStreamResultHandler`.
+  /// Results are delivered to `MaskTrackerOptions.liveStreamResultHandler`.
   public func trackAsync(
     image: MPImage,
     timestampInMilliseconds: Int
@@ -248,8 +248,8 @@ public final class VideoTracker {
     try Self.validateOrientation(of: image)
     let cTimestamp = try runner.cTimestamp(timestampInMilliseconds)
     try image.withCImage { cImage in
-      try MpStatus.check(defaultMessage: "Failed to send frame to VideoTracker.") { errorMessage in
-        MpVideoTrackerTrackAsync(cTracker, cImage, cTimestamp, &errorMessage)
+      try MpStatus.check(defaultMessage: "Failed to send frame to MaskTracker.") { errorMessage in
+        MpMaskTrackerTrackAsync(cTracker, cImage, cTimestamp, &errorMessage)
       }
     }
   }
@@ -264,7 +264,7 @@ public final class VideoTracker {
   private static func validateOrientation(of image: MPImage) throws {
     guard image.orientation == .up else {
       throw TasksError.invalidArgument(
-        "Unsupported MPImageOrientation (\(image.orientation.rawValue)); VideoTracker only "
+        "Unsupported MPImageOrientation (\(image.orientation.rawValue)); MaskTracker only "
           + "supports .up images."
       )
     }

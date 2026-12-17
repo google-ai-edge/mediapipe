@@ -13,6 +13,7 @@ VERS_1.0 {
     MpHolisticLandmarker*;
     MpImage*;
     MpLanguageDetector*;
+    MpMaskTracker*;
     MpObjectDetector*;
     MpPoseLandmarker*;
     MpRemoveLoggingCallback;
@@ -25,7 +26,6 @@ VERS_1.0 {
     MpTextSummarizer*;
     MpTextToSpeech*;
     MpUniversalEmbedder*;
-    MpVideoTracker*;
   local:
     *;
 };

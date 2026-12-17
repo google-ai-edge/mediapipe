@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Experimental Web API and camera demo for the VideoTracker task.
+# Experimental Web API and camera demo for the MaskTracker task.
 
 load("//mediapipe/framework/port:build_config.bzl", "ts_library")
 load("//mediapipe/tasks/web:build_defs.bzl", "jasmine_node_test")
@@ -22,8 +22,8 @@ package(default_visibility = ["//mediapipe/tasks:internal"])
 licenses(["notice"])
 
 ts_library(
-    name = "video_tracker_types",
-    srcs = ["video_tracker_options.ts"],
+    name = "mask_tracker_types",
+    srcs = ["mask_tracker_options.ts"],
     deps = [
         "//mediapipe/tasks/web/components/containers:keypoint",
         "//mediapipe/tasks/web/components/containers:rect",
@@ -32,10 +32,10 @@ ts_library(
 )
 
 ts_library(
-    name = "video_tracker",
-    srcs = ["video_tracker.ts"],
+    name = "mask_tracker",
+    srcs = ["mask_tracker.ts"],
     deps = [
-        ":video_tracker_types",
+        ":mask_tracker_types",
         "//mediapipe/tasks/web/core",
         "//mediapipe/tasks/web/core:async_mutex",
         "//mediapipe/tasks/web/core:task_logger",
@@ -46,15 +46,15 @@ ts_library(
 )
 
 ts_library(
-    name = "video_tracker_test_lib",
+    name = "mask_tracker_test_lib",
     testonly = True,
-    srcs = ["video_tracker_test.ts"],
-    deps = [":video_tracker"],
+    srcs = ["mask_tracker_test.ts"],
+    deps = [":mask_tracker"],
 )
 
 # Tests the TypeScript API against a fake Wasm module, in NodeJS.
 jasmine_node_test(
-    name = "video_tracker_test",
-    srcs = [":video_tracker_test_lib"],
+    name = "mask_tracker_test",
+    srcs = [":mask_tracker_test_lib"],
     tags = ["nomsan"],
 )

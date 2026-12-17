@@ -15,7 +15,7 @@
 import CoreGraphics
 import Foundation
 package import third_party_mediapipe_tasks_c_components_containers_keypoint
-package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_lib
+package import third_party_mediapipe_tasks_c_vision_mask_tracker_mask_tracker_lib
 
 #if !MEDIAPIPE_SINGLE_MODULE
   @_exported import MediaPipeTasksCore
@@ -24,7 +24,7 @@ package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_
 /// Selects an object to track with strokes, for example drawn by the user on the image.
 ///
 /// - Important: Only models with stroke inputs use the strokes as drawn (see
-///   `VideoTracker.supportsStrokes`). Other models, including EdgeTAM, emulate strokes with up to 8
+///   `MaskTracker.supportsStrokes`). Other models, including EdgeTAM, emulate strokes with up to 8
 ///   points sampled along the positive strokes. The sampled points can select a part of an object
 ///   where a continuous stroke would select the whole object. Negative strokes have no effect, so
 ///   they cannot remove a part of a selection, and a selection without a positive stroke is
@@ -70,10 +70,10 @@ public struct StrokeSelection: Sendable, Equatable, Hashable {
     self.negativeStrokes = negativeStrokes
   }
 
-  /// Invokes `body` with a C `MpVideoTrackerStrokeSelection` struct whose pointer fields remain
+  /// Invokes `body` with a C `MpMaskTrackerStrokeSelection` struct whose pointer fields remain
   /// valid for the duration of the closure call.
   package func withCStrokes<Result>(
-    _ body: (UnsafePointer<MpVideoTrackerStrokeSelection>) throws -> Result
+    _ body: (UnsafePointer<MpMaskTrackerStrokeSelection>) throws -> Result
   ) rethrows -> Result {
     // The C strokes point into one array with the points of all strokes.
     let strokes = positiveStrokes + negativeStrokes
@@ -92,13 +92,13 @@ public struct StrokeSelection: Sendable, Equatable, Hashable {
       var offset = 0
       let cStrokes = strokes.map { stroke in
         defer { offset += stroke.points.count }
-        return MpVideoTrackerStroke(
+        return MpMaskTrackerStroke(
           points: stroke.points.isEmpty ? nil : pointsBuffer.baseAddress.map { $0 + offset },
           points_count: UInt32(stroke.points.count)
         )
       }
       return try cStrokes.withUnsafeBufferPointer { strokesBuffer in
-        var cSelection = MpVideoTrackerStrokeSelection()
+        var cSelection = MpMaskTrackerStrokeSelection()
         if !positiveStrokes.isEmpty {
           cSelection.positive_strokes = strokesBuffer.baseAddress
           cSelection.positive_strokes_count = UInt32(positiveStrokes.count)

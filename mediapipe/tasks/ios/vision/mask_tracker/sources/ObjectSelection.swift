@@ -16,7 +16,7 @@ import CoreGraphics
 import Foundation
 package import third_party_mediapipe_tasks_c_components_containers_keypoint
 package import third_party_mediapipe_tasks_c_components_containers_rect
-package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_lib
+package import third_party_mediapipe_tasks_c_vision_mask_tracker_mask_tracker_lib
 
 #if !MEDIAPIPE_SINGLE_MODULE
   @_exported import MediaPipeTasksComponents
@@ -26,10 +26,10 @@ package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_
 
 /// Selects an object to track with positive/negative points and/or a bounding box.
 ///
-/// At least one of `positivePoints`, `negativePoints`, or `box` must be set. At most 8 points
-/// total are supported; a box counts as 2 points. Coordinates are normalized to `[0.0, 1.0]` with
-/// the origin at the top-left corner. `NormalizedKeypoint.label` and `NormalizedKeypoint.score`
-/// are ignored.
+/// At least one of `positivePoints`, `negativePoints`, or `box` must be set. At most 8 points total
+/// are supported; a box counts as 2 points. Coordinates are normalized to `[0.0, 1.0]` with the
+/// origin at the top-left corner. `NormalizedKeypoint.label` and `NormalizedKeypoint.score` are
+/// ignored.
 public struct ObjectSelection: Sendable, Equatable {
   /// Points on the object to include in normalized coordinates.
   public let positivePoints: [NormalizedKeypoint]
@@ -72,10 +72,10 @@ public struct ObjectSelection: Sendable, Equatable {
     self.box = box
   }
 
-  /// Invokes `body` with a C `MpVideoTrackerObjectSelection` struct whose pointer fields remain
+  /// Invokes `body` with a C `MpMaskTrackerObjectSelection` struct whose pointer fields remain
   /// valid for the duration of the closure call.
   package func withCSelection<Result>(
-    _ body: (UnsafePointer<MpVideoTrackerObjectSelection>) throws -> Result
+    _ body: (UnsafePointer<MpMaskTrackerObjectSelection>) throws -> Result
   ) throws -> Result {
     let cPositivePoints = positivePoints.map {
       MpNormalizedKeypoint(
@@ -97,7 +97,7 @@ public struct ObjectSelection: Sendable, Equatable {
     }
     return try cPositivePoints.withUnsafeBufferPointer { posBuffer in
       try cNegativePoints.withUnsafeBufferPointer { negBuffer in
-        var cSelection = MpVideoTrackerObjectSelection()
+        var cSelection = MpMaskTrackerObjectSelection()
         cSelection.positive_points = posBuffer.baseAddress
         cSelection.positive_points_count = UInt32(posBuffer.count)
         cSelection.negative_points = negBuffer.baseAddress

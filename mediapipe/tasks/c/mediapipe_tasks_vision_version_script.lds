@@ -9,12 +9,12 @@ VERS_1.0 {
     MpHolisticLandmarker*;
     MpImage*;
     MpInteractiveSegmenter*;
+    MpMaskTracker*;
     MpObjectDetector*;
     MpPoseLandmarker*;
     MpRemoveLoggingCallback;
     MpSetLoggingCallback;
     MpStringList*;
-    MpVideoTracker*;
   local:
     *;
 };

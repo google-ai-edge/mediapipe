@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# C API of the video tracker task.
+# C API of the mask tracker task.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
@@ -20,11 +20,11 @@ package(default_visibility = ["//visibility:public"])
 
 licenses(["notice"])
 
-# The C API of the video tracker. Only the header is open sourced; the
+# The C API of the mask tracker. Only the header is open sourced; the
 # implementation is internal and linked into the prebuilt C API libraries.
 cc_library(
-    name = "video_tracker_hdr",
-    hdrs = ["video_tracker.h"],
+    name = "mask_tracker_hdr",
+    hdrs = ["mask_tracker.h"],
     visibility = ["//mediapipe/tasks/c:__subpackages__"],
     deps = [
         "//mediapipe/tasks/c/components/containers:keypoint",

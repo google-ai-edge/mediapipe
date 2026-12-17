@@ -17,9 +17,9 @@
 import 'jasmine';
 
 import {
-  VideoTracker,
+  MaskTracker,
   WasmFileset,
-} from '../../../../tasks/web/vision/video_tracker/video_tracker';
+} from '../../../../tasks/web/vision/mask_tracker/mask_tracker';
 // Placeholder for internal dependency on trusted resource URL builder
 
 // These tests run in NodeJS against a fake Wasm module. They cover what the
@@ -47,7 +47,7 @@ const HANDLE = 4242;
 const INVALID_ARGUMENT = 3;
 const CATEGORY_MASK_PTR = 32;
 
-/** Stands in for the Emscripten module of video_tracker_wasm.cc. */
+/** Stands in for the Emscripten module of mask_tracker_wasm.cc. */
 class FakeWasmModule {
   private readonly buffer = new ArrayBuffer(1 << 16);
   readonly HEAPU8 = new Uint8Array(this.buffer);
@@ -62,7 +62,7 @@ class FakeWasmModule {
   private nextPtr = 1024;
 
   // What the exports return. An export that returns 0 first reports
-  // `lastError`, or `lastTrackError` for video_tracker_track_for_video, to the
+  // `lastError`, or `lastTrackError` for mask_tracker_track_for_video, to the
   // error listener.
   lastError = '';
   lastTrackError = '';
@@ -88,13 +88,13 @@ class FakeWasmModule {
   // Copies of the RGBA pixel buffers seen by each track_for_video call.
   readonly trackedFrames: number[][] = [];
 
-  // With `holdTracks`, a video_tracker_track_for_video call stays suspended
+  // With `holdTracks`, a mask_tracker_track_for_video call stays suspended
   // until its entry in `releaseTrack` is called.
   holdTracks = false;
   readonly releaseTrack: Array<() => void> = [];
-  // If set, video_tracker_track_for_video pushes `lastTrackError` and rejects.
+  // If set, mask_tracker_track_for_video pushes `lastTrackError` and rejects.
   rejectTrackWith?: Error;
-  // If true, video_tracker_close throws an error.
+  // If true, mask_tracker_close throws an error.
   throwOnClose = false;
 
   malloc(size: number): number {
@@ -143,25 +143,25 @@ class FakeWasmModule {
     const a = args as number[];
     this.calls.push({ident, args: [...a]});
     switch (ident) {
-      case 'video_tracker_create':
+      case 'mask_tracker_create':
         this.modelBytes = Array.from(this.HEAPU8.subarray(a[0], a[0] + a[1]));
         this.maskColors = Array.from(
           this.HEAPF32.subarray(a[5] >> 2, (a[5] >> 2) + a[6] * 4),
         );
         return Promise.resolve(this.report(this.createResult, this.lastError));
-      case 'video_tracker_add_object':
-      case 'video_tracker_update_object':
+      case 'mask_tracker_add_object':
+      case 'mask_tracker_update_object':
         this.points = Array.from(
           this.HEAPF32.subarray(a[2] >> 2, (a[2] >> 2) + a[3] * 3),
         );
         return this.report(
-          ident === 'video_tracker_add_object'
+          ident === 'mask_tracker_add_object'
             ? this.addObjectResult
             : this.updateObjectResult,
           this.lastError,
         );
-      case 'video_tracker_add_object_from_strokes':
-      case 'video_tracker_update_object_from_strokes': {
+      case 'mask_tracker_add_object_from_strokes':
+      case 'mask_tracker_update_object_from_strokes': {
         this.strokeCounts = Array.from(
           this.HEAP32.subarray(a[3] >> 2, (a[3] >> 2) + a[4] + a[5]),
         );
@@ -173,18 +173,18 @@ class FakeWasmModule {
           this.HEAPF32.subarray(a[2] >> 2, (a[2] >> 2) + pointCount * 2),
         );
         return this.report(
-          ident === 'video_tracker_add_object_from_strokes'
+          ident === 'mask_tracker_add_object_from_strokes'
             ? this.addObjectResult
             : this.updateObjectResult,
           this.lastError,
         );
       }
-      case 'video_tracker_supports_strokes':
+      case 'mask_tracker_supports_strokes':
         return this.supportsStrokes ? 1 : 0;
-      case 'video_tracker_remove_object':
-      case 'video_tracker_reset':
+      case 'mask_tracker_remove_object':
+      case 'mask_tracker_reset':
         return 1;
-      case 'video_tracker_track_for_video':
+      case 'mask_tracker_track_for_video':
         this.trackedFrames.push(
           Array.from(this.HEAPU8.subarray(a[1], a[1] + a[2])),
         );
@@ -206,9 +206,9 @@ class FakeWasmModule {
             resolve(this.report(this.trackResult, this.lastTrackError));
           });
         });
-      case 'video_tracker_result_object_count':
+      case 'mask_tracker_result_object_count':
         return this.objects.length;
-      case 'video_tracker_result_object_meta': {
+      case 'mask_tracker_result_object_meta': {
         const object = this.objects[a[1]];
         this.HEAP32[a[2] >> 2] = object.id;
         this.HEAPF32.set(
@@ -217,15 +217,15 @@ class FakeWasmModule {
         );
         return 1;
       }
-      case 'video_tracker_result_mask_width':
+      case 'mask_tracker_result_mask_width':
         return this.maskWidth;
-      case 'video_tracker_result_mask_height':
+      case 'mask_tracker_result_mask_height':
         return this.maskHeight;
-      case 'video_tracker_result_category_mask_ptr':
+      case 'mask_tracker_result_category_mask_ptr':
         return this.hasCategoryMask ? CATEGORY_MASK_PTR : 0;
-      case 'video_tracker_result_object_mask_ptr':
+      case 'mask_tracker_result_object_mask_ptr':
         return 0;
-      case 'video_tracker_close':
+      case 'mask_tracker_close':
         if (this.throwOnClose) {
           throw new Error('Wasm close trap');
         }
@@ -246,8 +246,8 @@ class FakeImageData {
 }
 
 const FILESET: WasmFileset = {
-  wasmLoaderPath: `fake_video_tracker_wasm_internal.js`,
-  wasmBinaryPath: `fake_video_tracker_wasm_internal.wasm`,
+  wasmLoaderPath: `fake_mask_tracker_wasm_internal.js`,
+  wasmBinaryPath: `fake_mask_tracker_wasm_internal.wasm`,
 };
 
 /** Lets pending promise callbacks and timers run. */
@@ -283,7 +283,7 @@ async function withFakeNavigator(
   }
 }
 
-describe('VideoTracker', () => {
+describe('MaskTracker', () => {
   let wasm: FakeWasmModule;
   // The loader scripts that the tracker ran.
   let loadedScripts: string[];
@@ -327,8 +327,8 @@ describe('VideoTracker', () => {
     loadedScripts = [];
   });
 
-  function createCpuTracker(): Promise<VideoTracker> {
-    return VideoTracker.createFromOptions(FILESET, {
+  function createCpuTracker(): Promise<MaskTracker> {
+    return MaskTracker.createFromOptions(FILESET, {
       baseOptions: {
         modelAssetBuffer: new Uint8Array([1, 2, 3]),
         delegate: 'CPU',
@@ -340,7 +340,7 @@ describe('VideoTracker', () => {
     it('passes the model and the default options to Wasm', async () => {
       await createCpuTracker();
 
-      const creates = wasm.callsOf('video_tracker_create');
+      const creates = wasm.callsOf('mask_tracker_create');
       expect(creates.length).toBe(1);
       const [modelPtr, modelSize, delegate, maskType, roi, colorsPtr, colors] =
         creates[0].args;
@@ -358,9 +358,9 @@ describe('VideoTracker', () => {
     it('loads the Wasm files of the fileset', async () => {
       await createCpuTracker();
 
-      expect(loadedScripts).toEqual(['fake_video_tracker_wasm_internal.js']);
-      expect(fileLocator.locateFile('video_tracker_wasm_internal.wasm')).toBe(
-        'fake_video_tracker_wasm_internal.wasm',
+      expect(loadedScripts).toEqual(['fake_mask_tracker_wasm_internal.js']);
+      expect(fileLocator.locateFile('mask_tracker_wasm_internal.wasm')).toBe(
+        'fake_mask_tracker_wasm_internal.wasm',
       );
       expect(fileLocator.locateFile('other.data')).toBe('other.data');
     });
@@ -374,7 +374,7 @@ describe('VideoTracker', () => {
         },
       });
 
-      await VideoTracker.createFromOptions(FILESET, {
+      await MaskTracker.createFromOptions(FILESET, {
         baseOptions: {modelAssetBuffer: stream.getReader(), delegate: 'CPU'},
       });
 
@@ -384,7 +384,7 @@ describe('VideoTracker', () => {
     it('passes explicit options and the WebGPU device to Wasm', async () => {
       const device = jasmine.createSpyObj<GPUDevice>('device', ['destroy']);
 
-      const tracker = await VideoTracker.createFromOptions(FILESET, {
+      const tracker = await MaskTracker.createFromOptions(FILESET, {
         baseOptions: {
           modelAssetBuffer: new Uint8Array([7]),
           delegate: 'GPU',
@@ -398,7 +398,7 @@ describe('VideoTracker', () => {
         enableRoiTracking: false,
       });
 
-      const args = wasm.callsOf('video_tracker_create')[0].args;
+      const args = wasm.callsOf('mask_tracker_create')[0].args;
       expect(args[2]).toBe(1); // GPU
       expect(args[3]).toBe(2); // CATEGORY_MASK
       expect(args[4]).toBe(0);
@@ -424,7 +424,7 @@ describe('VideoTracker', () => {
 
     it('rejects an empty model', async () => {
       await expectAsync(
-        VideoTracker.createFromOptions(FILESET, {
+        MaskTracker.createFromOptions(FILESET, {
           baseOptions: {modelAssetBuffer: new Uint8Array(0)},
         }),
       ).toBeRejectedWithError(/The model asset is empty\./);
@@ -437,22 +437,22 @@ describe('VideoTracker', () => {
       await expectAsync(createCpuTracker()).toBeRejectedWithError(
         /Failed to allocate 3 bytes/,
       );
-      expect(wasm.callsOf('video_tracker_create')).toEqual([]);
+      expect(wasm.callsOf('mask_tracker_create')).toEqual([]);
     });
 
     it('rejects a missing model', async () => {
       await expectAsync(
-        VideoTracker.createFromOptions(FILESET, {baseOptions: {}}),
+        MaskTracker.createFromOptions(FILESET, {baseOptions: {}}),
       ).toBeRejectedWithError(/modelAssetPath or modelAssetBuffer/);
       await expectAsync(
-        VideoTracker.createFromOptions(FILESET, {}),
+        MaskTracker.createFromOptions(FILESET, {}),
       ).toBeRejectedWithError(/modelAssetPath or modelAssetBuffer/);
       expect(wasm.calls).toEqual([]);
     });
 
     it('rejects a model given both as a path and as a buffer', async () => {
       await expectAsync(
-        VideoTracker.createFromOptions(FILESET, {
+        MaskTracker.createFromOptions(FILESET, {
           baseOptions: {
             modelAssetPath: `model.task`,
             modelAssetBuffer: new Uint8Array([1]),
@@ -464,7 +464,7 @@ describe('VideoTracker', () => {
 
     it('rejects a mask color without four components', async () => {
       await expectAsync(
-        VideoTracker.createFromOptions(FILESET, {
+        MaskTracker.createFromOptions(FILESET, {
           baseOptions: {modelAssetBuffer: new Uint8Array([1])},
           maskColors: [
             [1, 0, 0] as unknown as [number, number, number, number],
@@ -476,7 +476,7 @@ describe('VideoTracker', () => {
 
     it('rejects an unsupported delegate', async () => {
       await expectAsync(
-        VideoTracker.createFromOptions(FILESET, {
+        MaskTracker.createFromOptions(FILESET, {
           baseOptions: {
             modelAssetBuffer: new Uint8Array([1]),
             delegate: 'NPU' as unknown as 'CPU' | 'GPU',
@@ -487,14 +487,14 @@ describe('VideoTracker', () => {
     });
 
     it('creates a tracker via createFromModelBuffer()', async () => {
-      await VideoTracker.createFromModelBuffer(
+      await MaskTracker.createFromModelBuffer(
         FILESET,
         new Uint8Array([4, 5, 6]),
         'CPU',
       );
 
       expect(wasm.modelBytes).toEqual([4, 5, 6]);
-      expect(wasm.callsOf('video_tracker_create')[0].args[2]).toBe(0);
+      expect(wasm.callsOf('mask_tracker_create')[0].args[2]).toBe(0);
     });
 
     it('destroys and clears an owned WebGPU device on close without clobbering another task', async () => {
@@ -530,7 +530,7 @@ describe('VideoTracker', () => {
 
       try {
         await withFakeNavigator(fakeNavigator, async () => {
-          const tracker = await VideoTracker.createFromOptions(FILESET, {
+          const tracker = await MaskTracker.createFromOptions(FILESET, {
             baseOptions: {
               modelAssetBuffer: new Uint8Array([7]),
               delegate: 'GPU',
@@ -556,7 +556,7 @@ describe('VideoTracker', () => {
             'destroy',
           ]);
           fakeAdapter.requestDevice.and.resolveTo(secondDevice);
-          const secondTracker = await VideoTracker.createFromOptions(FILESET, {
+          const secondTracker = await MaskTracker.createFromOptions(FILESET, {
             baseOptions: {
               modelAssetBuffer: new Uint8Array([8]),
               delegate: 'GPU',
@@ -610,7 +610,7 @@ describe('VideoTracker', () => {
       try {
         await withFakeNavigator(fakeNavigator, async () => {
           await expectAsync(
-            VideoTracker.createFromOptions(FILESET, {
+            MaskTracker.createFromOptions(FILESET, {
               baseOptions: {
                 modelAssetBuffer: new Uint8Array([7]),
                 delegate: 'GPU',
@@ -638,7 +638,7 @@ describe('VideoTracker', () => {
       );
       wasm.preinitializedWebGPUDevice = preExistingDevice;
 
-      const tracker = await VideoTracker.createFromOptions(FILESET, {
+      const tracker = await MaskTracker.createFromOptions(FILESET, {
         baseOptions: {
           modelAssetBuffer: new Uint8Array([7]),
           delegate: 'GPU',
@@ -661,7 +661,7 @@ describe('VideoTracker', () => {
         box: {left: 0.125, top: 0.25, right: 0.5, bottom: 0.75},
       });
 
-      const adds = wasm.callsOf('video_tracker_add_object');
+      const adds = wasm.callsOf('mask_tracker_add_object');
       expect(adds.length).toBe(1);
       const [handle, id, pointsPtr, numPoints, hasBox, ...box] = adds[0].args;
       expect(handle).toBe(HANDLE);
@@ -679,7 +679,7 @@ describe('VideoTracker', () => {
 
       tracker.addObject(1, {box: {left: 0, top: 0, right: 1, bottom: 1}});
 
-      const args = wasm.callsOf('video_tracker_add_object')[0].args;
+      const args = wasm.callsOf('mask_tracker_add_object')[0].args;
       expect(args.slice(2, 5)).toEqual([0, 0, 1]);
     });
 
@@ -702,7 +702,7 @@ describe('VideoTracker', () => {
       expect(() => {
         tracker.addObject(2 ** 31, {positivePoints: [{x: 0.5, y: 0.5}]});
       }).toThrowError(/32-bit integer/);
-      expect(wasm.callsOf('video_tracker_add_object')).toEqual([]);
+      expect(wasm.callsOf('mask_tracker_add_object')).toEqual([]);
     });
   });
 
@@ -723,7 +723,7 @@ describe('VideoTracker', () => {
         negativeStrokes: [{points: [{x: 0.875, y: 0.0625}]}],
       });
 
-      const adds = wasm.callsOf('video_tracker_add_object_from_strokes');
+      const adds = wasm.callsOf('mask_tracker_add_object_from_strokes');
       expect(adds.length).toBe(1);
       const [handle, id, pointsPtr, countsPtr, positives, negatives] =
         adds[0].args;
@@ -744,8 +744,7 @@ describe('VideoTracker', () => {
 
       tracker.addObjectFromStrokes(1, {});
 
-      const args = wasm.callsOf('video_tracker_add_object_from_strokes')[0]
-        .args;
+      const args = wasm.callsOf('mask_tracker_add_object_from_strokes')[0].args;
       // No points, no point counts, no positive and no negative strokes.
       expect(args.slice(2)).toEqual([0, 0, 0, 0]);
     });
@@ -770,7 +769,7 @@ describe('VideoTracker', () => {
           positiveStrokes: [{points: [{x: 0.5, y: 0.5}]}],
         });
       }).toThrowError(/32-bit integer/);
-      expect(wasm.callsOf('video_tracker_add_object_from_strokes')).toEqual([]);
+      expect(wasm.callsOf('mask_tracker_add_object_from_strokes')).toEqual([]);
     });
   });
 
@@ -783,7 +782,7 @@ describe('VideoTracker', () => {
         box: {left: 0.125, top: 0.25, right: 0.5, bottom: 0.75},
       });
 
-      const updates = wasm.callsOf('video_tracker_update_object');
+      const updates = wasm.callsOf('mask_tracker_update_object');
       expect(updates.length).toBe(1);
       const [handle, id, pointsPtr, numPoints, hasBox, ...box] =
         updates[0].args;
@@ -794,7 +793,7 @@ describe('VideoTracker', () => {
       expect(hasBox).toBe(1);
       expect(box).toEqual([0.125, 0.25, 0.5, 0.75]);
       expect(wasm.freed).toContain(pointsPtr);
-      expect(wasm.callsOf('video_tracker_add_object')).toEqual([]);
+      expect(wasm.callsOf('mask_tracker_add_object')).toEqual([]);
     });
 
     it('throws the Wasm error', async () => {
@@ -823,7 +822,7 @@ describe('VideoTracker', () => {
         ],
       });
 
-      const updates = wasm.callsOf('video_tracker_update_object_from_strokes');
+      const updates = wasm.callsOf('mask_tracker_update_object_from_strokes');
       expect(updates.length).toBe(1);
       expect(updates[0].args[0]).toBe(HANDLE);
       expect(updates[0].args[1]).toBe(5);
@@ -831,7 +830,7 @@ describe('VideoTracker', () => {
       expect(updates[0].args.slice(4)).toEqual([0, 1]);
       expect(wasm.strokeCounts).toEqual([2]);
       expect(wasm.strokePoints).toEqual([0.25, 0.5, 0.5, 0.75]);
-      expect(wasm.callsOf('video_tracker_add_object_from_strokes')).toEqual([]);
+      expect(wasm.callsOf('mask_tracker_add_object_from_strokes')).toEqual([]);
     });
 
     it('throws the Wasm error', async () => {
@@ -855,7 +854,7 @@ describe('VideoTracker', () => {
       wasm.supportsStrokes = true;
       expect(tracker.supportsStrokes()).toBeTrue();
 
-      const queries = wasm.callsOf('video_tracker_supports_strokes');
+      const queries = wasm.callsOf('mask_tracker_supports_strokes');
       expect(queries.length).toBe(2);
       expect(queries[0].args).toEqual([HANDLE]);
     });
@@ -872,7 +871,7 @@ describe('VideoTracker', () => {
 
       const result = await tracker.trackForVideo(frame(), 40);
 
-      const tracks = wasm.callsOf('video_tracker_track_for_video');
+      const tracks = wasm.callsOf('mask_tracker_track_for_video');
       expect(tracks.length).toBe(1);
       expect(tracks[0].args[0]).toBe(HANDLE);
       // The size of the frame in bytes, its width and height, the timestamp.
@@ -973,7 +972,7 @@ describe('VideoTracker', () => {
       await expectAsync(
         tracker.trackForVideo(frame(), Infinity),
       ).toBeRejectedWithError(/timestampMs must be a finite number/);
-      expect(wasm.callsOf('video_tracker_track_for_video')).toEqual([]);
+      expect(wasm.callsOf('mask_tracker_track_for_video')).toEqual([]);
     });
 
     it('rejects an image whose data does not match its size', async () => {
@@ -983,7 +982,7 @@ describe('VideoTracker', () => {
       await expectAsync(tracker.trackForVideo(image, 0)).toBeRejectedWithError(
         /8-bit RGBA pixels/,
       );
-      expect(wasm.callsOf('video_tracker_track_for_video')).toEqual([]);
+      expect(wasm.callsOf('mask_tracker_track_for_video')).toEqual([]);
     });
 
     it('enters Wasm for one frame at a time, in call order', async () => {
@@ -994,17 +993,17 @@ describe('VideoTracker', () => {
       const second = tracker.trackForVideo(frame(), 20);
       await flush();
       // The second call waits while the first one is suspended in Wasm.
-      expect(wasm.callsOf('video_tracker_track_for_video').length).toBe(1);
+      expect(wasm.callsOf('mask_tracker_track_for_video').length).toBe(1);
 
       wasm.releaseTrack[0]();
       await first;
       await flush();
-      expect(wasm.callsOf('video_tracker_track_for_video').length).toBe(2);
+      expect(wasm.callsOf('mask_tracker_track_for_video').length).toBe(2);
       wasm.releaseTrack[1]();
       await second;
 
       const timestamps = wasm
-        .callsOf('video_tracker_track_for_video')
+        .callsOf('mask_tracker_track_for_video')
         .map((call) => call.args[5]);
       expect(timestamps).toEqual([10, 20]);
     });
@@ -1151,8 +1150,8 @@ describe('VideoTracker', () => {
 
       tracker.close();
 
-      expect(wasm.callsOf('video_tracker_close')).toEqual([
-        {ident: 'video_tracker_close', args: [HANDLE]},
+      expect(wasm.callsOf('mask_tracker_close')).toEqual([
+        {ident: 'mask_tracker_close', args: [HANDLE]},
       ]);
     });
 
@@ -1176,7 +1175,7 @@ describe('VideoTracker', () => {
       const consoleErrorSpy = spyOn(console, 'error');
 
       await withFakeNavigator({gpu: fakeGpu}, async () => {
-        const tracker = await VideoTracker.createFromOptions(FILESET, {
+        const tracker = await MaskTracker.createFromOptions(FILESET, {
           baseOptions: {
             modelAssetBuffer: new Uint8Array([7]),
             delegate: 'GPU',
@@ -1208,7 +1207,7 @@ describe('VideoTracker', () => {
       tracker.close();
       await flush();
       // The tracker is not closed while a call is suspended in Wasm.
-      expect(wasm.callsOf('video_tracker_close')).toEqual([]);
+      expect(wasm.callsOf('mask_tracker_close')).toEqual([]);
 
       wasm.releaseTrack[0]();
       const result = await pending;
@@ -1216,9 +1215,9 @@ describe('VideoTracker', () => {
       await flush();
 
       expect(result.objects.length).toBe(1);
-      expect(wasm.callsOf('video_tracker_track_for_video').length).toBe(1);
+      expect(wasm.callsOf('mask_tracker_track_for_video').length).toBe(1);
       const idents = wasm.calls.map((call) => call.ident);
-      expect(idents[idents.length - 1]).toBe('video_tracker_close');
+      expect(idents[idents.length - 1]).toBe('mask_tracker_close');
     });
 
     it('makes later calls fail', async () => {
@@ -1255,7 +1254,7 @@ describe('VideoTracker', () => {
       await expectAsync(
         tracker.trackForVideo(frame(), 0),
       ).toBeRejectedWithError(/closed/);
-      expect(wasm.callsOf('video_tracker_close').length).toBe(1);
+      expect(wasm.callsOf('mask_tracker_close').length).toBe(1);
     });
   });
 });

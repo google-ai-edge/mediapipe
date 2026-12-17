@@ -28,32 +28,32 @@ import {
 // Placeholder for internal dependency on trusted resource url
 
 import {
+  MaskTrackerImageSource,
+  MaskTrackerMaskType,
+  MaskTrackerOptions,
+  MaskTrackerResult,
   ObjectSelection,
   StrokeSelection,
   TrackedObject,
-  VideoTrackerImageSource,
-  VideoTrackerMaskType,
-  VideoTrackerOptions,
-  VideoTrackerResult,
-} from './video_tracker_options';
+} from './mask_tracker_options';
 
 export type {
+  MaskTrackerGpuOptions,
+  MaskTrackerImageSource,
+  MaskTrackerMaskColor,
+  MaskTrackerMaskType,
+  MaskTrackerOptions,
+  MaskTrackerResult,
+  MaskTrackerStroke,
   NormalizedKeypoint,
   ObjectSelection,
   RectF,
   StrokeSelection,
   TrackedObject,
-  VideoTrackerGpuOptions,
-  VideoTrackerImageSource,
-  VideoTrackerMaskColor,
-  VideoTrackerMaskType,
-  VideoTrackerOptions,
-  VideoTrackerResult,
-  VideoTrackerStroke,
-} from './video_tracker_options';
+} from './mask_tracker_options';
 export type {BaseOptions, WasmFileset};
 
-declare interface VideoTrackerWasmModule {
+declare interface MaskTrackerWasmModule {
   HEAPU8: Uint8Array;
   HEAP32: Int32Array;
   HEAPF32: Float32Array;
@@ -155,7 +155,7 @@ function getGlobalWebGpuModule(): GlobalModuleWithWebGpu | null {
 // Clears `device` from `wasm` and `globalThis.Module` only when it is still the
 // attached device, so closing one tracker never clobbers another task's device.
 function clearOwnedWebGpuDevice(
-  wasm: VideoTrackerWasmModule,
+  wasm: MaskTrackerWasmModule,
   device: GPUDevice,
 ): void {
   if (wasm.preinitializedWebGPUDevice === device) {
@@ -167,7 +167,7 @@ function clearOwnedWebGpuDevice(
   }
 }
 
-function isImageData(image: VideoTrackerImageSource): image is ImageData {
+function isImageData(image: MaskTrackerImageSource): image is ImageData {
   if (typeof ImageData !== 'undefined') {
     return image instanceof ImageData;
   }
@@ -183,8 +183,8 @@ function resolveDelegate(delegate: 'CPU' | 'GPU' | undefined): 'CPU' | 'GPU' {
   return resolved;
 }
 
-// The values that video_tracker_create() in video_tracker_wasm.cc expects.
-function maskTypeToInt(maskType: VideoTrackerMaskType): number {
+// The values that mask_tracker_create() in mask_tracker_wasm.cc expects.
+function maskTypeToInt(maskType: MaskTrackerMaskType): number {
   switch (maskType) {
     case 'NONE':
       return 0;
@@ -199,7 +199,7 @@ function maskTypeToInt(maskType: VideoTrackerMaskType): number {
 
 // Allocates `byteLength` bytes of Wasm memory. _malloc() returns 0 when it
 // fails, and takes a 32-bit size.
-function malloc(wasm: VideoTrackerWasmModule, byteLength: number): number {
+function malloc(wasm: MaskTrackerWasmModule, byteLength: number): number {
   if (
     !Number.isInteger(byteLength) ||
     byteLength <= 0 ||
@@ -226,14 +226,14 @@ function checkObjectId(id: number): void {
  * or on the CPU (XNNPACK).
  *
  * Experimental. This API has its own Wasm binary, without a MediaPipe graph
- * runner, and so does not use the shared `TaskRunner`. Compared with the C++ `VideoTracker`, it does not
+ * runner, and so does not use the shared `TaskRunner`. Compared with the C++ `MaskTracker`, it does not
  * cover:
  * - mask prompts (`AddObject()` and `UpdateObject()` with a mask);
  * - the LIVE_STREAM running mode and its result callback;
  * - the `kPackedBinaryMasks` and `kRawLogits` mask types;
  * - `roi` and `prev_roi` of the result.
  */
-export class VideoTracker {
+export class MaskTracker {
   private handle = 0;
   private delegate: 'CPU' | 'GPU' = 'GPU';
   private logger?: TaskLogger;
@@ -246,7 +246,7 @@ export class VideoTracker {
   // while a trackForVideo() call is suspended: they only record the change for
   // the next frame, under C++ locks that the suspended call does not hold.
   private readonly trackMutex = new AsyncMutex();
-  // True while video_tracker_track_for_video is actively running or suspended
+  // True while mask_tracker_track_for_video is actively running or suspended
   // in Wasm. If close() is called while true, native teardown is deferred
   // until the in-flight call returns; otherwise close() runs synchronously.
   private wasmInFlight = false;
@@ -259,7 +259,7 @@ export class VideoTracker {
     | CanvasRenderingContext2D
     | OffscreenCanvasRenderingContext2D
     | null = null;
-  private readonly wasm: VideoTrackerWasmModule;
+  private readonly wasm: MaskTrackerWasmModule;
   // The errors that the Wasm exports reported to the error listener, and that
   // were not thrown yet.
   private readonly errors: string[] = [];
@@ -270,16 +270,16 @@ export class VideoTracker {
    * @hideconstructor
    */
   constructor(wasmModule: WasmModule) {
-    // The module of video_tracker_wasm.cc. It has the Emscripten runtime of
-    // `WasmModule`, and the VideoTracker exports instead of the graph runner.
-    this.wasm = wasmModule as unknown as VideoTrackerWasmModule;
+    // The module of mask_tracker_wasm.cc. It has the Emscripten runtime of
+    // `WasmModule`, and the MaskTracker exports instead of the graph runner.
+    this.wasm = wasmModule as unknown as MaskTrackerWasmModule;
     this.wasm.errorListener = (code: number, message: string) => {
       this.errors.push(message);
     };
   }
 
   /**
-   * Creates a VideoTracker from the provided options. With the GPU delegate
+   * Creates a MaskTracker from the provided options. With the GPU delegate
    * and no `gpuOptions.device`, the tracker creates a WebGPU device on a
    * hardware GPU and destroys it in `close()`.
    *
@@ -291,8 +291,8 @@ export class VideoTracker {
    */
   static async createFromOptions(
     fileset: WasmFileset,
-    options: VideoTrackerOptions,
-  ): Promise<VideoTracker> {
+    options: MaskTrackerOptions,
+  ): Promise<MaskTracker> {
     const baseOptions = options.baseOptions ?? {};
     const delegate = resolveDelegate(baseOptions.delegate);
     const device = options.gpuOptions?.device;
@@ -317,7 +317,7 @@ export class VideoTracker {
     // Loads the Wasm loader script and instantiates the Wasm module, as the
     // other MediaPipe Web tasks do.
     const tracker = await createMediaPipeLib(
-      VideoTracker,
+      MaskTracker,
       fileset.wasmLoaderPath,
       /* assetLoaderScript= */ null,
       /* glCanvas= */ null,
@@ -325,7 +325,7 @@ export class VideoTracker {
     );
     tracker.delegate = delegate;
     tracker.logger = createTasksLogger(
-      'VideoTracker',
+      'MaskTracker',
       'VIDEO',
       tracker.getMediapipeApiKey(),
     );
@@ -362,7 +362,7 @@ export class VideoTracker {
         }
       }
       const handle = await wasm.ccall(
-        'video_tracker_create',
+        'mask_tracker_create',
         'number',
         [
           'number', // const uint8_t* model_ptr
@@ -386,7 +386,7 @@ export class VideoTracker {
         {async: true},
       );
       if (!handle) {
-        throw new Error(`VideoTracker.create failed: ${tracker.takeErrors()}`);
+        throw new Error(`MaskTracker.create failed: ${tracker.takeErrors()}`);
       }
       tracker.handle = handle;
       tracker.logger.logSessionStart();
@@ -405,29 +405,29 @@ export class VideoTracker {
   }
 
   /**
-   * Creates a VideoTracker from a model URL.
+   * Creates a MaskTracker from a model URL.
    * @export
    */
   static createFromModelPath(
     fileset: WasmFileset,
     modelAssetPath: string,
     delegate: 'CPU' | 'GPU' = 'GPU',
-  ): Promise<VideoTracker> {
-    return VideoTracker.createFromOptions(fileset, {
+  ): Promise<MaskTracker> {
+    return MaskTracker.createFromOptions(fileset, {
       baseOptions: {modelAssetPath, delegate},
     });
   }
 
   /**
-   * Creates a VideoTracker from a model asset buffer or stream.
+   * Creates a MaskTracker from a model asset buffer or stream.
    * @export
    */
   static createFromModelBuffer(
     fileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
     delegate: 'CPU' | 'GPU' = 'GPU',
-  ): Promise<VideoTracker> {
-    return VideoTracker.createFromOptions(fileset, {
+  ): Promise<MaskTracker> {
+    return MaskTracker.createFromOptions(fileset, {
       baseOptions: {modelAssetBuffer, delegate},
     });
   }
@@ -459,7 +459,7 @@ export class VideoTracker {
 
   private checkOpen(): void {
     if (!this.handle || this.closeRequested) {
-      throw new Error('VideoTracker is closed.');
+      throw new Error('MaskTracker is closed.');
     }
   }
 
@@ -601,7 +601,7 @@ export class VideoTracker {
     checkObjectId(id);
     this.callWithSelection(
       `addObject(${id})`,
-      'video_tracker_add_object',
+      'mask_tracker_add_object',
       id,
       selection,
     );
@@ -622,7 +622,7 @@ export class VideoTracker {
     checkObjectId(id);
     this.callWithStrokes(
       `addObjectFromStrokes(${id})`,
-      'video_tracker_add_object_from_strokes',
+      'mask_tracker_add_object_from_strokes',
       id,
       strokes,
     );
@@ -638,7 +638,7 @@ export class VideoTracker {
     checkObjectId(id);
     this.callWithSelection(
       `updateObject(${id})`,
-      'video_tracker_update_object',
+      'mask_tracker_update_object',
       id,
       selection,
     );
@@ -662,7 +662,7 @@ export class VideoTracker {
     checkObjectId(id);
     this.callWithStrokes(
       `updateObjectFromStrokes(${id})`,
-      'video_tracker_update_object_from_strokes',
+      'mask_tracker_update_object_from_strokes',
       id,
       strokes,
     );
@@ -678,7 +678,7 @@ export class VideoTracker {
   supportsStrokes(): boolean {
     this.checkOpen();
     const supported = this.wasm.ccall(
-      'video_tracker_supports_strokes',
+      'mask_tracker_supports_strokes',
       'number',
       ['number'],
       [this.handle],
@@ -695,7 +695,7 @@ export class VideoTracker {
     checkObjectId(id);
     this.callOrThrow(
       `removeObject(${id})`,
-      'video_tracker_remove_object',
+      'mask_tracker_remove_object',
       ['number', 'number'],
       [this.handle, id],
     );
@@ -709,7 +709,7 @@ export class VideoTracker {
     this.checkOpen();
     this.callOrThrow(
       'reset()',
-      'video_tracker_reset',
+      'mask_tracker_reset',
       ['number'],
       [this.handle],
     );
@@ -728,9 +728,9 @@ export class VideoTracker {
    * @export
    */
   async trackForVideo(
-    image: VideoTrackerImageSource,
+    image: MaskTrackerImageSource,
     timestampMs: number,
-  ): Promise<VideoTrackerResult> {
+  ): Promise<MaskTrackerResult> {
     this.checkOpen();
     // The timestamp is a 64-bit integer in C++.
     if (
@@ -762,7 +762,7 @@ export class VideoTracker {
   private async trackForVideoImpl(
     imageData: ImageData,
     timestampMs: number,
-  ): Promise<VideoTrackerResult> {
+  ): Promise<MaskTrackerResult> {
     this.checkOpen();
     const {width, height, data} = imageData;
     const byteLength = data.byteLength;
@@ -788,7 +788,7 @@ export class VideoTracker {
       let ok: number;
       try {
         ok = await this.wasm.ccall(
-          'video_tracker_track_for_video',
+          'mask_tracker_track_for_video',
           'number',
           [
             'number', // intptr_t handle_ptr
@@ -821,19 +821,19 @@ export class VideoTracker {
       this.logger?.recordInvocationEnd(loggerTs);
 
       const objCount = this.wasm.ccall(
-        'video_tracker_result_object_count',
+        'mask_tracker_result_object_count',
         'number',
         ['number'],
         [this.handle],
       );
       const maskW = this.wasm.ccall(
-        'video_tracker_result_mask_width',
+        'mask_tracker_result_mask_width',
         'number',
         ['number'],
         [this.handle],
       );
       const maskH = this.wasm.ccall(
-        'video_tracker_result_mask_height',
+        'mask_tracker_result_mask_height',
         'number',
         ['number'],
         [this.handle],
@@ -846,7 +846,7 @@ export class VideoTracker {
       try {
         for (let i = 0; i < objCount; ++i) {
           const hasMeta = this.wasm.ccall(
-            'video_tracker_result_object_meta',
+            'mask_tracker_result_object_meta',
             'number',
             ['number', 'number', 'number', 'number'],
             [this.handle, i, idPtr, metaPtr],
@@ -856,7 +856,7 @@ export class VideoTracker {
           }
           const base = metaPtr >> 2;
           const mPtr = this.wasm.ccall(
-            'video_tracker_result_object_mask_ptr',
+            'mask_tracker_result_object_mask_ptr',
             'number',
             ['number', 'number'],
             [this.handle, i],
@@ -886,7 +886,7 @@ export class VideoTracker {
 
       let categoryMask: ImageData | undefined;
       const catPtr = this.wasm.ccall(
-        'video_tracker_result_category_mask_ptr',
+        'mask_tracker_result_category_mask_ptr',
         'number',
         ['number'],
         [this.handle],
@@ -906,7 +906,7 @@ export class VideoTracker {
         } catch (e) {
           // Do not replace the in-flight frame's result/error or surface an
           // unhandled rejection during deferred teardown.
-          console.error('VideoTracker.close() failed:', e);
+          console.error('MaskTracker.close() failed:', e);
         }
       }
     }
@@ -939,7 +939,7 @@ export class VideoTracker {
       if (this.handle) {
         const handle = this.handle;
         this.handle = 0;
-        this.wasm.ccall('video_tracker_close', null, ['number'], [handle]);
+        this.wasm.ccall('mask_tracker_close', null, ['number'], [handle]);
       }
     } finally {
       try {
@@ -971,7 +971,7 @@ export class VideoTracker {
     device.destroy();
   }
 
-  private extractImageData(image: VideoTrackerImageSource): ImageData {
+  private extractImageData(image: MaskTrackerImageSource): ImageData {
     if (isImageData(image)) {
       return image;
     }

@@ -17,19 +17,19 @@ import Foundation
 package import third_party_mediapipe_tasks_c_components_containers_rect
 package import third_party_mediapipe_tasks_c_core_mp_status
 package import third_party_mediapipe_tasks_c_vision_core_image
-package import third_party_mediapipe_tasks_c_vision_video_tracker_video_tracker_lib
+package import third_party_mediapipe_tasks_c_vision_mask_tracker_mask_tracker_lib
 
 #if !MEDIAPIPE_SINGLE_MODULE
   @_exported import MediaPipeTasksCore
   @_exported import MediaPipeTasksVisionCore
 #endif
 
-/// Tracking result produced by `VideoTracker`.
-public struct VideoTrackerResult: Sendable {
+/// Tracking result produced by `MaskTracker`.
+public struct MaskTrackerResult: Sendable {
   /// Metadata for a single tracked object in a video frame.
   public struct TrackedObject: Sendable, Equatable, Hashable {
-    /// The unique id passed to `VideoTracker.addObject(id:selection:)`,
-    /// `VideoTracker.addObject(id:mask:)`, or `VideoTracker.addObject(id:strokes:)`.
+    /// The unique id passed to `MaskTracker.addObject(id:selection:)`,
+    /// `MaskTracker.addObject(id:mask:)`, or `MaskTracker.addObject(id:strokes:)`.
     public let id: Int
 
     /// Object score logit. Higher is better; negative means the object is lost.
@@ -75,7 +75,7 @@ public struct VideoTrackerResult: Sendable {
   /// Metadata for each tracked object.
   public let trackedObjects: [TrackedObject]
 
-  /// Output masks in the format configured by `VideoTrackerOptions.maskType` (empty when
+  /// Output masks in the format configured by `MaskTrackerOptions.maskType` (empty when
   /// `maskType == .none` or when no objects are tracked).
   public let masks: [MPImage]
 
@@ -105,9 +105,9 @@ public struct VideoTrackerResult: Sendable {
     self.timestampInMilliseconds = timestampInMilliseconds
   }
 
-  /// Deep-copies all tracked objects and masks out of a C `MpVideoTrackerResult`, so the result
-  /// stays valid after `MpVideoTrackerCloseResult`.
-  package init(cResult: MpVideoTrackerResult) throws {
+  /// Deep-copies all tracked objects and masks out of a C `MpMaskTrackerResult`, so the result
+  /// stays valid after `MpMaskTrackerCloseResult`.
+  package init(cResult: MpMaskTrackerResult) throws {
     let objects: [TrackedObject]
     if let cObjects = cResult.objects, cResult.objects_count > 0 {
       objects = UnsafeBufferPointer(
@@ -155,7 +155,7 @@ public struct VideoTrackerResult: Sendable {
     let height = Int(MpImageGetHeight(cImage))
     let (pixelCount, pixelOverflow) = width.multipliedReportingOverflow(by: height)
     guard width > 0, height > 0, !pixelOverflow else {
-      throw TasksError.internalError("Invalid VideoTracker mask dimensions (\(width)x\(height)).")
+      throw TasksError.internalError("Invalid MaskTracker mask dimensions (\(width)x\(height)).")
     }
     let format = MpImageGetFormat(cImage)
     switch format {
@@ -163,31 +163,31 @@ public struct VideoTrackerResult: Sendable {
       let (byteCount, byteOverflow) = pixelCount.multipliedReportingOverflow(by: 4)
       guard !byteOverflow else {
         throw TasksError.internalError(
-          "Invalid VideoTracker mask dimensions (\(width)x\(height)).")
+          "Invalid MaskTracker mask dimensions (\(width)x\(height)).")
       }
       var dataPtr: UnsafePointer<UInt8>?
-      try MpStatus.check(defaultMessage: "Failed to read VideoTracker mask data.") { errorMessage in
+      try MpStatus.check(defaultMessage: "Failed to read MaskTracker mask data.") { errorMessage in
         MpImageDataUint8(cImage, &dataPtr, &errorMessage)
       }
       guard let dataPtr else {
-        throw TasksError.internalError("VideoTracker mask returned a null pixel buffer.")
+        throw TasksError.internalError("MaskTracker mask returned a null pixel buffer.")
       }
       let bytes = Array(UnsafeBufferPointer(start: dataPtr, count: byteCount))
       return try MPImage(rgbaData: bytes, width: width, height: height)
     case kMpImageFormatVec32F1:
       var dataPtr: UnsafePointer<Float>?
-      try MpStatus.check(defaultMessage: "Failed to read VideoTracker mask logits.") {
+      try MpStatus.check(defaultMessage: "Failed to read MaskTracker mask logits.") {
         errorMessage in
         MpImageDataFloat32(cImage, &dataPtr, &errorMessage)
       }
       guard let dataPtr else {
-        throw TasksError.internalError("VideoTracker mask returned a null float buffer.")
+        throw TasksError.internalError("MaskTracker mask returned a null float buffer.")
       }
       let floats = Array(UnsafeBufferPointer(start: dataPtr, count: pixelCount))
       return try MPImage(floatData: floats, width: width, height: height)
     default:
       throw TasksError.internalError(
-        "Unexpected C MpImage format (\(format.rawValue)) for VideoTracker mask; expected SRGBA or VEC32F1."
+        "Unexpected C MpImage format (\(format.rawValue)) for MaskTracker mask; expected SRGBA or VEC32F1."
       )
     }
   }

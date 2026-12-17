@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# iOS and macOS Swift API of the video tracker task.
+# iOS and macOS Swift API of the mask tracker task.
 
 package(default_visibility = ["//mediapipe/tasks:internal"])
 
