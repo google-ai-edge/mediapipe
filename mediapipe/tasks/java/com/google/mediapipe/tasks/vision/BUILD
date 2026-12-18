@@ -247,6 +247,44 @@ android_library(
 )
 
 android_library(
+    name = "masktracker_no_native",
+    srcs = [
+        "masktracker/MaskTracker.java",
+        "masktracker/MaskTrackerOptions.java",
+        "masktracker/MaskTrackerResult.java",
+        "masktracker/ObjectSelection.java",
+        "masktracker/StrokeSelection.java",
+    ],
+    manifest = "masktracker/AndroidManifest.xml",
+    proguard_specs = ["masktracker/proguard.pgcfg"],
+    deps = [
+        ":core_java",
+        "//mediapipe/calculators/tensor:inference_calculator_java_proto_lite",
+        "//mediapipe/java/com/google/mediapipe/framework:android_framework_no_mff",
+        "//mediapipe/java/com/google/mediapipe/framework/image",
+        "//mediapipe/tasks/cc/core/proto:acceleration_java_proto_lite",
+        "//mediapipe/tasks/cc/core/proto:base_options_java_proto_lite",
+        "//mediapipe/tasks/cc/core/proto:external_file_java_proto_lite",
+        "//mediapipe/tasks/java/com/google/mediapipe/tasks/components/containers:normalizedkeypoint",
+        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:core_java",
+        "//mediapipe/tasks/java/com/google/mediapipe/tasks/core:jni_config_stub",
+        "//third_party:autovalue",
+        "@com_google_protobuf//java/lite",  # buildcleaner: keep
+        "@maven//:androidx_annotation_annotation",
+        "@maven//:com_google_guava_guava",
+    ],
+)
+
+android_library(
+    name = "masktracker",
+    exports = [
+        ":core",
+        ":masktracker_no_native",
+    ],
+    deps = ["@maven//:com_google_guava_guava"],
+)
+
+android_library(
     name = "imageembedder",
     srcs = [
         "imageembedder/ImageEmbedder.java",
@@ -370,6 +408,9 @@ android_library(
         ["**/*.java"],
     ),
     manifest = "AndroidManifest.xml",
+    proguard_specs = [
+        "masktracker/proguard.pgcfg",
+    ],
     deps = [
         "//mediapipe/calculators/tensor:inference_calculator_java_proto_lite",
         "//mediapipe/framework:calculator_java_proto_lite",
