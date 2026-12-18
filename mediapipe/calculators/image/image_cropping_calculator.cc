@@ -14,16 +14,19 @@
 
 #include "mediapipe/calculators/image/image_cropping_calculator.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "absl/log/absl_log.h"          // from @com_google_absl
 #include "absl/status/status.h"         // from @com_google_absl
 #include "absl/status/status_macros.h"  // from @com_google_absl
 #include "mediapipe/framework/formats/image_frame.h"
-#include "mediapipe/framework/formats/image_frame_opencv.h"
 #include "mediapipe/framework/formats/rect.pb.h"
+#if !MEDIAPIPE_DISABLE_OPENCV
+#include "mediapipe/framework/formats/image_frame_opencv.h"
 #include "mediapipe/framework/port/opencv_core_inc.h"
 #include "mediapipe/framework/port/opencv_imgproc_inc.h"
+#endif  // !MEDIAPIPE_DISABLE_OPENCV
 #include "mediapipe/framework/port/ret_check.h"
 
 #if !MEDIAPIPE_DISABLE_GPU
@@ -194,8 +197,13 @@ absl::Status ImageCroppingCalculator::Close(CalculatorContext* cc) {
 
 absl::Status ImageCroppingCalculator::ValidateBorderModeForCPU(
     CalculatorContext* cc) {
+#if !MEDIAPIPE_DISABLE_OPENCV
   int border_mode;
   return GetBorderModeForOpenCV(cc, &border_mode);
+#else
+  return absl::UnimplementedError(
+      "CPU image cropping requires OpenCV, which is disabled.");
+#endif  // !MEDIAPIPE_DISABLE_OPENCV
 }
 
 absl::Status ImageCroppingCalculator::ValidateBorderModeForGPU(
@@ -220,6 +228,7 @@ absl::Status ImageCroppingCalculator::ValidateBorderModeForGPU(
 }
 
 absl::Status ImageCroppingCalculator::RenderCpu(CalculatorContext* cc) {
+#if !MEDIAPIPE_DISABLE_OPENCV
   if (cc->Inputs().Tag(kImageTag).IsEmpty()) {
     return absl::OkStatus();
   }
@@ -282,6 +291,10 @@ absl::Status ImageCroppingCalculator::RenderCpu(CalculatorContext* cc) {
   cc->Outputs().Tag(kImageTag).Add(output_frame.release(),
                                    cc->InputTimestamp());
   return absl::OkStatus();
+#else
+  return absl::UnimplementedError(
+      "CPU image cropping requires OpenCV, which is disabled.");
+#endif  // !MEDIAPIPE_DISABLE_OPENCV
 }
 
 absl::Status ImageCroppingCalculator::RenderGpu(CalculatorContext* cc) {
@@ -564,6 +577,7 @@ RectSpec ImageCroppingCalculator::GetCropSpecs(const CalculatorContext* cc,
 
 absl::Status ImageCroppingCalculator::GetBorderModeForOpenCV(
     CalculatorContext* cc, int* border_mode) {
+#if !MEDIAPIPE_DISABLE_OPENCV
   mediapipe::ImageCroppingCalculatorOptions options =
       cc->Options<mediapipe::ImageCroppingCalculatorOptions>();
 
@@ -580,6 +594,10 @@ absl::Status ImageCroppingCalculator::GetBorderModeForOpenCV(
   }
 
   return absl::OkStatus();
+#else
+  return absl::UnimplementedError(
+      "CPU image cropping requires OpenCV, which is disabled.");
+#endif  // !MEDIAPIPE_DISABLE_OPENCV
 }
 
 }  // namespace mediapipe

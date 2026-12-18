@@ -12,17 +12,25 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <utility>
+
 #include "absl/status/status.h"         // from @com_google_absl
 #include "absl/status/status_macros.h"  // from @com_google_absl
 #include "mediapipe/calculators/image/image_transformation_calculator.pb.h"
 #include "mediapipe/calculators/image/rotation_mode.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/formats/image_frame.h"
-#include "mediapipe/framework/formats/image_frame_opencv.h"
 #include "mediapipe/framework/formats/video_stream_header.h"
 #include "mediapipe/framework/packet.h"
+#if !MEDIAPIPE_DISABLE_OPENCV
+#include "mediapipe/framework/formats/image_frame_opencv.h"
 #include "mediapipe/framework/port/opencv_core_inc.h"
 #include "mediapipe/framework/port/opencv_imgproc_inc.h"
+#endif  // !MEDIAPIPE_DISABLE_OPENCV
 #include "mediapipe/framework/port/ret_check.h"
 #include "mediapipe/framework/timestamp.h"
 #include "mediapipe/gpu/scale_mode.pb.h"
@@ -209,7 +217,7 @@ class ImageTransformationCalculator : public CalculatorBase {
   bool flip_vertically_ = false;
 
   bool use_gpu_ = false;
-  cv::Scalar padding_color_;
+  std::array<int, 3> padding_color_ = {0, 0, 0};
   ImageTransformationCalculatorOptions::InterpolationMode interpolation_mode_;
 
 #if !MEDIAPIPE_DISABLE_GPU
@@ -343,9 +351,9 @@ absl::Status ImageTransformationCalculator::Open(CalculatorContext* cc) {
   }
 
   scale_mode_ = ParseScaleMode(options_.scale_mode(), DEFAULT_SCALE_MODE);
-  padding_color_ = cv::Scalar(options_.padding_color().red(),
-                              options_.padding_color().green(),
-                              options_.padding_color().blue());
+  padding_color_ = {options_.padding_color().red(),
+                    options_.padding_color().green(),
+                    options_.padding_color().blue()};
 
   interpolation_mode_ = options_.interpolation_mode();
   if (options_.interpolation_mode() ==
@@ -360,6 +368,12 @@ absl::Status ImageTransformationCalculator::Open(CalculatorContext* cc) {
     RET_CHECK_FAIL() << "GPU processing not enabled.";
 #endif  // !MEDIAPIPE_DISABLE_GPU
   }
+#if MEDIAPIPE_DISABLE_OPENCV
+  if (!use_gpu_) {
+    return absl::UnimplementedError(
+        "CPU image transformation requires OpenCV, which is disabled.");
+  }
+#endif  // MEDIAPIPE_DISABLE_OPENCV
 
   return absl::OkStatus();
 }
@@ -452,6 +466,7 @@ absl::Status ImageTransformationCalculator::Close(CalculatorContext* cc) {
 }
 
 absl::Status ImageTransformationCalculator::RenderCpu(CalculatorContext* cc) {
+#if !MEDIAPIPE_DISABLE_OPENCV
   cv::Mat input_mat;
   mediapipe::ImageFormat::Format format;
 
@@ -516,7 +531,8 @@ absl::Status ImageTransformationCalculator::RenderCpu(CalculatorContext* cc) {
                            right,
                            options_.constant_padding() ? cv::BORDER_CONSTANT
                                                        : cv::BORDER_REPLICATE,
-                           padding_color_);
+                           cv::Scalar(padding_color_[0], padding_color_[1],
+                                      padding_color_[2]));
       } else {
         cv::resize(input_mat, scaled_mat, cv::Size(target_width, target_height),
                    0, 0, opencv_interpolation_mode);
@@ -579,6 +595,10 @@ absl::Status ImageTransformationCalculator::RenderCpu(CalculatorContext* cc) {
       .Add(output_frame.release(), cc->InputTimestamp());
 
   return absl::OkStatus();
+#else
+  return absl::UnimplementedError(
+      "CPU image transformation requires OpenCV, which is disabled.");
+#endif  // !MEDIAPIPE_DISABLE_OPENCV
 }
 
 absl::Status ImageTransformationCalculator::RenderGpu(CalculatorContext* cc) {
