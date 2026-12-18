@@ -14,12 +14,13 @@
 # limitations under the License.
 """MediaPipe universal embedder task."""
 
+from __future__ import annotations
+
+from typing import Sequence
 import ctypes
 import dataclasses
 import enum
-import struct
-from typing import List, Optional, Sequence, Union
-import wave
+from typing import List, Optional, Union
 
 from mediapipe.tasks.python.components.containers import embedding_result as embedding_result_module
 from mediapipe.tasks.python.components.containers import embedding_result_c as embedding_result_c_module
@@ -31,6 +32,8 @@ from mediapipe.tasks.python.core import mediapipe_c_utils
 from mediapipe.tasks.python.core import serial_dispatcher
 
 UniversalEmbedderResult = embedding_result_module.EmbeddingResult
+
+_MAX_C_INT = 2**31 - 1
 
 
 class ActivationDataType(enum.IntEnum):
@@ -60,43 +63,30 @@ class ImagePart:
 
 @dataclasses.dataclass
 class AudioPart:
-  """An audio part in a multimodal content block."""
+  """An audio part in a multimodal content block.
 
-  audio_data: Optional[List[float]] = None
-  audio_path: Optional[str] = None
+  When both `audio_data` and `audio_path` are set, `audio_data` takes
+  precedence.
+
+  Attributes:
+    audio_data: Raw mono float PCM samples matching the model's sample rate.
+    audio_path: Path to an audio file. `UniversalEmbedder` supports encoded
+      formats (e.g., WAV, FLAC, MP3); `SemanticRetriever` accepts 16-bit mono
+      PCM WAV.
+  """
+
+  audio_data: Sequence[float] | None = None
+  audio_path: str | None = None
 
 
 ContentPart = Union[TextPart, ImagePart, AudioPart]
-
-
-def _read_wav_mono_float(audio_path: str) -> List[float]:
-  """Reads a mono 16-bit PCM WAV file into normalized float samples."""
-  with wave.open(audio_path, 'rb') as wf:
-    channels = wf.getnchannels()
-    if channels != 1:
-      raise ValueError(
-          f'Only mono (1 channel) WAV audio is supported, got {channels}.'
-      )
-    sample_width = wf.getsampwidth()
-    if sample_width != 2:
-      raise ValueError(
-          f'Only 16-bit PCM WAV audio is supported, got {sample_width * 8}-bit.'
-      )
-    comptype = wf.getcomptype()
-    if comptype != 'NONE':
-      raise ValueError(
-          f'Only uncompressed PCM WAV audio is supported, got {comptype!r}.'
-      )
-    raw_frames = wf.readframes(wf.getnframes())
-  sample_count = len(raw_frames) // 2
-  samples_int16 = struct.unpack_from(f'<{sample_count}h', raw_frames)
-  return [s / 32768.0 for s in samples_int16]
 
 
 class _PartType(enum.IntEnum):
   TEXT = 1
   IMAGE = 2
   AUDIO = 3
+  AUDIO_BYTES = 4
 
 
 class _MpUniversalEmbedderImageSliceC(ctypes.Structure):
@@ -113,11 +103,19 @@ class _MpUniversalEmbedderAudioSliceC(ctypes.Structure):
   ]
 
 
+class _MpUniversalEmbedderAudioBytesSliceC(ctypes.Structure):
+  _fields_ = [
+      ('bytes', ctypes.c_void_p),
+      ('size', ctypes.c_int),
+  ]
+
+
 class _MpUniversalEmbedderPartValueC(ctypes.Union):
   _fields_ = [
       ('text', ctypes.c_char_p),
       ('image', _MpUniversalEmbedderImageSliceC),
       ('audio', _MpUniversalEmbedderAudioSliceC),
+      ('audio_bytes', _MpUniversalEmbedderAudioBytesSliceC),
   ]
 
 
@@ -175,6 +173,15 @@ _CTYPES_SIGNATURES = (
         [
             ctypes.c_void_p,
             ctypes.POINTER(ctypes.c_float),
+            ctypes.c_int,
+            ctypes.POINTER(embedding_result_c_module.MpEmbeddingResultC),
+        ],
+    ),
+    mediapipe_c_utils.CStatusFunction(
+        'MpUniversalEmbedderEmbedAudioBytes',
+        [
+            ctypes.c_void_p,
+            ctypes.c_void_p,
             ctypes.c_int,
             ctypes.POINTER(embedding_result_c_module.MpEmbeddingResultC),
         ],
@@ -265,6 +272,44 @@ class UniversalEmbedderOptions:
     )
 
 
+def _populate_audio_part(
+    part: AudioPart, part_c: _MpUniversalEmbedderPartC
+) -> ctypes.Array[ctypes.c_float] | ctypes.Array[ctypes.c_char]:
+  """Populates `part_c` from `part` and returns the ctypes buffer to pin."""
+  if part.audio_data is None and part.audio_path is None:
+    raise ValueError('AudioPart requires `audio_data` or `audio_path`.')
+  if part.audio_data is not None:
+    if len(part.audio_data) == 0:
+      raise ValueError('AudioPart `audio_data` must not be empty.')
+    if len(part.audio_data) > _MAX_C_INT:
+      raise ValueError(
+          f'AudioPart `audio_data` length ({len(part.audio_data)})'
+          f' exceeds max C int ({_MAX_C_INT}).'
+      )
+    audio_arr = (ctypes.c_float * len(part.audio_data))(*part.audio_data)
+    part_c.type = _PartType.AUDIO.value
+    part_c.value.audio.samples = audio_arr
+    part_c.value.audio.size = len(part.audio_data)
+    return audio_arr
+
+  if not part.audio_path:
+    raise ValueError('AudioPart `audio_path` must not be empty.')
+  with open(part.audio_path, 'rb') as f:
+    raw_bytes = f.read()
+  if not raw_bytes:
+    raise ValueError('AudioPart audio file must not be empty.')
+  if len(raw_bytes) > _MAX_C_INT:
+    raise ValueError(
+        f'AudioPart audio bytes length ({len(raw_bytes)}) exceeds'
+        f' max C int ({_MAX_C_INT}).'
+    )
+  buf = ctypes.create_string_buffer(raw_bytes, len(raw_bytes))
+  part_c.type = _PartType.AUDIO_BYTES.value
+  part_c.value.audio_bytes.bytes = ctypes.cast(buf, ctypes.c_void_p)
+  part_c.value.audio_bytes.size = len(raw_bytes)
+  return buf
+
+
 class UniversalEmbedder:
   """Class that performs embedding extraction on multi-modal inputs."""
 
@@ -331,6 +376,39 @@ class UniversalEmbedder:
     self._lib.MpUniversalEmbedderCloseResult(ctypes.byref(result_c))
     return result
 
+  def embed_audio_bytes(self, audio_bytes: bytes) -> UniversalEmbedderResult:
+    """Extracts embedding from encoded audio bytes (e.g. WAV, FLAC, MP3).
+
+    Args:
+      audio_bytes: Encoded audio stream bytes.
+
+    Returns:
+      An `EmbeddingResult` representing the audio embedding.
+
+    Raises:
+      ValueError: If `audio_bytes` is empty or exceeds `_MAX_C_INT` bytes.
+      RuntimeError: If decoding or inference fails in the native layer.
+    """
+    if not audio_bytes:
+      raise ValueError('audio_bytes must not be empty.')
+    if len(audio_bytes) > _MAX_C_INT:
+      raise ValueError(
+          f'audio_bytes length ({len(audio_bytes)}) exceeds max C int'
+          f' ({_MAX_C_INT}).'
+      )
+    result_c = embedding_result_c_module.MpEmbeddingResultC()
+    buf = ctypes.create_string_buffer(audio_bytes, len(audio_bytes))
+    self._lib.MpUniversalEmbedderEmbedAudioBytes(
+        self._embedder_handle,
+        ctypes.cast(buf, ctypes.c_void_p),
+        len(audio_bytes),
+        ctypes.byref(result_c),
+    )
+    try:
+      return embedding_result_module.EmbeddingResult.from_ctypes(result_c)
+    finally:
+      self._lib.MpUniversalEmbedderCloseResult(ctypes.byref(result_c))
+
   def embed_content(
       self, parts: Sequence[Union[TextPart, ImagePart, AudioPart]]
   ) -> UniversalEmbedderResult:
@@ -341,7 +419,16 @@ class UniversalEmbedder:
 
     Returns:
       An `EmbeddingResult` representing the joint embedding.
+
+    Raises:
+      ValueError: If `parts` or a part's payload is invalid, empty, or exceeds
+        `_MAX_C_INT`.
+      TypeError: If an element of `parts` is not a supported part type.
     """
+    if len(parts) > _MAX_C_INT:
+      raise ValueError(
+          f'parts length ({len(parts)}) exceeds max C int ({_MAX_C_INT}).'
+      )
     parts_arr = (_MpUniversalEmbedderPartC * len(parts))()
     refs = []
     for i, part in enumerate(parts):
@@ -363,16 +450,7 @@ class UniversalEmbedder:
         parts_arr[i].value.image.bytes = ctypes.cast(buf, ctypes.c_void_p)
         parts_arr[i].value.image.size = len(img_bytes)
       elif isinstance(part, AudioPart):
-        samples = part.audio_data
-        if samples is None and part.audio_path:
-          samples = _read_wav_mono_float(part.audio_path)
-        if samples is None:
-          raise ValueError('AudioPart requires `audio_data` or `audio_path`.')
-        audio_arr = (ctypes.c_float * len(samples))(*samples)
-        refs.append(audio_arr)
-        parts_arr[i].type = _PartType.AUDIO.value
-        parts_arr[i].value.audio.samples = audio_arr
-        parts_arr[i].value.audio.size = len(samples)
+        refs.append(_populate_audio_part(part, parts_arr[i]))
       else:
         raise TypeError(f'Unsupported content part: {type(part)!r}')
 
@@ -383,9 +461,10 @@ class UniversalEmbedder:
         len(parts),
         ctypes.byref(result_c),
     )
-    result = embedding_result_module.EmbeddingResult.from_ctypes(result_c)
-    self._lib.MpUniversalEmbedderCloseResult(ctypes.byref(result_c))
-    return result
+    try:
+      return embedding_result_module.EmbeddingResult.from_ctypes(result_c)
+    finally:
+      self._lib.MpUniversalEmbedderCloseResult(ctypes.byref(result_c))
 
   @classmethod
   def cosine_similarity(
