@@ -14,6 +14,7 @@
 """Tests for mediapipe.python.solutions.selfie_segmentation."""
 
 import os
+import tempfile
 
 from absl.testing import absltest
 from absl.testing import parameterized
