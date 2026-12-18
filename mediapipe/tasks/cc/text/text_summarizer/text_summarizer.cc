@@ -16,9 +16,11 @@ limitations under the License.
 #include "mediapipe/tasks/cc/text/text_summarizer/text_summarizer.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
+#include "absl/base/log_severity.h"         // from @com_google_absl
 #include "absl/base/thread_annotations.h"   // from @com_google_absl
 #include "absl/cleanup/cleanup.h"           // from @com_google_absl
 #include "absl/functional/any_invocable.h"  // from @com_google_absl
@@ -43,6 +45,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/core/logging/tasks_logger.h"
 #include "mediapipe/tasks/cc/core/running_mode.h"
 #include "mediapipe/tasks/cc/text/utils/genai_utils.h"
+#include "runtime/util/logging.h"  // from @litert_lm
 
 namespace mediapipe::tasks::text::text_summarizer {
 namespace {
@@ -53,6 +56,13 @@ using ::mediapipe::tasks::text::utils::ExtractConversationTextResponse;
 
 constexpr int kDefaultMaxNumTokens = 8192;
 constexpr int kPrefillChunkSize = 64;
+#ifndef NDEBUG
+constexpr LiteRtLmLogSeverity kDefaultLiteRtLmLogSeverity =
+    kLiteRtLmLogSeverityVerbose;
+#else
+constexpr LiteRtLmLogSeverity kDefaultLiteRtLmLogSeverity =
+    kLiteRtLmLogSeverityInfo;
+#endif
 
 absl::string_view ModeToString(TextSummarizerOptions::Mode mode) {
   switch (mode) {
@@ -218,12 +228,31 @@ absl::StatusOr<std::unique_ptr<TextSummarizer>> TextSummarizer::Create(
   if (options->base_options.delegate != BaseOptions::Delegate::CPU) {
     return absl::InvalidArgumentError("Only CPU delegate is supported.");
   }
-  auto previous_absl_level = absl::MinLogLevel();
-  auto previous_stderr_threshold = absl::StderrThreshold();
-  if (options->min_log_severity > 0) {
-    litert_lm_set_min_log_level(
-        static_cast<LiteRtLmLogSeverity>(options->min_log_severity));
-  }
+  const absl::LogSeverityAtLeast previous_absl_level = absl::MinLogLevel();
+  const absl::LogSeverityAtLeast previous_stderr_threshold =
+      absl::StderrThreshold();
+  const std::optional<litert::lm::LogSeverity> previous_lm_severity =
+      litert::lm::GetMinLogSeverity();
+  const bool applied_log_severity =
+      options->min_log_severity > 0 &&
+      litert_lm_set_min_log_level(static_cast<LiteRtLmLogSeverity>(
+          options->min_log_severity)) == kLiteRtLmStatusOk;
+  absl::Cleanup restore_log_severity =
+      [applied_log_severity, previous_lm_severity, previous_absl_level,
+       previous_stderr_threshold]() {
+        if (!applied_log_severity) {
+          return;
+        }
+        const LiteRtLmLogSeverity restore_lm_severity =
+            previous_lm_severity.has_value()
+                ? static_cast<LiteRtLmLogSeverity>(*previous_lm_severity)
+                : kDefaultLiteRtLmLogSeverity;
+        // Restore LiteRT-LM (and underlying LiteRT/TFLite loggers) before
+        // absl, since litert_lm_set_min_log_level also overwrites absl levels.
+        litert_lm_set_min_log_level(restore_lm_severity);
+        absl::SetMinLogLevel(previous_absl_level);
+        absl::SetStderrThreshold(previous_stderr_threshold);
+      };
   const char* backend = "cpu";
 
   LiteRtLmEngineSettings* settings = nullptr;
@@ -272,10 +301,7 @@ absl::StatusOr<std::unique_ptr<TextSummarizer>> TextSummarizer::Create(
   LiteRtLmEngine* engine = nullptr;
   litert_lm_engine_create(settings, &engine);
   litert_lm_engine_settings_delete(settings);
-  if (options->min_log_severity > 0) {
-    absl::SetMinLogLevel(previous_absl_level);
-    absl::SetStderrThreshold(previous_stderr_threshold);
-  }
+  std::move(restore_log_severity).Invoke();
 
   if (!engine) {
     return absl::InternalError("Failed to create engine.");

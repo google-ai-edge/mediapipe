@@ -42,6 +42,7 @@ cc_library(
         "//mediapipe/tasks/cc/text/utils:genai_utils",
         "@com_github_chipsalliance_verible//:diff",
         "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/base:log_severity",
         "@com_google_absl//absl/cleanup",
         "@com_google_absl//absl/functional:any_invocable",
         "@com_google_absl//absl/log:globals",
@@ -53,5 +54,6 @@ cc_library(
         "@com_google_absl//absl/strings:string_view",
         "@com_google_absl//absl/synchronization",
         "@litert_lm//c:engine_cpu",
+        "@litert_lm//runtime/util:logging",
     ],
 )

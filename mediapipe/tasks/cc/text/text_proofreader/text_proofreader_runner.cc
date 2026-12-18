@@ -16,9 +16,12 @@ limitations under the License.
 #include "mediapipe/tasks/cc/text/text_proofreader/text_proofreader_runner.h"
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 
+#include "absl/base/log_severity.h"         // from @com_google_absl
+#include "absl/cleanup/cleanup.h"           // from @com_google_absl
 #include "absl/functional/any_invocable.h"  // from @com_google_absl
 #include "absl/log/globals.h"               // from @com_google_absl
 #include "absl/memory/memory.h"             // from @com_google_absl
@@ -37,6 +40,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/text/text_proofreader/text_proofreader.h"
 #include "mediapipe/tasks/cc/text/utils/genai_utils.h"
+#include "runtime/util/logging.h"  // from @litert_lm
 
 namespace mediapipe::tasks::text::text_proofreader {
 
@@ -52,6 +56,13 @@ constexpr int kPrefillChunkSize = 64;
 constexpr int kMinEchoLoopNumRepetitions = 3;
 constexpr int kMinEchoLoopMinChars = 15;
 constexpr float kMinEchoLoopDetectRatio = 1.1;
+#ifndef NDEBUG
+constexpr LiteRtLmLogSeverity kDefaultLiteRtLmLogSeverity =
+    kLiteRtLmLogSeverityVerbose;
+#else
+constexpr LiteRtLmLogSeverity kDefaultLiteRtLmLogSeverity =
+    kLiteRtLmLogSeverityInfo;
+#endif
 
 absl::StatusOr<std::string> PostProcessResponse(absl::string_view response_text,
                                                 bool trim_whitespace = true) {
@@ -92,12 +103,31 @@ TextProofreaderRunner::Create(std::unique_ptr<TextProofreaderOptions> options) {
   if (options->base_options.delegate != BaseOptions::Delegate::CPU) {
     return absl::InvalidArgumentError("Only CPU delegate is supported.");
   }
-  auto previous_absl_level = absl::MinLogLevel();
-  auto previous_stderr_threshold = absl::StderrThreshold();
-  if (options->min_log_severity > 0) {
-    litert_lm_set_min_log_level(
-        static_cast<LiteRtLmLogSeverity>(options->min_log_severity));
-  }
+  const absl::LogSeverityAtLeast previous_absl_level = absl::MinLogLevel();
+  const absl::LogSeverityAtLeast previous_stderr_threshold =
+      absl::StderrThreshold();
+  const std::optional<litert::lm::LogSeverity> previous_lm_severity =
+      litert::lm::GetMinLogSeverity();
+  const bool applied_log_severity =
+      options->min_log_severity > 0 &&
+      litert_lm_set_min_log_level(static_cast<LiteRtLmLogSeverity>(
+          options->min_log_severity)) == kLiteRtLmStatusOk;
+  absl::Cleanup restore_log_severity =
+      [applied_log_severity, previous_lm_severity, previous_absl_level,
+       previous_stderr_threshold]() {
+        if (!applied_log_severity) {
+          return;
+        }
+        const LiteRtLmLogSeverity restore_lm_severity =
+            previous_lm_severity.has_value()
+                ? static_cast<LiteRtLmLogSeverity>(*previous_lm_severity)
+                : kDefaultLiteRtLmLogSeverity;
+        // Restore LiteRT-LM (and underlying LiteRT/TFLite loggers) before
+        // absl, since litert_lm_set_min_log_level also overwrites absl levels.
+        litert_lm_set_min_log_level(restore_lm_severity);
+        absl::SetMinLogLevel(previous_absl_level);
+        absl::SetStderrThreshold(previous_stderr_threshold);
+      };
   const char* backend = "cpu";
 
   LiteRtLmEngineSettings* settings = nullptr;
@@ -144,10 +174,7 @@ TextProofreaderRunner::Create(std::unique_ptr<TextProofreaderOptions> options) {
   LiteRtLmEngine* engine = nullptr;
   litert_lm_engine_create(settings, &engine);
   litert_lm_engine_settings_delete(settings);
-  if (options->min_log_severity > 0) {
-    absl::SetMinLogLevel(previous_absl_level);
-    absl::SetStderrThreshold(previous_stderr_threshold);
-  }
+  std::move(restore_log_severity).Invoke();
 
   if (!engine) {
     return absl::InternalError("Failed to create engine.");
