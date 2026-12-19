@@ -45,11 +45,13 @@ limitations under the License.
 #include "mediapipe/tasks/cc/core/model_resources.h"
 #include "mediapipe/tasks/cc/core/model_task_graph.h"
 #include "mediapipe/tasks/cc/core/utils.h"
+#include "mediapipe/tasks/cc/metadata/metadata_extractor.h"
 #include "mediapipe/tasks/cc/vision/face_landmarker/proto/face_blendshapes_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/face_landmarker/proto/face_landmarks_detector_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/face_landmarker/proto/tensors_to_face_landmarks_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/utils/image_tensor_specs.h"
 #include "mediapipe/util/graph_builder_utils.h"
+#include "tflite/schema/schema_generated.h"  // from @litert
 
 namespace mediapipe {
 namespace tasks {
@@ -87,15 +89,21 @@ constexpr char kBlendshapesTag[] = "BLENDSHAPES";
 constexpr char kNormFilteredLandmarksTag[] = "NORM_FILTERED_LANDMARKS";
 constexpr char kSizeTag[] = "SIZE";
 constexpr char kVectorTag[] = "VECTOR";
+constexpr char kTongueOutScoreTag[] = "TONGUE_OUT_SCORE";
 
 // a landmarks tensor and a scores tensor
 constexpr int kFaceLandmarksOutputTensorsNum = 2;
+
+// Metadata name of the face landmarks model output that scores whether the
+// tongue is out, which is the tongueOut blendshape.
+constexpr char kTongueOutTensorName[] = "tongue_out";
 
 struct SingleFaceLandmarksOutputs {
   Stream<NormalizedLandmarkList> landmarks;
   Stream<NormalizedRect> rect_next_frame;
   Stream<bool> presence;
   Stream<float> presence_score;
+  std::optional<Stream<float>> tongue_out_score;
 };
 
 struct MultiFaceLandmarksOutputs {
@@ -118,9 +126,47 @@ absl::Status SanityCheckOptions(
   return absl::OkStatus();
 }
 
+// Returns the index of the face landmarks model output that the model metadata
+// names "tongue_out", if the model has one and it holds a single float score.
+std::optional<int> FindTongueOutTensorIndex(
+    const core::ModelResources& model_resources) {
+  const auto* output_tensors_metadata =
+      model_resources.GetMetadataExtractor()->GetOutputTensorMetadata();
+  const auto* subgraphs = model_resources.GetTfLiteModel()->subgraphs();
+  if (output_tensors_metadata == nullptr || subgraphs == nullptr ||
+      subgraphs->size() != 1) {
+    return std::nullopt;
+  }
+  const tflite::SubGraph& subgraph = *subgraphs->Get(0);
+  if (subgraph.outputs() == nullptr ||
+      subgraph.outputs()->size() != output_tensors_metadata->size()) {
+    return std::nullopt;
+  }
+  for (int i = kFaceLandmarksOutputTensorsNum;
+       i < output_tensors_metadata->size(); ++i) {
+    const auto* name = output_tensors_metadata->Get(i)->name();
+    if (name == nullptr || name->str() != kTongueOutTensorName) {
+      continue;
+    }
+    const tflite::Tensor& tensor =
+        *subgraph.tensors()->Get(subgraph.outputs()->Get(i));
+    int num_elements = 1;
+    if (tensor.shape() != nullptr) {
+      for (int dim : *tensor.shape()) num_elements *= dim;
+    }
+    if (tensor.type() != tflite::TensorType_FLOAT32 || num_elements != 1) {
+      return std::nullopt;
+    }
+    return i;
+  }
+  return std::nullopt;
+}
+
 // Split face landmark detection model output tensor into two parts,
-// representing landmarks and face presence scores.
+// representing landmarks and face presence scores, and a third part with the
+// tongue out score if `tongue_out_tensor_index` is set.
 void ConfigureSplitTensorVectorCalculator(
+    std::optional<int> tongue_out_tensor_index,
     mediapipe::SplitVectorCalculatorOptions* options) {
   auto* range = options->add_ranges();
   range->set_begin(0);
@@ -128,6 +174,11 @@ void ConfigureSplitTensorVectorCalculator(
   range = options->add_ranges();
   range->set_begin(kFaceLandmarksOutputTensorsNum - 1);
   range->set_end(kFaceLandmarksOutputTensorsNum);
+  if (tongue_out_tensor_index.has_value()) {
+    range = options->add_ranges();
+    range->set_begin(*tongue_out_tensor_index);
+    range->set_end(*tongue_out_tensor_index + 1);
+  }
 }
 
 void ConfigureTensorsToFaceLandmarksGraph(
@@ -191,6 +242,10 @@ void ConfigureLandmarksSmoothingCalculator(
 //     Boolean value indicates whether the face is present.
 //   PRESENCE_SCORE - float
 //     Float value indicates the probability that the face is present.
+//   TONGUE_OUT_SCORE - float @Optional
+//     Probability that the tongue is out of the mouth, the tongueOut
+//     blendshape. Available when the face is present. Requires a face
+//     landmarks model with a "tongue_out" output.
 //
 // Example:
 // node {
@@ -202,6 +257,7 @@ void ConfigureLandmarksSmoothingCalculator(
 //   output_stream: "FACE_RECT_NEXT_FRAME:face_rect_next_frame"
 //   output_stream: "PRESENCE:presence"
 //   output_stream: "PRESENCE_SCORE:presence_score"
+//   output_stream: "TONGUE_OUT_SCORE:tongue_out_score"
 //   options {
 //     [mediapipe.tasks.vision.face_landmarker.proto.FaceLandmarksDetectorGraphOptions.ext]
 //     {
@@ -234,13 +290,17 @@ class SingleFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
         BuildSingleFaceLandmarksDetectorGraph(
             *sc->MutableOptions<proto::FaceLandmarksDetectorGraphOptions>(),
             *model_resources, graph[Input<Image>(kImageTag)],
-            graph[Input<NormalizedRect>::Optional(kNormRectTag)], graph));
+            graph[Input<NormalizedRect>::Optional(kNormRectTag)],
+            HasOutput(sc->OriginalNode(), kTongueOutScoreTag), graph));
     outs.landmarks >>
         graph.Out(kNormLandmarksTag).Cast<NormalizedLandmarkList>();
     outs.rect_next_frame >>
         graph.Out(kFaceRectNextFrameTag).Cast<NormalizedRect>();
     outs.presence >> graph.Out(kPresenceTag).Cast<bool>();
     outs.presence_score >> graph.Out(kPresenceScoreTag).Cast<float>();
+    if (outs.tongue_out_score.has_value()) {
+      *outs.tongue_out_score >> graph.Out(kTongueOutScoreTag).Cast<float>();
+    }
     return graph.GetConfig();
   }
 
@@ -254,13 +314,25 @@ class SingleFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
   //   detection model file with model metadata.
   // image_in: (mediapipe::Image) stream to run face landmark detection on.
   // face_rect: (NormalizedRect) stream to run on the RoI of image.
+  // output_tongue_out: whether to output the tongue out score.
   // graph: the mediapipe graph instance to be updated.
   absl::StatusOr<SingleFaceLandmarksOutputs>
   BuildSingleFaceLandmarksDetectorGraph(
       proto::FaceLandmarksDetectorGraphOptions& subgraph_options,
       const core::ModelResources& model_resources, Stream<Image> image_in,
-      Stream<NormalizedRect> face_rect, Graph& graph) {
+      Stream<NormalizedRect> face_rect, bool output_tongue_out, Graph& graph) {
     ABSL_RETURN_IF_ERROR(SanityCheckOptions(subgraph_options));
+    std::optional<int> tongue_out_tensor_index;
+    if (output_tongue_out) {
+      tongue_out_tensor_index = FindTongueOutTensorIndex(model_resources);
+      if (!tongue_out_tensor_index.has_value()) {
+        return CreateStatusWithPayload(
+            absl::StatusCode::kInvalidArgument,
+            "TONGUE_OUT_SCORE is requested, but the face landmarks model has "
+            "no single-value \"tongue_out\" output.",
+            MediaPipeTasksStatus::kInvalidArgumentError);
+      }
+    }
 
     auto& preprocessing = graph.AddNode(
         "mediapipe.tasks.components.processors.ImagePreprocessingGraph");
@@ -287,6 +359,7 @@ class SingleFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
     // Split model output tensors to multiple streams.
     auto& split_tensors_vector = graph.AddNode("SplitTensorVectorCalculator");
     ConfigureSplitTensorVectorCalculator(
+        tongue_out_tensor_index,
         &split_tensors_vector
              .GetOptions<mediapipe::SplitVectorCalculatorOptions>());
     output_tensors >> split_tensors_vector.In("");
@@ -322,6 +395,16 @@ class SingleFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
         .set_threshold(subgraph_options.min_detection_confidence());
     presence_score >> presence_thresholding.In(kFloatTag);
     auto presence = presence_thresholding.Out(kFlagTag).Cast<bool>();
+
+    // Converts the tongue out tensor into a float. The model has already
+    // applied a sigmoid to it.
+    std::optional<Stream<float>> tongue_out_score;
+    if (tongue_out_tensor_index.has_value()) {
+      auto& tensors_to_tongue_out = graph.AddNode("TensorsToFloatsCalculator");
+      split_tensors_vector.Out(2) >> tensors_to_tongue_out.In(kTensorsTag);
+      tongue_out_score = AllowIf(
+          tensors_to_tongue_out.Out(kFloatTag).Cast<float>(), presence, graph);
+    }
 
     // Adjusts landmarks (already normalized to [0.f, 1.f]) on the letterboxed
     // face image (after image transformation with the FIT scale mode) to the
@@ -376,6 +459,7 @@ class SingleFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
         /* rect_next_frame= */ face_rect_next_frame,
         /* presence= */ presence,
         /* presence_score= */ presence_score,
+        /* tongue_out_score= */ tongue_out_score,
     }};
   }
 };

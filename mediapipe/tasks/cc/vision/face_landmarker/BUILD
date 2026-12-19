@@ -121,6 +121,7 @@ cc_library(
         "//mediapipe/tasks/cc/core:model_resources",
         "//mediapipe/tasks/cc/core:model_task_graph",
         "//mediapipe/tasks/cc/core:utils",
+        "//mediapipe/tasks/cc/metadata:metadata_extractor",
         "//mediapipe/tasks/cc/vision/face_landmarker/proto:face_blendshapes_graph_options_cc_proto",
         "//mediapipe/tasks/cc/vision/face_landmarker/proto:face_landmarks_detector_graph_options_cc_proto",
         "//mediapipe/tasks/cc/vision/face_landmarker/proto:tensors_to_face_landmarks_graph_options_cc_proto",
@@ -128,6 +129,7 @@ cc_library(
         "//mediapipe/util:graph_builder_utils",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:status_macros",
+        "@litert//tflite/schema:schema_fbs",
     ],
     alwayslink = 1,
 )
