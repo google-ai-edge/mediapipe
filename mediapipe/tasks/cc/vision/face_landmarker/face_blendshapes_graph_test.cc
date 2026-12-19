@@ -65,6 +65,8 @@ constexpr char kImageSizeTag[] = "IMAGE_SIZE";
 constexpr char kImageSizeName[] = "image_size";
 constexpr char kBlendshapesTag[] = "BLENDSHAPES";
 constexpr char kBlendshapesName[] = "blendshapes";
+constexpr char kExtraBlendshapesTag[] = "EXTRA_FACE_BLENDSHAPES";
+constexpr char kExtraBlendshapesName[] = "extra_blendshapes";
 
 absl::StatusOr<CalculatorGraphConfig> ExpandConfig(
     const std::string& config_str) {
@@ -90,7 +92,8 @@ ClassificationList GetBlendshapes(absl::string_view filename) {
 }
 
 // Helper function to create a Face Blendshapes TaskRunner.
-absl::StatusOr<std::unique_ptr<TaskRunner>> CreateTaskRunner() {
+absl::StatusOr<std::unique_ptr<TaskRunner>> CreateTaskRunner(
+    bool with_extra_blendshapes = false) {
   Graph graph;
   auto& face_blendshapes_graph = graph.AddNode(
       "mediapipe.tasks.vision.face_landmarker.FaceBlendshapesGraph");
@@ -103,6 +106,10 @@ absl::StatusOr<std::unique_ptr<TaskRunner>> CreateTaskRunner() {
       face_blendshapes_graph.In(kLandmarksTag);
   graph[Input<std::pair<int, int>>(kImageSizeTag)].SetName(kImageSizeName) >>
       face_blendshapes_graph.In(kImageSizeTag);
+  if (with_extra_blendshapes) {
+    graph[Input<float>(kExtraBlendshapesTag)].SetName(kExtraBlendshapesName) >>
+        face_blendshapes_graph.In(kExtraBlendshapesTag);
+  }
   face_blendshapes_graph.Out(kBlendshapesTag).SetName(kBlendshapesName) >>
       graph[Output<ClassificationList>(kBlendshapesTag)];
 
@@ -133,6 +140,37 @@ TEST_F(FaceBlendshapesTest, SmokeTest) {
   const auto& actual_blendshapes =
       (*output_packets)[kBlendshapesName].Get<ClassificationList>();
   auto expected_blendshapes = GetBlendshapes(kOutBlendshapes);
+  EXPECT_THAT(
+      actual_blendshapes,
+      testing::proto::Approximately(testing::EqualsProto(expected_blendshapes),
+                                    kSimilarityThreshold));
+}
+
+TEST_F(FaceBlendshapesTest, AppendsExtraBlendshapesAsTongueOut) {
+  // Prepare graph inputs.
+  auto in_landmarks = GetLandmarks(kInLandmarks);
+  std::pair<int, int> in_image_size = {820, 1024};
+  constexpr float kTongueOutScore = 0.75f;
+
+  // Run graph.
+  MP_ASSERT_OK_AND_ASSIGN(auto task_runner,
+                          CreateTaskRunner(/*with_extra_blendshapes=*/true));
+  auto output_packets = task_runner->Process(
+      {{kLandmarksName,
+        MakePacket<NormalizedLandmarkList>(std::move(in_landmarks))},
+       {kImageSizeName,
+        MakePacket<std::pair<int, int>>(std::move(in_image_size))},
+       {kExtraBlendshapesName, MakePacket<float>(kTongueOutScore)}});
+  MP_ASSERT_OK(output_packets);
+
+  // The 52 coefficients are unchanged, and tongueOut follows them.
+  const auto& actual_blendshapes =
+      (*output_packets)[kBlendshapesName].Get<ClassificationList>();
+  auto expected_blendshapes = GetBlendshapes(kOutBlendshapes);
+  Classification* tongue_out = expected_blendshapes.add_classification();
+  tongue_out->set_index(52);
+  tongue_out->set_score(kTongueOutScore);
+  tongue_out->set_label("tongueOut");
   EXPECT_THAT(
       actual_blendshapes,
       testing::proto::Approximately(testing::EqualsProto(expected_blendshapes),
