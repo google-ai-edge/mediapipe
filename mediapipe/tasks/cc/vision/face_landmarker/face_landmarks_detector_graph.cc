@@ -89,6 +89,8 @@ constexpr char kBlendshapesTag[] = "BLENDSHAPES";
 constexpr char kNormFilteredLandmarksTag[] = "NORM_FILTERED_LANDMARKS";
 constexpr char kSizeTag[] = "SIZE";
 constexpr char kVectorTag[] = "VECTOR";
+constexpr char kIndexTag[] = "INDEX";
+constexpr char kIndicesTag[] = "INDICES";
 constexpr char kTongueOutScoreTag[] = "TONGUE_OUT_SCORE";
 
 // a landmarks tensor and a scores tensor
@@ -707,13 +709,29 @@ class MultiFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
     if (face_landmark_subgraph
             .GetOptions<proto::FaceLandmarksDetectorGraphOptions>()
             .has_face_blendshapes_graph_options()) {
-      auto& begin_loop_multi_face_landmarks =
-          graph.AddNode("BeginLoopNormalizedLandmarkListVectorCalculator");
-      landmark_lists >> begin_loop_multi_face_landmarks.In(kIterableTag);
-      image_in >> begin_loop_multi_face_landmarks.In(kCloneTag);
-      auto image = begin_loop_multi_face_landmarks.Out(kCloneTag);
-      auto batch_end = begin_loop_multi_face_landmarks.Out(kBatchEndTag);
-      auto landmarks = begin_loop_multi_face_landmarks.Out(kItemTag);
+      // Loops over face indices rather than landmark lists, so that values
+      // collected per face in the loop above can be paired with the same face
+      // here.
+      auto& face_indices =
+          graph.AddNode("NormalizedLandmarkListVectorIndicesCalculator");
+      landmark_lists >> face_indices.In(kVectorTag);
+
+      auto& begin_loop_multi_face_indices =
+          graph.AddNode("BeginLoopIntCalculator");
+      face_indices.Out(kIndicesTag) >>
+          begin_loop_multi_face_indices.In(kIterableTag);
+      image_in >> begin_loop_multi_face_indices.In(kCloneTag)[0];
+      landmark_lists >> begin_loop_multi_face_indices.In(kCloneTag)[1];
+      auto image = begin_loop_multi_face_indices.Out(kCloneTag)[0];
+      auto batch_end = begin_loop_multi_face_indices.Out(kBatchEndTag);
+      auto face_index = begin_loop_multi_face_indices.Out(kItemTag);
+
+      auto& get_landmarks =
+          graph.AddNode("GetNormalizedLandmarkListVectorItemCalculator");
+      begin_loop_multi_face_indices.Out(kCloneTag)[1] >>
+          get_landmarks.In(kVectorTag);
+      face_index >> get_landmarks.In(kIndexTag);
+      auto landmarks = get_landmarks.Out(kItemTag);
 
       auto& image_properties = graph.AddNode("ImagePropertiesCalculator");
       image >> image_properties.In(kImageTag);
