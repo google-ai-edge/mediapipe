@@ -392,6 +392,71 @@ TEST_P(MultiFaceLandmarksDetectionTest, Succeeds) {
   }
 }
 
+// Returns the blendshapes of the faces in `norm_rects` on the portrait image.
+absl::StatusOr<std::vector<ClassificationList>> GetPortraitBlendshapes(
+    absl::string_view landmarks_model_name,
+    std::vector<NormalizedRect> norm_rects) {
+  ABSL_ASSIGN_OR_RETURN(
+      Image image, DecodeImageFromFile(
+                       JoinPath("./", kTestDataDirectory, kPortraitImageName)));
+  ABSL_ASSIGN_OR_RETURN(auto task_runner,
+                        CreateMultiFaceLandmarksTaskRunner(
+                            landmarks_model_name, kFaceBlendshapesModel));
+  ABSL_ASSIGN_OR_RETURN(
+      auto output_packets,
+      task_runner->Process(
+          {{kImageName, MakePacket<Image>(std::move(image))},
+           {kNormRectName,
+            MakePacket<std::vector<NormalizedRect>>(std::move(norm_rects))}}));
+  return output_packets[kBlendshapesName]
+      .Get<std::vector<ClassificationList>>();
+}
+
+NormalizedRect PortraitFaceRect() {
+  return MakeNormRect(0.48906386, 0.22731927, 0.42905223, 0.34357703,
+                      0.008304443);
+}
+
+TEST(MultiFaceLandmarksDetectorGraphTest, AppendsTongueOutToBlendshapes) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto blendshapes,
+      GetPortraitBlendshapes(kFaceLandmarksV2WithTongueOutModel,
+                             {PortraitFaceRect()}));
+  ASSERT_EQ(blendshapes.size(), 1);
+  ASSERT_EQ(blendshapes[0].classification_size(), 53);
+  const Classification& tongue_out = blendshapes[0].classification(52);
+  EXPECT_EQ(tongue_out.index(), 52);
+  EXPECT_EQ(tongue_out.label(), "tongueOut");
+  // The mouth in the portrait is closed.
+  EXPECT_THAT(tongue_out.score(),
+              testing::AllOf(testing::Ge(0.f), testing::Lt(0.5f)));
+}
+
+TEST(MultiFaceLandmarksDetectorGraphTest, OmitsTongueOutWithoutTongueOutModel) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto blendshapes,
+      GetPortraitBlendshapes(kFaceLandmarksV2Model, {PortraitFaceRect()}));
+  ASSERT_EQ(blendshapes.size(), 1);
+  EXPECT_EQ(blendshapes[0].classification_size(), 52);
+}
+
+TEST(MultiFaceLandmarksDetectorGraphTest, PairsTongueOutWithItsFace) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto expected_blendshapes,
+      GetPortraitBlendshapes(kFaceLandmarksV2WithTongueOutModel,
+                             {PortraitFaceRect()}));
+  // A RoI without a face comes first. Its face is absent, so its tongue out
+  // score must not be paired with the face after it.
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto blendshapes,
+      GetPortraitBlendshapes(
+          kFaceLandmarksV2WithTongueOutModel,
+          {MakeNormRect(0.1, 0.9, 0.2, 0.2, 0), PortraitFaceRect()}));
+  ASSERT_EQ(expected_blendshapes.size(), 1);
+  ASSERT_EQ(blendshapes.size(), 1);
+  EXPECT_THAT(blendshapes[0], EqualsProto(expected_blendshapes[0]));
+}
+
 INSTANTIATE_TEST_SUITE_P(
     FaceLandmarksDetectionTest, SingleFaceLandmarksDetectionTest,
     Values(SingeFaceTestParams{

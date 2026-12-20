@@ -21,6 +21,7 @@ limitations under the License.
 
 #include "absl/status/status.h"         // from @com_google_absl
 #include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
 #include "mediapipe/calculators/core/get_vector_item_calculator.h"
 #include "mediapipe/calculators/core/get_vector_item_calculator.pb.h"
 #include "mediapipe/calculators/core/split_vector_calculator.pb.h"
@@ -44,6 +45,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/components/utils/gate.h"
 #include "mediapipe/tasks/cc/core/model_resources.h"
 #include "mediapipe/tasks/cc/core/model_task_graph.h"
+#include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
 #include "mediapipe/tasks/cc/core/utils.h"
 #include "mediapipe/tasks/cc/metadata/metadata_extractor.h"
 #include "mediapipe/tasks/cc/vision/face_landmarker/proto/face_blendshapes_graph_options.pb.h"
@@ -92,6 +94,7 @@ constexpr char kVectorTag[] = "VECTOR";
 constexpr char kIndexTag[] = "INDEX";
 constexpr char kIndicesTag[] = "INDICES";
 constexpr char kTongueOutScoreTag[] = "TONGUE_OUT_SCORE";
+constexpr char kExtraBlendshapesTag[] = "EXTRA_FACE_BLENDSHAPES";
 
 // a landmarks tensor and a scores tensor
 constexpr int kFaceLandmarksOutputTensorsNum = 2;
@@ -162,6 +165,19 @@ std::optional<int> FindTongueOutTensorIndex(
     return i;
   }
   return std::nullopt;
+}
+
+// Reports whether the face landmarks model in `model_asset` has a tongue_out
+// output. Reads a copy of `model_asset`, because creating model resources from
+// the graph options moves the model file contents out of them.
+absl::StatusOr<bool> HasTongueOutOutput(
+    const core::proto::ExternalFile& model_asset) {
+  ABSL_ASSIGN_OR_RETURN(
+      auto model_resources,
+      core::ModelResources::Create(
+          /*tag=*/"",
+          std::make_unique<core::proto::ExternalFile>(model_asset)));
+  return FindTongueOutTensorIndex(*model_resources).has_value();
 }
 
 // Split face landmark detection model output tensor into two parts,
@@ -498,8 +514,9 @@ REGISTER_MEDIAPIPE_GRAPH(
 //     Vector of float value indicates the probability that the face is present.
 //   BLENDSHAPES - std::vector<ClassificationList> @optional
 //     Vector of face blendshape classification, available when
-//     face_blendshapes_graph_options is set.
-//     All 52 blendshape coefficients:
+//     face_blendshapes_graph_options is set. tongueOut is appended when the
+//     face landmarks model has a "tongue_out" output.
+//     All 53 blendshape coefficients:
 //       0  - _neutral  (ignore it)
 //       1  - browDownLeft
 //       2  - browDownRight
@@ -552,6 +569,7 @@ REGISTER_MEDIAPIPE_GRAPH(
 //       49 - mouthUpperUpRight
 //       50 - noseSneerLeft
 //       51 - noseSneerRight
+//       52 - tongueOut  (only if the face landmarks model predicts it)
 //
 // Example:
 // node {
@@ -613,6 +631,15 @@ class MultiFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
       proto::FaceLandmarksDetectorGraphOptions& subgraph_options,
       Stream<Image> image_in,
       Stream<std::vector<NormalizedRect>> multi_face_rects, Graph& graph) {
+    // The face landmarks model in face_landmarker.task predicts tongueOut,
+    // which the face blendshapes model does not.
+    bool use_tongue_out = false;
+    if (subgraph_options.has_face_blendshapes_graph_options()) {
+      ABSL_ASSIGN_OR_RETURN(
+          use_tongue_out,
+          HasTongueOutOutput(subgraph_options.base_options().model_asset()));
+    }
+
     auto& face_landmark_subgraph = graph.AddNode(
         "mediapipe.tasks.vision.face_landmarker."
         "SingleFaceLandmarksDetectorGraph");
@@ -663,6 +690,19 @@ class MultiFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
     face_rect_next_frame >> end_loop_rects_next_frame.In(kItemTag);
     auto face_rects_next_frame = end_loop_rects_next_frame.Out(kIterableTag)
                                      .Cast<std::vector<NormalizedRect>>();
+
+    // Like the landmarks, the tongue out scores of absent faces are dropped,
+    // so both vectors index the same faces.
+    std::optional<Stream<std::vector<float>>> tongue_out_scores;
+    if (use_tongue_out) {
+      auto& end_loop_tongue_out_scores =
+          graph.AddNode("EndLoopFloatCalculator");
+      batch_end >> end_loop_tongue_out_scores.In(kBatchEndTag);
+      face_landmark_subgraph.Out(kTongueOutScoreTag) >>
+          end_loop_tongue_out_scores.In(kItemTag);
+      tongue_out_scores = end_loop_tongue_out_scores.Out(kIterableTag)
+                              .Cast<std::vector<float>>();
+    }
 
     // Apply smoothing filter only on the single face landmarks, because
     // landmarks smoothing calculator doesn't support multiple landmarks yet.
@@ -722,6 +762,9 @@ class MultiFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
           begin_loop_multi_face_indices.In(kIterableTag);
       image_in >> begin_loop_multi_face_indices.In(kCloneTag)[0];
       landmark_lists >> begin_loop_multi_face_indices.In(kCloneTag)[1];
+      if (tongue_out_scores.has_value()) {
+        *tongue_out_scores >> begin_loop_multi_face_indices.In(kCloneTag)[2];
+      }
       auto image = begin_loop_multi_face_indices.Out(kCloneTag)[0];
       auto batch_end = begin_loop_multi_face_indices.Out(kBatchEndTag);
       auto face_index = begin_loop_multi_face_indices.Out(kItemTag);
@@ -745,6 +788,15 @@ class MultiFaceLandmarksDetectorGraph : public core::ModelTaskGraph {
                     .mutable_face_blendshapes_graph_options());
       landmarks >> face_blendshapes_graph.In(kLandmarksTag);
       image_size >> face_blendshapes_graph.In(kImageSizeTag);
+      if (tongue_out_scores.has_value()) {
+        auto& get_tongue_out_score =
+            graph.AddNode("GetFloatVectorItemCalculator");
+        begin_loop_multi_face_indices.Out(kCloneTag)[2] >>
+            get_tongue_out_score.In(kVectorTag);
+        face_index >> get_tongue_out_score.In(kIndexTag);
+        get_tongue_out_score.Out(kItemTag) >>
+            face_blendshapes_graph.In(kExtraBlendshapesTag);
+      }
       auto face_blendshapes = face_blendshapes_graph.Out(kBlendshapesTag)
                                   .Cast<ClassificationList>();
 
