@@ -46,10 +46,13 @@ _LiveStreamPacket = async_result_dispatcher.LiveStreamPacket
 
 
 class Blendshapes(enum.IntEnum):
-  """The 52 blendshape coefficients.
+  """The blendshape coefficients.
 
   Note: *Left and *Right blendshapes correspond to the subject's face, not the
   viewer. Passing a horizontally mirrored image will invert these outputs.
+
+  TONGUE_OUT is only present when the face landmarks model predicts it, as the
+  one in face_landmarker.task does. Other models give the first 52.
   """
 
   NEUTRAL = 0
@@ -104,6 +107,7 @@ class Blendshapes(enum.IntEnum):
   MOUTH_UPPER_UP_RIGHT = 49
   NOSE_SNEER_LEFT = 50
   NOSE_SNEER_RIGHT = 51
+  TONGUE_OUT = 52
 
 
 class FaceLandmarksConnections:
