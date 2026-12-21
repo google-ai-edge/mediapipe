@@ -121,4 +121,25 @@ message PacketResamplerCalculatorOptions {
   // You need to provide the frame rate of the input images in the header in the
   // input_side_packet.
   optional double max_frame_rate = 12 [default = -1.0];
+
+  // Maximum duration (in microseconds) to repeat the last received packet
+  // across empty sampling periods (periods with no input packet). An empty
+  // period is filled only while its output timestamp is <= last packet
+  // timestamp + max_last_packet_repeat_usec; the rest of the gap produces no
+  // output, and post-gap output timestamps remain aligned. Must be >= 0; 0
+  // disables empty-period repetition; unset keeps the legacy behavior (repeat
+  // indefinitely).
+  //
+  // Requires reproducible_sampling = true when jitter is enabled. With
+  // reproducible_sampling = true, setting this field to any value (even
+  // INT64_MAX) also makes empty periods repeat the last packet instead of the
+  // closer of the last and next packets, so a large value is not the same as
+  // leaving it unset.
+  //
+  // Security note: when jitter is used to keep sampling unpredictable, values
+  // below two output periods (2 / frame_rate), especially 0, can let a frame
+  // followed by a long timestamp gap go unsampled. Use such values only when
+  // gaps come from trusted upstream clip filtering, not on untrusted
+  // variable-frame-rate input.
+  optional int64 max_last_packet_repeat_usec = 13;
 }

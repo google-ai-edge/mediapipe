@@ -15,12 +15,15 @@
 #include "mediapipe/calculators/core/packet_resampler_calculator.h"
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
 
-#include "absl/status/status.h"    // from @com_google_absl
-#include "absl/strings/str_cat.h"  // from @com_google_absl
+#include "absl/status/status.h"        // from @com_google_absl
+#include "absl/status/statusor.h"      // from @com_google_absl
+#include "absl/strings/str_cat.h"      // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
 #include "mediapipe/calculators/core/packet_resampler_calculator.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/calculator_runner.h"
@@ -31,8 +34,11 @@
 #include "mediapipe/framework/port/status_matchers.h"
 
 namespace mediapipe {
+using ::absl_testing::StatusIs;
 
+using ::testing::AnyOf;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 namespace {
 
 constexpr char kOptionsTag[] = "OPTIONS";
@@ -969,6 +975,208 @@ TEST(PacketResamplerCalculatorTest, OptionsSidePacket) {
     runner.SetInput({-222, 15000, 32000, 49999, 150000});
     MP_ASSERT_OK(runner.Run());
     EXPECT_EQ(6, runner.Outputs().Index(0).packets.size());
+  }
+}
+
+TEST(PacketResamplerCalculatorTest,
+     MaxLastPacketRepeatZeroDisablesEmptyPeriodRepetition) {
+  {
+    // Empty period at 33333 is skipped when max_last_packet_repeat_usec is 0.
+    SimpleRunner runner(
+        "[mediapipe.PacketResamplerCalculatorOptions.ext]: "
+        "{frame_rate:30 max_last_packet_repeat_usec:0}");
+    runner.SetInput({0, 50000});
+    MP_ASSERT_OK(runner.Run());
+    runner.CheckOutputTimestamps({0, 50000}, {0, 66667});
+  }
+  {
+    // Non-empty period 2 (packet 1666667 in [1.5s, 2.5s)) still emits at 2s,
+    // empty inter-clip periods 3s..9s are skipped, and end-of-stream packet
+    // 11666667 respects flush_last_packet.
+    SimpleRunner no_flush_runner(
+        "[mediapipe.PacketResamplerCalculatorOptions.ext]: "
+        "{frame_rate:1 base_timestamp:0 flush_last_packet:false "
+        "max_last_packet_repeat_usec:0}");
+    no_flush_runner.SetInput(
+        {0, 1000000, 1666667, 10000000, 11000000, 11666667});
+    MP_ASSERT_OK(no_flush_runner.Run());
+    no_flush_runner.CheckOutputTimestamps(
+        {0, 1000000, 1666667, 10000000, 11000000},
+        {0, 1000000, 2000000, 10000000, 11000000});
+
+    SimpleRunner flush_runner(
+        "[mediapipe.PacketResamplerCalculatorOptions.ext]: "
+        "{frame_rate:1 base_timestamp:0 flush_last_packet:true "
+        "max_last_packet_repeat_usec:0}");
+    flush_runner.SetInput({0, 1000000, 1666667, 10000000, 11000000, 11666667});
+    MP_ASSERT_OK(flush_runner.Run());
+    flush_runner.CheckOutputTimestamps(
+        {0, 1000000, 1666667, 10000000, 11000000, 11666667},
+        {0, 1000000, 2000000, 10000000, 11000000, 12000000});
+  }
+}
+
+TEST(PacketResamplerCalculatorTest,
+     MaxLastPacketRepeatRepeatsUpToCapThenStops) {
+  // Across a 17s gap with max_last_packet_repeat_usec set to 10s, frame 0 is
+  // repeated at 1s..10s and nothing is emitted at 11s..16s before frame
+  // 17000000 is emitted at 17s.
+  SimpleRunner runner(
+      "[mediapipe.PacketResamplerCalculatorOptions.ext]: "
+      "{frame_rate:1 base_timestamp:0 max_last_packet_repeat_usec:10000000}");
+  runner.SetInput({0, 17000000});
+  MP_ASSERT_OK(runner.Run());
+  runner.CheckOutputTimestamps(
+      {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17000000},
+      {0, 1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 7000000,
+       8000000, 9000000, 10000000, 17000000});
+}
+
+TEST(PacketResamplerCalculatorTest,
+     MaxLastPacketRepeatFirstInputAfterMiddlepointAligned) {
+  // With base_timestamp 1s the first input (0.5s) rounds into period 1, so
+  // period 0 has no last packet to repeat: it is skipped instead of crashing
+  // on Timestamp::Unset() + max_last_packet_repeat_usec. After that the cap
+  // still applies: empty periods 3s..5s are skipped.
+  SimpleRunner runner(
+      "[mediapipe.PacketResamplerCalculatorOptions.ext]: "
+      "{frame_rate:1 base_timestamp:1000000 max_last_packet_repeat_usec:0}");
+  runner.SetInput({500000, 1500000, 5500000});
+  MP_ASSERT_OK(runner.Run());
+  runner.CheckOutputTimestamps({500000, 1500000, 5500000},
+                               {1000000, 2000000, 6000000});
+}
+
+TEST(PacketResamplerCalculatorTest, MaxLastPacketRepeatCapBoundaryIsInclusive) {
+  // The empty period at 2s is repeated when 2s == last + cap
+  // (300000 + 1700000) and skipped when the cap is 1 usec smaller.
+  {
+    SimpleRunner runner(
+        "[mediapipe.PacketResamplerCalculatorOptions.ext]: "
+        "{frame_rate:1 base_timestamp:0 max_last_packet_repeat_usec:1700000}");
+    runner.SetInput({300000, 5000000});
+    MP_ASSERT_OK(runner.Run());
+    runner.CheckOutputTimestamps({300000, 300000, 300000, 5000000},
+                                 {0, 1000000, 2000000, 5000000});
+  }
+  {
+    SimpleRunner runner(
+        "[mediapipe.PacketResamplerCalculatorOptions.ext]: "
+        "{frame_rate:1 base_timestamp:0 max_last_packet_repeat_usec:1699999}");
+    runner.SetInput({300000, 5000000});
+    MP_ASSERT_OK(runner.Run());
+    runner.CheckOutputTimestamps({300000, 300000, 5000000},
+                                 {0, 1000000, 5000000});
+  }
+}
+
+TEST(PacketResamplerCalculatorTest,
+     MaxLastPacketRepeatInt64MaxCapDoesNotOverflow) {
+  // last + INT64_MAX saturates instead of overflowing, so every empty period is
+  // repeated, as when the option is unset.
+  SimpleRunner runner(
+      "[mediapipe.PacketResamplerCalculatorOptions.ext]: "
+      "{frame_rate:1 base_timestamp:0 "
+      "max_last_packet_repeat_usec:9223372036854775807}");
+  runner.SetInput({0, 3000000});
+  MP_ASSERT_OK(runner.Run());
+  runner.CheckOutputTimestamps({0, 0, 0, 3000000},
+                               {0, 1000000, 2000000, 3000000});
+}
+
+TEST(PacketResamplerCalculatorTest,
+     MaxLastPacketRepeatOptionsSidePacketAndValidation) {
+  const CalculatorGraphConfig::Node node_config =
+      ParseTextProtoOrDie<CalculatorGraphConfig::Node>(R"pb(
+        calculator: "PacketResamplerCalculator"
+        input_side_packet: "OPTIONS:options"
+        input_stream: "input"
+        output_stream: "output"
+        options {
+          [mediapipe.PacketResamplerCalculatorOptions.ext] {
+            frame_rate: 30
+            base_timestamp: 0
+          }
+        })pb");
+  {
+    SimpleRunner runner(node_config);
+    runner.MutableSidePackets()->Tag(kOptionsTag) =
+        MakePacket<CalculatorOptions>(
+            ParseTextProtoOrDie<CalculatorOptions>(R"pb(
+              [mediapipe.PacketResamplerCalculatorOptions.ext] {
+                max_last_packet_repeat_usec: 33334
+              })pb"));
+    runner.SetInput({-222, 15000, 32000, 49999, 150000});
+    MP_ASSERT_OK(runner.Run());
+    // 66667 <= 49999 + 33334 repeats once; 100000 and 133333 exceed the cap.
+    runner.CheckOutputTimestamps({-222, 32000, 49999, 150000},
+                                 {0, 33333, 66667, 166667});
+  }
+  {
+    // Node options that are invalid on their own are accepted when the
+    // OPTIONS side packet makes the merged options valid.
+    const CalculatorGraphConfig::Node jitter_node_config =
+        ParseTextProtoOrDie<CalculatorGraphConfig::Node>(R"pb(
+          calculator: "PacketResamplerCalculator"
+          input_side_packet: "SEED:seed"
+          input_side_packet: "OPTIONS:options"
+          input_stream: "input"
+          output_stream: "output"
+          options {
+            [mediapipe.PacketResamplerCalculatorOptions.ext] {
+              frame_rate: 30
+              jitter: 0.1
+              max_last_packet_repeat_usec: 0
+            }
+          })pb");
+    SimpleRunner runner(jitter_node_config);
+    runner.MutableSidePackets()->Tag(kSeedTag) =
+        MakePacket<std::string>("seed");
+    const CalculatorOptions disable_jitter =
+        ParseTextProtoOrDie<CalculatorOptions>(R"pb(
+          [mediapipe.PacketResamplerCalculatorOptions.ext] { jitter: 0.0 }
+        )pb");
+    runner.MutableSidePackets()->Tag(kOptionsTag) =
+        MakePacket<CalculatorOptions>(disable_jitter);
+    runner.SetInput({0, 50000});
+    MP_ASSERT_OK(runner.Run());
+    runner.CheckOutputTimestamps({0, 50000}, {0, 66667});
+  }
+  {
+    // Invalid OPTIONS side packet values are rejected in Open().
+    SimpleRunner runner(node_config);
+    runner.MutableSidePackets()->Tag(kOptionsTag) =
+        MakePacket<CalculatorOptions>(
+            ParseTextProtoOrDie<CalculatorOptions>(R"pb(
+              [mediapipe.PacketResamplerCalculatorOptions.ext] {
+                max_last_packet_repeat_usec: -1
+              })pb"));
+    runner.SetInput({0, 33333});
+    EXPECT_THAT(runner.Run(), StatusIs(absl::StatusCode::kInvalidArgument,
+                                       HasSubstr("must be non-negative")));
+  }
+  {
+    SimpleRunner runner(node_config);
+    runner.MutableSidePackets()->Tag(kOptionsTag) =
+        MakePacket<CalculatorOptions>(
+            ParseTextProtoOrDie<CalculatorOptions>(R"pb(
+              [mediapipe.PacketResamplerCalculatorOptions.ext] {
+                jitter: 0.1
+                max_last_packet_repeat_usec: 0
+              })pb"));
+    runner.SetInput({0, 33333});
+    EXPECT_THAT(runner.Run(),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("requires reproducible_sampling")));
+  }
+  {
+    // Invalid node options are rejected in GetContract().
+    SimpleRunner runner(
+        "[mediapipe.PacketResamplerCalculatorOptions.ext]: "
+        "{frame_rate:30 max_last_packet_repeat_usec:-1}");
+    runner.SetInput({0, 33333});
+    EXPECT_THAT(runner.Run(), StatusIs(absl::StatusCode::kInvalidArgument,
+                                       HasSubstr("must be non-negative")));
   }
 }
 

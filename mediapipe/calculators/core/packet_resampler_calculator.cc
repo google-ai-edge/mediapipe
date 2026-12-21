@@ -15,12 +15,15 @@
 #include "mediapipe/calculators/core/packet_resampler_calculator.h"
 
 #include <algorithm>
+#include <limits>
 #include <memory>
+#include <optional>
 
 #include "absl/log/absl_check.h"        // from @com_google_absl
 #include "absl/log/absl_log.h"          // from @com_google_absl
 #include "absl/status/status.h"         // from @com_google_absl
 #include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/strings/str_cat.h"       // from @com_google_absl
 #include "mediapipe/framework/port/ret_check.h"
 
 namespace {
@@ -57,6 +60,26 @@ TimestampDiff TimestampDiffFromSeconds(double seconds) {
   return TimestampDiff(MathUtil::SafeRound<int64_t, double>(
       seconds * Timestamp::kTimestampUnitsPerSecond));
 }
+
+// Returns an InvalidArgumentError if `max_last_packet_repeat_usec` is negative
+// or combined with jitter without `reproducible_sampling`.
+absl::Status ValidateMaxLastPacketRepeatOptions(
+    const PacketResamplerCalculatorOptions& options) {
+  if (!options.has_max_last_packet_repeat_usec()) {
+    return absl::OkStatus();
+  }
+  if (options.max_last_packet_repeat_usec() < 0) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("max_last_packet_repeat_usec must be non-negative, got ",
+                     options.max_last_packet_repeat_usec()));
+  }
+  if (options.jitter() != 0.0 && !options.reproducible_sampling()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("max_last_packet_repeat_usec with jitter ",
+                     options.jitter(), " requires reproducible_sampling"));
+  }
+  return absl::OkStatus();
+}
 }  // namespace
 
 absl::Status PacketResamplerCalculator::GetContract(CalculatorContract* cc) {
@@ -88,6 +111,11 @@ absl::Status PacketResamplerCalculator::GetContract(CalculatorContract* cc) {
     RET_CHECK_LE(resampler_options.jitter(), 1.0);
     RET_CHECK(cc->InputSidePackets().HasTag(kSeedTag));
     cc->InputSidePackets().Tag(kSeedTag).Set<std::string>();
+  }
+  // An OPTIONS side packet can override the node options, so in that case the
+  // merged options are validated in Open() instead.
+  if (!cc->InputSidePackets().HasTag(kOptionsTag)) {
+    ABSL_RETURN_IF_ERROR(ValidateMaxLastPacketRepeatOptions(resampler_options));
   }
   return absl::OkStatus();
 }
@@ -128,6 +156,11 @@ absl::Status PacketResamplerCalculator::Open(CalculatorContext* cc) {
 
   flush_last_packet_ = resampler_options.flush_last_packet();
   jitter_ = resampler_options.jitter();
+  ABSL_RETURN_IF_ERROR(ValidateMaxLastPacketRepeatOptions(resampler_options));
+  max_last_packet_repeat_usec_ =
+      resampler_options.has_max_last_packet_repeat_usec()
+          ? std::make_optional(resampler_options.max_last_packet_repeat_usec())
+          : std::nullopt;
 
   input_data_id_ = cc->Inputs().GetId("DATA", 0);
   if (!input_data_id_.IsValid()) {
@@ -463,15 +496,30 @@ absl::Status ReproducibleJitterWithReflectionStrategy::Process(
 
   while (!packet_emitted_this_period_ &&
          next_output_timestamp_ <= current_packet.Timestamp()) {
-    // last_packet < next_output_timestamp_ <= current_packet,
-    // so emit the closest packet.
-    Packet packet_to_emit =
-        current_packet.Timestamp() - next_output_timestamp_ <
-                next_output_timestamp_ - calculator_->last_packet_.Timestamp()
-            ? current_packet
-            : calculator_->last_packet_;
-    calculator_->OutputWithinLimits(cc,
-                                    packet_to_emit.At(next_output_timestamp_));
+    const bool is_capped_empty_period =
+        calculator_->max_last_packet_repeat_usec_.has_value() &&
+        calculator_->last_packet_.Timestamp() < next_output_timestamp_min_ &&
+        current_packet.Timestamp() >=
+            next_output_timestamp_min_ + calculator_->frame_time_usec_;
+    if (is_capped_empty_period) {
+      // Repeat last_packet only up to max_last_packet_repeat_usec_.
+      if (next_output_timestamp_ <=
+          calculator_->last_packet_.Timestamp() +
+              *calculator_->max_last_packet_repeat_usec_) {
+        calculator_->OutputWithinLimits(
+            cc, calculator_->last_packet_.At(next_output_timestamp_));
+      }
+    } else {
+      // last_packet < next_output_timestamp_ <= current_packet,
+      // so emit the closest packet.
+      const Packet& packet_to_emit =
+          current_packet.Timestamp() - next_output_timestamp_ <
+                  next_output_timestamp_ - calculator_->last_packet_.Timestamp()
+              ? current_packet
+              : calculator_->last_packet_;
+      calculator_->OutputWithinLimits(
+          cc, packet_to_emit.At(next_output_timestamp_));
+    }
 
     packet_emitted_this_period_ = true;
 
@@ -688,11 +736,28 @@ absl::Status NoJitterStrategy::Process(CalculatorContext* cc) {
   // (== period_count_) or to a newer one (> period_count_).
   if (received_timestamp_idx >= period_count_) {
     // Fill the empty periods until we are in the same index as the received
-    // packet.
+    // packet (or up to max_last_packet_repeat_usec_ if configured).
     while (received_timestamp_idx > period_count_) {
+      const Timestamp period_timestamp =
+          calculator_->PeriodIndexToTimestamp(period_count_);
+      // With a cap, skip ahead when there is nothing valid to repeat yet
+      // (e.g. the first packet lands past period 0) or once the period is
+      // past last_packet_ + max_last_packet_repeat_usec_.
+      if (calculator_->max_last_packet_repeat_usec_.has_value() &&
+          (!calculator_->last_packet_.Timestamp().IsRangeValue() ||
+           (period_timestamp > calculator_->last_packet_.Timestamp() +
+                                   *calculator_->max_last_packet_repeat_usec_ &&
+            period_count_ > calculator_->TimestampToPeriodIndex(
+                                calculator_->last_packet_.Timestamp())))) {
+        // ++period_count_ below must not overflow after the jump.
+        RET_CHECK_LT(received_timestamp_idx,
+                     std::numeric_limits<int64_t>::max())
+            << "Period index overflow.";
+        period_count_ = received_timestamp_idx;
+        break;
+      }
       calculator_->OutputWithinLimits(
-          cc, calculator_->last_packet_.At(
-                  calculator_->PeriodIndexToTimestamp(period_count_)));
+          cc, calculator_->last_packet_.At(period_timestamp));
       ++period_count_;
     }
     // Now, if the received packet has a timestamp larger than the middle of

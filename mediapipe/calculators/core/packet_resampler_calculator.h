@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "absl/status/status.h"         // from @com_google_absl
@@ -192,6 +193,10 @@ class PacketResamplerCalculator : public CalculatorBase {
   // are included in the output, even if the nearest timestamp is not
   // between start_time and end_time.
   bool round_limits_;
+
+  // Maximum duration (in microseconds) to repeat `last_packet_` across empty
+  // periods, if capped.
+  std::optional<int64_t> max_last_packet_repeat_usec_;
 
   bool header_sent_ = false;
 
