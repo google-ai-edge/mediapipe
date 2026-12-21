@@ -5,7 +5,7 @@ import {
   ReadMode,
   StreamingReader,
 } from '../../web/graph_runner/graph_runner_streaming_reader';
-import {SamplerParameters} from '../../tasks/cc/genai/inference/proto/sampler_params_pb';
+import {SamplerParameters} from '../../tasks/web/genai/llm_inference/proto/sampler_params_pb';
 
 const DEFAULT_MAX_TOKENS = 512;
 const DEFAULT_TOP_K = 40;
@@ -559,7 +559,7 @@ export function SupportLlmInference<TBase extends LibConstructor>(Base: TBase) {
         // in the future.
         const imageElement = new Image();
         imageElement.src = image;
-        imageElement.crossOrigin = 'Anonymous';
+        imageElement.crossOrigin = 'anonymous';
 
         // TODO: b/424014728 - Wrap below in try/catch block so we can make
         // failures more user-friendly.

@@ -25,7 +25,7 @@
 #include <utility>
 #include <vector>
 
-#include "absl/container/node_hash_map.h"
+#include "absl/container/node_hash_map.h"  // from @com_google_absl
 #include "mediapipe/framework/calculator_profile.pb.h"
 #include "mediapipe/framework/packet.h"
 #include "mediapipe/framework/timestamp.h"
@@ -40,7 +40,10 @@ struct TaskId {
   inline bool operator==(const TaskId& other) const {
     return id == other.id && ts == other.ts && event_type == other.event_type;
   }
-  inline size_t hash() const { return id + ts.Value() + (event_type << 10); }
+  size_t hash() const {
+    return static_cast<size_t>(id) + static_cast<size_t>(ts.Value()) +
+           (static_cast<size_t>(event_type) << 10);
+  }
 };
 }  // namespace mediapipe
 
@@ -293,7 +296,7 @@ class TraceBuilder::Impl {
     }
   }
 
-  // Return a timestamp in micros relative to the base timetamp.
+  // Return a timestamp in micros relative to the base timestamp.
   int64_t LogTimestamp(Timestamp ts) { return ts.Value() - base_ts_; }
 
   // Return a time in micros relative to the base time.
@@ -402,7 +405,7 @@ class TraceBuilder::Impl {
 };
 
 TraceBuilder::TraceBuilder() : impl_(new Impl) {}
-TraceBuilder::~TraceBuilder() {}
+TraceBuilder::~TraceBuilder() = default;
 
 TraceEventRegistry* TraceBuilder::trace_event_registry() {
   return impl_->trace_event_registry();

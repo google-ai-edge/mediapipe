@@ -18,11 +18,11 @@
 #include <string>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
-#include "absl/memory/memory.h"
-#include "absl/status/status.h"
-#include "absl/strings/match.h"
-#include "absl/strings/strip.h"
+#include "absl/container/flat_hash_map.h"  // from @com_google_absl
+#include "absl/memory/memory.h"            // from @com_google_absl
+#include "absl/status/status.h"            // from @com_google_absl
+#include "absl/strings/match.h"            // from @com_google_absl
+#include "absl/strings/strip.h"            // from @com_google_absl
 #include "mediapipe/calculators/image/opencv_image_encoder_calculator.pb.h"
 #include "mediapipe/calculators/tensorflow/pack_media_sequence_calculator.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
@@ -33,8 +33,8 @@
 #include "mediapipe/framework/port/ret_check.h"
 #include "mediapipe/util/sequence/media_sequence.h"
 #include "mediapipe/util/sequence/media_sequence_util.h"
-#include "tensorflow/core/example/example.pb.h"
-#include "tensorflow/core/example/feature.pb.h"
+#include "tensorflow/core/example/example.pb.h"  // from @org_tensorflow
+#include "tensorflow/core/example/feature.pb.h"  // from @org_tensorflow
 
 namespace mediapipe {
 
@@ -221,12 +221,12 @@ class PackMediaSequenceCalculator : public CalculatorBase {
 
   absl::Status Open(CalculatorContext* cc) override {
     if (cc->InputSidePackets().HasTag(kSequenceExampleTag)) {
-      sequence_ = ::absl::make_unique<tf::SequenceExample>(
+      sequence_ = std::make_unique<tf::SequenceExample>(
           cc->InputSidePackets()
               .Tag(kSequenceExampleTag)
               .Get<tf::SequenceExample>());
     } else {
-      sequence_ = ::absl::make_unique<tf::SequenceExample>();
+      sequence_ = std::make_unique<tf::SequenceExample>();
     }
     if (cc->InputSidePackets().HasTag(kClipMediaIdTag) &&
         !cc->InputSidePackets().Tag(kClipMediaIdTag).IsEmpty()) {
@@ -343,8 +343,6 @@ class PackMediaSequenceCalculator : public CalculatorBase {
           mpms::ClearFeatureTimestamp(key, sequence_.get());
         }
         if (absl::StartsWith(tag, kKeypointsTag)) {
-          std::string key =
-              tag.substr(sizeof(kKeypointsTag) / sizeof(*kKeypointsTag) - 1);
           replace_keypoints_ = true;
         }
       }

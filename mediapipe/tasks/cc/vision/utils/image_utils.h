@@ -20,7 +20,7 @@ limitations under the License.
 #include <memory>
 #include <string>
 
-#include "absl/status/statusor.h"
+#include "absl/status/statusor.h"  // from @com_google_absl
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/formats/tensor.h"
@@ -58,6 +58,13 @@ absl::StatusOr<Image> CreateImageFromBuffer(ImageFormat::Format format,
 // The tensor should have dimension 2, 3 or 4, representing `[height x width]`,
 // `[height x width x channels]`, or `[batch x height x width x channels]`.
 absl::StatusOr<Shape> GetImageLikeTensorShape(const mediapipe::Tensor& tensor);
+
+// Normalizes a segmentation mask `Image` to single-channel float32 `VEC32F1`
+// with values in [0.0, 1.0]. If `mask` is in 4-channel uint8 `SRGBA` format
+// (e.g., from a GPU `kBGRA32` mask texture whose R channel stores confidence in
+// [0, 255]), downloads to CPU if needed and extracts channel 0 into a new
+// `VEC32F1` `Image`. Returns `mask` unchanged for all other formats.
+Image NormalizeSrgbaMaskToVec32F1(const Image& mask);
 
 }  // namespace vision
 }  // namespace tasks

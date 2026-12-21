@@ -55,14 +55,30 @@ def cosine_similarity(u: _Embedding, v: _Embedding) -> float:
                      f"of different sizes "
                      f"({len(u.embedding)} vs. {len(v.embedding)}).")
 
-  if u.embedding.dtype == float and v.embedding.dtype == float:
-    return _compute_cosine_similarity(u.embedding, v.embedding)
+  u_is_float = np.issubdtype(u.embedding.dtype, np.floating)
+  v_is_float = np.issubdtype(v.embedding.dtype, np.floating)
+  u_is_quantized = u.embedding.dtype == np.uint8
+  v_is_quantized = v.embedding.dtype == np.uint8
 
-  if u.embedding.dtype == np.uint8 and v.embedding.dtype == np.uint8:
+  if u_is_float and v_is_float:
+    return _compute_cosine_similarity(
+        u.embedding.astype(float, copy=False),
+        v.embedding.astype(float, copy=False),
+    )
+
+  if u_is_quantized and v_is_quantized:
     return _compute_cosine_similarity(
         u.embedding.view("int8").astype("float"),
         v.embedding.view("int8").astype("float"),
     )
 
-  raise ValueError("Cannot compute cosine similarity between quantized and "
-                   "float embeddings.")
+  if (u_is_float and v_is_quantized) or (u_is_quantized and v_is_float):
+    raise ValueError(
+        "Cannot compute cosine similarity between quantized and float"
+        " embeddings."
+    )
+
+  raise ValueError(
+      "Cannot compute cosine similarity for unsupported embedding dtypes "
+      f"({u.embedding.dtype} and {v.embedding.dtype})."
+  )

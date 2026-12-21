@@ -223,7 +223,8 @@ public final class PacketGetter {
    */
   @Nullable
   public static ByteBuffer getImageDataDirectly(final Packet packet) {
-    return nativeGetImageDataDirect(packet.getNativeHandle()).asReadOnlyBuffer();
+    ByteBuffer buffer = nativeGetImageDataDirect(packet.getNativeHandle());
+    return buffer != null ? buffer.asReadOnlyBuffer() : null;
   }
 
   /** Returns the size of Image list. This helps to determine size of allocated ByteBuffer array. */
@@ -245,6 +246,11 @@ public final class PacketGetter {
    */
   public static int getImageHeightFromImageList(final Packet packet) {
     return nativeGetImageHeightFromImageList(packet.getNativeHandle());
+  }
+
+  /** Returns the number of channels of the images in an image list. */
+  public static int getImageNumChannelsFromImageList(final Packet packet) {
+    return nativeGetImageNumChannelsFromImageList(packet.getNativeHandle());
   }
 
   /**
@@ -337,6 +343,14 @@ public final class PacketGetter {
    */
   public static float[] getMatrixData(final Packet packet) {
     return nativeGetMatrixData(packet.getNativeHandle());
+  }
+
+  /**
+   * Returns a DirectByteBuffer wrapping the memory of the given Matrix Packet. The ByteBuffer is
+   * only valid as long as the Packet is alive.
+   */
+  public static ByteBuffer getMatrixBuffer(final Packet packet) {
+    return nativeGetMatrixBuffer(packet.getNativeHandle());
   }
 
   public static int getMatrixRows(final Packet packet) {
@@ -439,6 +453,8 @@ public final class PacketGetter {
 
   private static native int nativeGetImageHeightFromImageList(long nativePacketHandle);
 
+  private static native int nativeGetImageNumChannelsFromImageList(long nativePacketHandle);
+
   private static native boolean nativeGetImageList(
       long nativePacketHandle, ByteBuffer[] bufferArray, boolean deepCopy);
 
@@ -456,6 +472,8 @@ public final class PacketGetter {
   private static native byte[] nativeGetAudioData(long nativePacketHandle);
   // Native helper functions to access the MediaPipe Matrix data.
   private static native float[] nativeGetMatrixData(long nativePacketHandle);
+
+  private static native ByteBuffer nativeGetMatrixBuffer(long nativePacketHandle);
 
   private static native int nativeGetMatrixRows(long nativePacketHandle);
 

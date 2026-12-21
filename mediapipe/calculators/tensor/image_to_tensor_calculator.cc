@@ -19,8 +19,10 @@
 #include <utility>
 #include <vector>
 
-#include "absl/log/absl_log.h"
-#include "absl/status/status.h"
+#include "absl/log/absl_log.h"          // from @com_google_absl
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
 #include "mediapipe/calculators/tensor/image_to_tensor_calculator.pb.h"
 #include "mediapipe/calculators/tensor/image_to_tensor_converter.h"
 #include "mediapipe/calculators/tensor/image_to_tensor_utils.h"
@@ -35,10 +37,7 @@
 #include "mediapipe/framework/memory_manager.h"
 #include "mediapipe/framework/memory_manager_service.h"
 #include "mediapipe/framework/port.h"
-#include "mediapipe/framework/port/canonical_errors.h"
 #include "mediapipe/framework/port/ret_check.h"
-#include "mediapipe/framework/port/status.h"
-#include "mediapipe/framework/port/statusor.h"
 #include "mediapipe/gpu/gpu_origin.pb.h"
 #include "mediapipe/gpu/gpu_origin_utils.h"
 #include "mediapipe/gpu/webgpu/webgpu_check.h"
@@ -94,10 +93,9 @@ class ImageToTensorNodeImpl
     }
 #else  // !MEDIAPIPE_DISABLE_GPU
 #if MEDIAPIPE_METAL_ENABLED
-    MP_RETURN_IF_ERROR(
-        [MPPMetalHelper updateContract:&cc.GetGenericContract()]);
+    ABSL_RETURN_IF_ERROR([MPPMetalHelper updateContract:&cc.GetGenericContract()
+                                   requestGpuAsOptional:true]);
 #else
-
     cc.UseService(kGpuService).Optional();
 #if MEDIAPIPE_USE_WEBGPU
     cc.UseService(kWebGpuService).Optional();
@@ -166,9 +164,10 @@ class ImageToTensorNodeImpl
     RotatedRect roi = GetRoi(image->width(), image->height(), norm_rect);
     const int tensor_width = params_.output_width.value_or(image->width());
     const int tensor_height = params_.output_height.value_or(image->height());
-    MP_ASSIGN_OR_RETURN(auto padding,
-                        PadRoi(tensor_width, tensor_height,
-                               options_.keep_aspect_ratio(), &roi));
+    ABSL_ASSIGN_OR_RETURN(auto padding,
+                          PadRoi(tensor_width, tensor_height,
+                                 options_.keep_aspect_ratio(), &roi));
+    ABSL_RETURN_IF_ERROR(ValidateRoi(roi));
     if (cc.out_letterbox_padding.IsConnected()) {
       cc.out_letterbox_padding.Send(padding);
     }
@@ -181,19 +180,18 @@ class ImageToTensorNodeImpl
     }
 
     // Lazy initialization of the GPU or CPU converter.
-    MP_RETURN_IF_ERROR(
+    ABSL_RETURN_IF_ERROR(
         InitConverterIfNecessary(&cc.GetGenericContext(), *image));
 
-    Tensor::ElementType output_tensor_type =
-        GetOutputTensorType(image->UsesGpu(), params_);
     Tensor tensor(
-        output_tensor_type,
-        {1, tensor_height, tensor_width, GetNumOutputChannels(*image)},
+        params_.tensor_type,
+        {1, tensor_height, tensor_width,
+         GetNumOutputChannels(*image, options_.metal_three_channel_output())},
         memory_manager_);
-    MP_RETURN_IF_ERROR((image->UsesGpu() ? gpu_converter_ : cpu_converter_)
-                           ->Convert(*image, roi, params_.range_min,
-                                     params_.range_max,
-                                     /*tensor_buffer_offset=*/0, tensor));
+    ABSL_RETURN_IF_ERROR((image->UsesGpu() ? gpu_converter_ : cpu_converter_)
+                             ->Convert(*image, roi, params_.range_min,
+                                       params_.range_max,
+                                       /*tensor_buffer_offset=*/0, tensor));
 
     if (cc.out_tensors.IsConnected()) {
       auto result = std::make_unique<std::vector<Tensor>>();
@@ -210,39 +208,44 @@ class ImageToTensorNodeImpl
                                         const Image& image) {
     // Lazy initialization of the GPU or CPU converter.
     if (image.UsesGpu()) {
-      if (!params_.is_float_output) {
-        return absl::UnimplementedError(
-            "ImageToTensorConverter for the input GPU image currently doesn't "
-            "support quantization.");
-      }
+#if MEDIAPIPE_DISABLE_GPU
+      return absl::UnimplementedError(
+          "GPU processing is disabled in build flags");
+#else
       if (!gpu_converter_) {
-#if !MEDIAPIPE_DISABLE_GPU
 #if MEDIAPIPE_METAL_ENABLED
-        MP_ASSIGN_OR_RETURN(
+        ABSL_ASSIGN_OR_RETURN(
             gpu_converter_,
-            CreateMetalConverter(cc, GetBorderMode(options_.border_mode())));
+            CreateMetalConverter(
+                cc, GetBorderMode(options_.border_mode()), params_.tensor_type,
+                GetNumOutputChannels(image,
+                                     options_.metal_three_channel_output())));
 #elif MEDIAPIPE_OPENGL_ES_VERSION >= MEDIAPIPE_OPENGL_ES_31
-        MP_ASSIGN_OR_RETURN(bool input_starts_at_bottom,
-                            IsGpuOriginAtBottom(options_.gpu_origin()));
-        MP_ASSIGN_OR_RETURN(gpu_converter_,
-                            CreateImageToGlBufferTensorConverter(
-                                cc, input_starts_at_bottom,
-                                GetBorderMode(options_.border_mode())));
+        ABSL_ASSIGN_OR_RETURN(bool input_starts_at_bottom,
+                              IsGpuOriginAtBottom(options_.gpu_origin()));
+        ABSL_ASSIGN_OR_RETURN(
+            gpu_converter_,
+            CreateImageToGlBufferTensorConverter(
+                cc, input_starts_at_bottom,
+                GetBorderMode(options_.border_mode()), params_.tensor_type));
 #else
         if (IsWebGpuAvailable()) {
 #if MEDIAPIPE_USE_WEBGPU
-          MP_ASSIGN_OR_RETURN(gpu_converter_,
-                              CreateImageToWebGpuTextureTensorConverter(cc));
+          ABSL_ASSIGN_OR_RETURN(gpu_converter_,
+                                CreateImageToWebGpuTextureTensorConverter(
+                                    cc, GetBorderMode(options_.border_mode()),
+                                    params_.tensor_type));
 #endif  // MEDIAPIPE_USE_WEBGPU
         }
 #if MEDIAPIPE_OPENGL_ES_VERSION >= MEDIAPIPE_OPENGL_ES_30
         if (!gpu_converter_) {
-          MP_ASSIGN_OR_RETURN(bool input_starts_at_bottom,
-                              IsGpuOriginAtBottom(options_.gpu_origin()));
-          MP_ASSIGN_OR_RETURN(gpu_converter_,
-                              CreateImageToGlTextureTensorConverter(
-                                  cc, input_starts_at_bottom,
-                                  GetBorderMode(options_.border_mode())));
+          ABSL_ASSIGN_OR_RETURN(bool input_starts_at_bottom,
+                                IsGpuOriginAtBottom(options_.gpu_origin()));
+          ABSL_ASSIGN_OR_RETURN(
+              gpu_converter_,
+              CreateImageToGlTextureTensorConverter(
+                  cc, input_starts_at_bottom,
+                  GetBorderMode(options_.border_mode()), params_.tensor_type));
         }
 #endif  // MEDIAPIPE_OPENGL_ES_VERSION >= MEDIAPIPE_OPENGL_ES_30
         if (!gpu_converter_) {
@@ -250,25 +253,23 @@ class ImageToTensorNodeImpl
               "ImageToTensorConverter for the input GPU image is unavailable.");
         }
 #endif  // MEDIAPIPE_METAL_ENABLED
-#endif  // !MEDIAPIPE_DISABLE_GPU
       }
+#endif  // MEDIAPIPE_DISABLE_GPU
     } else {
       if (!cpu_converter_) {
 #if !MEDIAPIPE_DISABLE_OPENCV
-        MP_ASSIGN_OR_RETURN(
+        ABSL_ASSIGN_OR_RETURN(
             cpu_converter_,
-            CreateOpenCvConverter(
-                cc, GetBorderMode(options_.border_mode()),
-                GetOutputTensorType(/*uses_gpu=*/false, params_)));
+            CreateOpenCvConverter(cc, GetBorderMode(options_.border_mode()),
+                                  params_.tensor_type));
 // TODO: FrameBuffer-based converter needs to call GetGpuBuffer()
 // to get access to a FrameBuffer view. Investigate if GetGpuBuffer() can be
 // made available even with MEDIAPIPE_DISABLE_GPU set.
 #elif MEDIAPIPE_ENABLE_HALIDE
-        MP_ASSIGN_OR_RETURN(
-            cpu_converter_,
-            CreateFrameBufferConverter(
-                cc, GetBorderMode(options_.border_mode()),
-                GetOutputTensorType(/*uses_gpu=*/false, params_)));
+        ABSL_ASSIGN_OR_RETURN(cpu_converter_,
+                              CreateFrameBufferConverter(
+                                  cc, GetBorderMode(options_.border_mode()),
+                                  params_.tensor_type));
 #else
         ABSL_LOG(FATAL) << "Cannot create image to tensor CPU converter since "
                            "MEDIAPIPE_DISABLE_OPENCV is defined and "

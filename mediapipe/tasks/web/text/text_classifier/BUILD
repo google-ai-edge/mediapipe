@@ -3,15 +3,15 @@
 # This task takes text input performs Natural Language classification (including
 # BERT-based text classification).
 
-load("@npm//@bazel/jasmine:index.bzl", "jasmine_node_test")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
-load("//mediapipe/framework/port:build_config.bzl", "mediapipe_ts_declaration", "mediapipe_ts_library")
+load("//mediapipe/framework/port:build_config.bzl", "ts_declaration", "ts_library")
+load("//mediapipe/tasks/web:build_defs.bzl", "jasmine_node_test")
 
 package(default_visibility = ["//mediapipe/tasks:internal"])
 
 licenses(["notice"])
 
-mediapipe_ts_library(
+ts_library(
     name = "text_classifier",
     srcs = ["text_classifier.ts"],
     visibility = ["//visibility:public"],
@@ -28,12 +28,14 @@ mediapipe_ts_library(
         "//mediapipe/tasks/web/components/processors:classifier_result",
         "//mediapipe/tasks/web/core",
         "//mediapipe/tasks/web/core:classifier_options",
+        "//mediapipe/tasks/web/core:fileset_resolver",
+        "//mediapipe/tasks/web/core:fileset_utils",
         "//mediapipe/tasks/web/core:task_runner",
         "//mediapipe/web/graph_runner:graph_runner_ts",
     ],
 )
 
-mediapipe_ts_declaration(
+ts_declaration(
     name = "text_classifier_types",
     srcs = [
         "text_classifier_options.d.ts",
@@ -48,7 +50,7 @@ mediapipe_ts_declaration(
     ],
 )
 
-mediapipe_ts_library(
+ts_library(
     name = "text_classifier_test_lib",
     testonly = True,
     srcs = [
@@ -60,6 +62,8 @@ mediapipe_ts_library(
         "//mediapipe/framework/formats:classification_jspb_proto",
         "//mediapipe/tasks/cc/components/containers/proto:classifications_jspb_proto",
         "//mediapipe/tasks/web/core",
+        "//mediapipe/tasks/web/core:fileset_resolver",
+        "//mediapipe/tasks/web/core:task_runner",
         "//mediapipe/tasks/web/core:task_runner_test_utils",
     ],
 )

@@ -38,9 +38,9 @@ TEST(ClassificationResultConverterTest,
                                    /* head_index= */ 0,
                                    /* head_name= */ "foo"}},
           /* timestamp_ms= */ 42,
-      };
+  };
 
-  ClassificationResult c_classification_result;
+  MpClassificationResult c_classification_result;
   CppConvertToClassificationResult(cpp_classification_result,
                                    &c_classification_result);
   EXPECT_NE(c_classification_result.classifications, nullptr);
@@ -63,9 +63,9 @@ TEST(ClassificationResultConverterTest,
           /* classifications= */ {{/* categories= */ {}, /* head_index= */ 0,
                                    /* head_name= */ std::nullopt}},
           /* timestamp_ms= */ std::nullopt,
-      };
+  };
 
-  ClassificationResult c_classification_result;
+  MpClassificationResult c_classification_result;
   CppConvertToClassificationResult(cpp_classification_result,
                                    &c_classification_result);
   EXPECT_NE(c_classification_result.classifications, nullptr);
@@ -86,9 +86,9 @@ TEST(ClassificationResultConverterTest,
       cpp_classification_result = {
           /* classifications= */ {},
           /* timestamp_ms= */ std::nullopt,
-      };
+  };
 
-  ClassificationResult c_classification_result;
+  MpClassificationResult c_classification_result;
   CppConvertToClassificationResult(cpp_classification_result,
                                    &c_classification_result);
   EXPECT_EQ(c_classification_result.classifications, nullptr);
@@ -104,9 +104,9 @@ TEST(ClassificationResultConverterTest, FreesMemory) {
       cpp_classification_result = {
           /* classifications= */ {{{}, 0, "foo"}},
           /* timestamp_ms= */ 42,
-      };
+  };
 
-  ClassificationResult c_classification_result;
+  MpClassificationResult c_classification_result;
   CppConvertToClassificationResult(cpp_classification_result,
                                    &c_classification_result);
   EXPECT_NE(c_classification_result.classifications, nullptr);

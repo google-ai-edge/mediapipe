@@ -121,6 +121,11 @@ JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageWidthFromImageList)(
 JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageHeightFromImageList)(
     JNIEnv* env, jobject thiz, jlong packet);
 
+// Return the number of channels of first image from std::vector<Image>.
+JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(
+    nativeGetImageNumChannelsFromImageList)(JNIEnv* env, jobject thiz,
+                                            jlong packet);
+
 // Return the vector size of std::vector<Image>.
 JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageListSize)(
     JNIEnv* env, jobject thiz, jlong packet);
@@ -162,6 +167,9 @@ JNIEXPORT jdouble JNICALL PACKET_GETTER_METHOD(
 // Returns the raw float array data for the MediaPipe Matrix.
 // Note: MediaPipe::Matrix is column major matrix.
 JNIEXPORT jfloatArray JNICALL PACKET_GETTER_METHOD(nativeGetMatrixData)(
+    JNIEnv* env, jobject thiz, jlong packet);
+
+JNIEXPORT jobject JNICALL PACKET_GETTER_METHOD(nativeGetMatrixBuffer)(
     JNIEnv* env, jobject thiz, jlong packet);
 
 // Returns the number of rows of the matrix.

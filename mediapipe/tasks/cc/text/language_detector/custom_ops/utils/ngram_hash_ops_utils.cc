@@ -15,7 +15,9 @@ limitations under the License.
 
 #include "mediapipe/tasks/cc/text/language_detector/custom_ops/utils/ngram_hash_ops_utils.h"
 
+#include <cstddef>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -25,19 +27,19 @@ namespace mediapipe::tasks::text::language_detector::custom_ops {
 
 TokenizedOutput Tokenize(const char* input_str, int len, int max_tokens,
                          bool exclude_nonalphaspace_tokens) {
-  const std::string kPrefix = "^";
-  const std::string kSuffix = "$";
-  const std::string kReplacementToken = " ";
+  constexpr std::string_view kReplacementToken = " ";
 
   TokenizedOutput output;
 
   size_t token_start = 0;
-  output.str.reserve(len + 2);
-  output.tokens.reserve(len + 2);
+  const size_t reserve_size =
+      (len > 0 ? static_cast<size_t>(len) : 0) + kTokenPaddingSize;
+  output.str.reserve(reserve_size);
+  output.tokens.reserve(reserve_size);
 
-  output.str.append(kPrefix);
-  output.tokens.push_back(std::make_pair(token_start, kPrefix.size()));
-  token_start += kPrefix.size();
+  output.str.append(kTokenPrefix);
+  output.tokens.push_back(std::make_pair(token_start, kTokenPrefix.size()));
+  token_start += kTokenPrefix.size();
 
   Rune token;
   for (int i = 0; i < len && output.tokens.size() + 1 < max_tokens;) {
@@ -68,9 +70,9 @@ TokenizedOutput Tokenize(const char* input_str, int len, int max_tokens,
     token_start += bytes_read;
     i += bytes_read;
   }
-  output.str.append(kSuffix);
-  output.tokens.push_back(std::make_pair(token_start, kSuffix.size()));
-  token_start += kSuffix.size();
+  output.str.append(kTokenSuffix);
+  output.tokens.push_back(std::make_pair(token_start, kTokenSuffix.size()));
+  token_start += kTokenSuffix.size();
 
   return output;
 }
@@ -82,6 +84,9 @@ void LowercaseUnicodeStr(const char* input_str, int len,
 
     // Tokenize the given string, and get the appropriate lowercase token.
     size_t bytes_read = utf_charntorune(&token, input_str + i, len - i);
+    if (bytes_read == 0) {
+      break;
+    }
     token = utf_isalpharune(token) ? utf_tolowerrune(token) : token;
 
     // Write back the token to the output string.

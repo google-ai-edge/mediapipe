@@ -25,8 +25,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.google.common.truth.Correspondence;
 import com.google.mediapipe.formats.proto.LandmarkProto.LandmarkList;
 import com.google.mediapipe.formats.proto.ClassificationProto.ClassificationList;
+import com.google.mediapipe.framework.Graph;
 import com.google.mediapipe.framework.MediaPipeException;
+import com.google.mediapipe.framework.Packet;
+import com.google.mediapipe.framework.PacketCreator;
 import com.google.mediapipe.framework.image.BitmapImageBuilder;
+import com.google.mediapipe.framework.image.ByteBufferExtractor;
 import com.google.mediapipe.framework.image.ByteBufferImageBuilder;
 import com.google.mediapipe.framework.image.MPImage;
 import com.google.mediapipe.tasks.components.containers.Category;
@@ -38,7 +42,9 @@ import com.google.mediapipe.tasks.vision.holisticlandmarker.HolisticLandmarker.H
 import com.google.mediapipe.tasks.vision.holisticlandmarker.HolisticResultProto.HolisticResult;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
 import java.util.Optional;
+import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.junit.runners.Suite;
@@ -58,7 +64,7 @@ public class HolisticLandmarkerTest {
   private static final float FACE_BLENDSHAPES_ERROR_TOLERANCE = 0.13f;
   private static final MPImage PLACEHOLDER_MASK =
       new ByteBufferImageBuilder(
-              ByteBuffer.allocate(0), /* widht= */ 0, /* height= */ 0, MPImage.IMAGE_FORMAT_VEC32F1)
+              ByteBuffer.allocate(0), /* width= */ 0, /* height= */ 0, MPImage.IMAGE_FORMAT_VEC32F1)
           .build();
   private static final int IMAGE_WIDTH = 638;
   private static final int IMAGE_HEIGHT = 1000;
@@ -86,6 +92,10 @@ public class HolisticLandmarkerTest {
 
   @RunWith(AndroidJUnit4.class)
   public static final class General extends HolisticLandmarkerTest {
+    @BeforeClass
+    public static void loadNativeLibrary() throws ClassNotFoundException {
+      Class.forName(HolisticLandmarker.class.getName());
+    }
 
     @Test
     public void detect_successWithValidModels() throws Exception {
@@ -167,6 +177,26 @@ public class HolisticLandmarkerTest {
     }
 
     @Test
+    public void detect_successWithEmptyResultAndBlendshapesAndSegmentation() throws Exception {
+      HolisticLandmarkerOptions options =
+          HolisticLandmarkerOptions.builder()
+              .setBaseOptions(
+                  BaseOptions.builder()
+                      .setModelAssetPath(HOLISTIC_LANDMARKER_BUNDLE_ASSET_FILE)
+                      .build())
+              .setOutputFaceBlendshapes(true)
+              .setOutputPoseSegmentationMasks(true)
+              .build();
+      HolisticLandmarker holisticLandmarker =
+          HolisticLandmarker.createFromOptions(
+              ApplicationProvider.getApplicationContext(), options);
+      HolisticLandmarkerResult actualResult =
+          holisticLandmarker.detect(getImageFromAsset(CAT_IMAGE));
+      assertThat(actualResult.faceLandmarks()).isEmpty();
+      assertThat(actualResult.faceBlendshapes()).isEmpty();
+    }
+
+    @Test
     public void detect_successWithFace() throws Exception {
       HolisticLandmarkerOptions options =
           HolisticLandmarkerOptions.builder()
@@ -206,6 +236,56 @@ public class HolisticLandmarkerTest {
           .hasMessageThat()
           .contains("HolisticLandmarker doesn't support region-of-interest");
     }
+
+    @Test
+    public void getSegmentationMask_convertsRgbaGpuMaskToNormalizedFloatMask() {
+      Graph graph = new Graph();
+      PacketCreator creator = new PacketCreator(graph);
+      ByteBuffer rgbaBuffer = ByteBuffer.allocateDirect(3 * 4);
+      rgbaBuffer.put(
+          new byte[] {
+            (byte) 0, (byte) 12, (byte) 34, (byte) 0,
+            (byte) 127, (byte) 56, (byte) 78, (byte) 127,
+            (byte) 255, (byte) 90, (byte) 100, (byte) 255,
+          });
+      rgbaBuffer.rewind();
+      Packet maskPacket =
+          creator.createImage(rgbaBuffer, /* width= */ 3, /* height= */ 1, /* numChannels= */ 4);
+      try {
+        MPImage mask = HolisticLandmarker.getSegmentationMask(maskPacket);
+        assertThat(mask.getWidth()).isEqualTo(3);
+        assertThat(mask.getHeight()).isEqualTo(1);
+        assertThat(mask.getContainedImageProperties().get(0).getImageFormat())
+            .isEqualTo(MPImage.IMAGE_FORMAT_VEC32F1);
+        FloatBuffer floats = ByteBufferExtractor.extract(mask).asFloatBuffer();
+        assertThat(floats.get(0)).isEqualTo(0.0f);
+        assertThat(floats.get(1)).isWithin(1e-6f).of(127.0f / 255.0f);
+        assertThat(floats.get(2)).isEqualTo(1.0f);
+      } finally {
+        maskPacket.release();
+        graph.tearDown();
+      }
+    }
+
+    @Test
+    public void getSegmentationMask_rejectsUnsupportedChannelCount() {
+      Graph graph = new Graph();
+      PacketCreator creator = new PacketCreator(graph);
+      ByteBuffer rgbBuffer = ByteBuffer.allocateDirect(4 * 2 * 3);
+      Packet rgbPacket =
+          creator.createImage(rgbBuffer, /* width= */ 4, /* height= */ 2, /* numChannels= */ 3);
+      try {
+        MediaPipeException exception =
+            assertThrows(
+                MediaPipeException.class, () -> HolisticLandmarker.getSegmentationMask(rgbPacket));
+        assertThat(exception)
+            .hasMessageThat()
+            .contains("Unsupported segmentation mask channel count: 3");
+      } finally {
+        rgbPacket.release();
+        graph.tearDown();
+      }
+    }
   }
 
   @RunWith(AndroidJUnit4.class)
@@ -222,7 +302,7 @@ public class HolisticLandmarkerTest {
                               .setModelAssetPath(HOLISTIC_LANDMARKER_BUNDLE_ASSET_FILE)
                               .build())
                       .setRunningMode(runningMode)
-                      .setResultListener((HolisticLandmarkerResult, inputImage) -> {})
+                      .setResultListener((actualResult, inputImage) -> {})
                       .build());
       assertThat(exception)
           .hasMessageThat()
@@ -276,14 +356,14 @@ public class HolisticLandmarkerTest {
               MediaPipeException.class,
               () ->
                   holisticLandmarker.detectForVideo(
-                      getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ 0));
+                      getImageFromAsset(POSE_IMAGE), /* timestampMs= */ 0));
       assertThat(exception).hasMessageThat().contains("not initialized with the video mode");
       exception =
           assertThrows(
               MediaPipeException.class,
               () ->
                   holisticLandmarker.detectAsync(
-                      getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ 0));
+                      getImageFromAsset(POSE_IMAGE), /* timestampMs= */ 0));
       assertThat(exception).hasMessageThat().contains("not initialized with the live stream mode");
     }
 
@@ -311,7 +391,7 @@ public class HolisticLandmarkerTest {
               MediaPipeException.class,
               () ->
                   holisticLandmarker.detectAsync(
-                      getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ 0));
+                      getImageFromAsset(POSE_IMAGE), /* timestampMs= */ 0));
       assertThat(exception).hasMessageThat().contains("not initialized with the live stream mode");
     }
 
@@ -324,7 +404,7 @@ public class HolisticLandmarkerTest {
                       .setModelAssetPath(HOLISTIC_LANDMARKER_BUNDLE_ASSET_FILE)
                       .build())
               .setRunningMode(RunningMode.LIVE_STREAM)
-              .setResultListener((HolisticLandmarkerResult, inputImage) -> {})
+              .setResultListener((actualResult, inputImage) -> {})
               .build();
 
       HolisticLandmarker holisticLandmarker =
@@ -340,7 +420,7 @@ public class HolisticLandmarkerTest {
               MediaPipeException.class,
               () ->
                   holisticLandmarker.detectForVideo(
-                      getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ 0));
+                      getImageFromAsset(POSE_IMAGE), /* timestampMs= */ 0));
       assertThat(exception).hasMessageThat().contains("not initialized with the video mode");
     }
 
@@ -384,9 +464,28 @@ public class HolisticLandmarkerTest {
               HOLISTIC_RESULT, /* hasFaceBlendshapes= */ false, /* hasSegmentationMask= */ false);
       for (int i = 0; i < 3; i++) {
         HolisticLandmarkerResult actualResult =
-            holisticLandmarker.detectForVideo(getImageFromAsset(POSE_IMAGE), /* timestampsMs= */ i);
+            holisticLandmarker.detectForVideo(getImageFromAsset(POSE_IMAGE), /* timestampMs= */ i);
         assertActualResultApproximatelyEqualsToExpectedResult(actualResult, expectedResult);
       }
+    }
+
+    @Test
+    public void detect_successWithEmptyResultAndVideoMode() throws Exception {
+      HolisticLandmarkerOptions options =
+          HolisticLandmarkerOptions.builder()
+              .setBaseOptions(
+                  BaseOptions.builder()
+                      .setModelAssetPath(HOLISTIC_LANDMARKER_BUNDLE_ASSET_FILE)
+                      .build())
+              .setRunningMode(RunningMode.VIDEO)
+              .build();
+      HolisticLandmarker holisticLandmarker =
+          HolisticLandmarker.createFromOptions(
+              ApplicationProvider.getApplicationContext(), options);
+      HolisticLandmarkerResult actualResult =
+          holisticLandmarker.detectForVideo(getImageFromAsset(CAT_IMAGE), /* timestampMs= */ 4269);
+      assertThat(actualResult.faceLandmarks()).isEmpty();
+      assertThat(actualResult.timestampMs()).isEqualTo(4269);
     }
 
     @Test
@@ -404,11 +503,11 @@ public class HolisticLandmarkerTest {
       try (HolisticLandmarker holisticLandmarker =
           HolisticLandmarker.createFromOptions(
               ApplicationProvider.getApplicationContext(), options)) {
-        holisticLandmarker.detectAsync(image, /* timestampsMs= */ 1);
+        holisticLandmarker.detectAsync(image, /* timestampMs= */ 1);
         MediaPipeException exception =
             assertThrows(
                 MediaPipeException.class,
-                () -> holisticLandmarker.detectAsync(image, /* timestampsMs= */ 0));
+                () -> holisticLandmarker.detectAsync(image, /* timestampMs= */ 0));
         assertThat(exception)
             .hasMessageThat()
             .contains("having a smaller timestamp than the processed timestamp");
@@ -439,7 +538,7 @@ public class HolisticLandmarkerTest {
           HolisticLandmarker.createFromOptions(
               ApplicationProvider.getApplicationContext(), options)) {
         for (int i = 0; i < 3; i++) {
-          holisticLandmarker.detectAsync(image, /* timestampsMs= */ i);
+          holisticLandmarker.detectAsync(image, /* timestampMs= */ i);
         }
       }
     }
@@ -508,7 +607,27 @@ public class HolisticLandmarkerTest {
         .containsExactlyElementsIn(expectedResult.poseLandmarks());
 
     if (actualResult.segmentationMask().isPresent()) {
-      assertImageSizeIsExpected(actualResult.segmentationMask().get());
+      MPImage mask = actualResult.segmentationMask().get();
+      assertImageSizeIsExpected(mask);
+      assertThat(mask.getContainedImageProperties().get(0).getImageFormat())
+          .isEqualTo(MPImage.IMAGE_FORMAT_VEC32F1);
+      FloatBuffer maskBuffer = ByteBufferExtractor.extract(mask).asFloatBuffer();
+      assertThat(maskBuffer.remaining()).isEqualTo(IMAGE_WIDTH * IMAGE_HEIGHT);
+      boolean hasForeground = false;
+      boolean hasBackground = false;
+      while (maskBuffer.hasRemaining()) {
+        float value = maskBuffer.get();
+        assertThat(Float.isFinite(value)).isTrue();
+        assertThat(value).isAtLeast(0.0f);
+        assertThat(value).isAtMost(1.0f);
+        if (value > 0.5f) {
+          hasForeground = true;
+        } else {
+          hasBackground = true;
+        }
+      }
+      assertThat(hasForeground).isTrue();
+      assertThat(hasBackground).isTrue();
     }
 
     // Actual left hand landmarks match expected left hand landmarks.

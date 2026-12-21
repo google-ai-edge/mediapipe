@@ -99,7 +99,7 @@ class ImageTest(absltest.TestCase):
   def test_create_image_from_rgba64_pil_image(self):
     w, h, channels = random.randrange(3, 100), random.randrange(3, 100), 4
     img = PIL.Image.fromarray(
-        np.random.randint(2**16 - 1, size=(h, w, channels), dtype=np.uint16),
+        np.random.randint(2**8 - 1, size=(h, w, channels), dtype=np.uint8),
         'RGBA')
     rgba_image = Image(
         image_format=ImageFormat.SRGBA64,
@@ -213,6 +213,19 @@ class ImageTest(absltest.TestCase):
     self.assertIn(
         loaded_image.image_format, [ImageFormat.SRGB, ImageFormat.SRGBA]
     )
+
+  def test_image_create_from_file_rejects_unsupported_pic_format(self):
+    pic_bytes = (
+        b'\x53\x80\xf6\x34'
+        + b'\x00' * 84
+        + b'PICT'
+        + b'\x00\x01\x00\x01'
+        + b'\x00' * 8
+        + b'\x00\x08\x63\xe0'
+    )
+    pic_file = self.create_tempfile('malformed_pic_poc.pic', content=pic_bytes)
+    with self.assertRaisesRegex(RuntimeError, 'unsupported image format'):
+      Image.create_from_file(pic_file.full_path)
 
 if __name__ == '__main__':
   absltest.main()

@@ -16,7 +16,7 @@ limitations under the License.
 #ifndef MEDIAPIPE_TASKS_C_VISION_HAND_LANDMARKER_RESULT_HAND_LANDMARKER_RESULT_H_
 #define MEDIAPIPE_TASKS_C_VISION_HAND_LANDMARKER_RESULT_HAND_LANDMARKER_RESULT_H_
 
-#include <cstdint>
+#include <stdint.h>
 
 #include "mediapipe/tasks/c/components/containers/category.h"
 #include "mediapipe/tasks/c/components/containers/landmark.h"
@@ -27,25 +27,27 @@ extern "C" {
 
 // The hand landmarker result from HandLandmarker, where each vector
 // element represents a single hand detected in the image.
-struct HandLandmarkerResult {
+typedef struct MpHandLandmarkerResult {
   // Classification of handedness.
-  struct Categories* handedness;
+  // Note: Left and Right handedness correspond to the subject's hands, not the
+  // viewer. Passing a horizontally mirrored image will invert these outputs.
+  struct MpCategories* handedness;
 
   // The number of elements in the handedness array.
   uint32_t handedness_count;
 
   // Detected hand landmarks in normalized image coordinates.
-  struct NormalizedLandmarks* hand_landmarks;
+  struct MpNormalizedLandmarks* hand_landmarks;
 
   // The number of elements in the hand_landmarks array.
   uint32_t hand_landmarks_count;
 
   // Detected hand landmarks in world coordinates.
-  struct Landmarks* hand_world_landmarks;
+  struct MpLandmarks* hand_world_landmarks;
 
   // The number of elements in the hand_world_landmarks array.
   uint32_t hand_world_landmarks_count;
-};
+} MpHandLandmarkerResult;
 
 #ifdef __cplusplus
 }  // extern C

@@ -5,20 +5,24 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <string>
 
-#include "absl/status/status.h"
-#include "absl/strings/str_format.h"
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
+#include "absl/strings/str_cat.h"       // from @com_google_absl
+#include "absl/strings/str_format.h"    // from @com_google_absl
 #include "mediapipe/calculators/tensor/image_to_tensor_converter.h"
 #include "mediapipe/calculators/tensor/image_to_tensor_utils.h"
 #include "mediapipe/framework/calculator_framework.h"
+#include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/tensor.h"
-#include "mediapipe/framework/port/status_macros.h"
+#include "mediapipe/framework/port/ret_check.h"
 #include "mediapipe/gpu/gpu_buffer.h"
 #include "mediapipe/gpu/webgpu/webgpu_headers.h"
 #include "mediapipe/gpu/webgpu/webgpu_service.h"
 #include "mediapipe/gpu/webgpu/webgpu_texture_view.h"
 #include "mediapipe/gpu/webgpu/webgpu_utils.h"
-
 namespace mediapipe {
 namespace {
 
@@ -105,61 +109,51 @@ void GetTransposedRotatedSubRectToRectTransformMatrixWebGpu(
   matrix[11] = 0.0f;
 }
 
+struct OutputTypeShaderConfig {
+  const char* storage_format;
+  const char* store_value;
+};
+
+absl::StatusOr<OutputTypeShaderConfig> GetOutputTypeShaderConfig(
+    Tensor::ElementType element_type) {
+  switch (element_type) {
+    case Tensor::ElementType::kFloat32:
+      return OutputTypeShaderConfig{
+          .storage_format = "rgba32float",
+          .store_value = "vec4<f32>(output_value, 1.0)",
+      };
+    // 8-bit output uses integer textures. Round and clamp, since out-of-range
+    // stores are undefined.
+    case Tensor::ElementType::kUInt8:
+      return OutputTypeShaderConfig{
+          .storage_format = "rgba8uint",
+          .store_value =
+              "vec4<u32>(vec3<u32>(clamp(floor(output_value + "
+              "0.5), vec3<f32>(0.0), vec3<f32>(255.0))), 0u)",
+      };
+    case Tensor::ElementType::kInt8:
+      return OutputTypeShaderConfig{
+          .storage_format = "rgba8sint",
+          .store_value =
+              "vec4<i32>(vec3<i32>(clamp(floor(output_value + "
+              "0.5), vec3<f32>(-128.0), vec3<f32>(127.0))), 0)",
+      };
+    default:
+      return absl::InvalidArgumentError(
+          absl::StrCat("Unsupported output tensor type: ",
+                       Tensor::ElementTypeName(element_type)));
+  }
+}
+
 // Crude ImageToTensorConverter that does the minimal for WebGPU textures.
 class Converter : public ImageToTensorConverter {
  public:
-  // TODO: Support `input_starts_at_bottom` and `border_mode`.
-  Converter(CalculatorContext* cc)
-      : service_(cc->Service(kWebGpuService).GetObject()) {
-    const std::string shader = absl::StrFormat(R"(
-struct Parameters {
-  transform: mat3x3f,
-  output_size : vec2<u32>,
-  value_transform : vec2<f32>,
-};
-
-@group(0) @binding(0) var input : texture_2d<f32>;
-@group(0) @binding(1) var input_sampler : sampler;
-@group(0) @binding(2) var output : texture_storage_2d<rgba32float, write>;
-@group(0) @binding(3) var<uniform> params : Parameters;
-
-@compute @workgroup_size(%d, %d)
-fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
-  if (gid.x >= params.output_size.x || gid.y >= params.output_size.y) {
-    return;
-  }
-
-  let output_coord = vec2f(gid.xy) + vec2f(0.5);
-  let input_coord = (params.transform * vec3<f32>(output_coord, 1.0f)).xy;
-  let input_value = textureSampleLevel(input, input_sampler, input_coord, 0);
-  let output_value = params.value_transform.x * input_value.xyz
-      + vec3<f32>(params.value_transform.y);
-  textureStore(
-      output, vec2<i32>(gid.xy),
-      vec4<f32>(output_value, 1.0));
-}
-)",
-                                               kTileSize, kTileSize);
-
-    // Create the shader module.
-    wgpu::ShaderSourceWGSL wgsl;
-    wgsl.code = shader.c_str();
-    wgpu::ShaderModuleDescriptor shader_desc = {.nextInChain = &wgsl};
-    wgpu::ShaderModule module =
-        service_.device().CreateShaderModule(&shader_desc);
-
-    // Create the compute pipeline.
-    wgpu::ComputePipelineDescriptor pipeline_desc = {
-        .compute =
-            {
-                .module = module,
-                .entryPoint = "main",
-                .constantCount = 0,
-                .constants = nullptr,
-            },
-    };
-    pipeline_ =
-        WebGpuCreateComputePipelineAsync(service_.device(), &pipeline_desc);
+  // TODO: Support `input_starts_at_bottom`.
+  Converter(const WebGpuService& service, Tensor::ElementType tensor_type,
+            const OutputTypeShaderConfig& shader_config,
+            bool use_custom_zero_border)
+      : service_(service), tensor_type_(tensor_type) {
+    CreatePipeline(shader_config, use_custom_zero_border);
 
     // Create a uniform buffer for the parameters.
     wgpu::BufferDescriptor buffer_desc = {
@@ -168,8 +162,15 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
     };
     params_buffer_ = service_.device().CreateBuffer(&buffer_desc);
 
-    // Create sampler
+    // Create sampler. WebGPU's wgpu::AddressMode only supports ClampToEdge
+    // (BorderMode::kReplicate), Repeat, and MirrorRepeat; there is no
+    // ClampToBorder, so BorderMode::kZero is handled in the shader via
+    // kCustomZeroBorderMode. This matches WebGL2's CUSTOM_ZERO_BORDER_MODE
+    // hard cutoff at [0.0, 1.0] before value_transform
+    // (see image_to_tensor_converter_gl_texture.cc).
     wgpu::SamplerDescriptor sampler_desc = {
+        .addressModeU = wgpu::AddressMode::ClampToEdge,
+        .addressModeV = wgpu::AddressMode::ClampToEdge,
         .magFilter = wgpu::FilterMode::Linear,
         .minFilter = wgpu::FilterMode::Linear,
     };
@@ -181,8 +182,10 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
                        int tensor_buffer_offset, Tensor& output_tensor) final {
     RET_CHECK_EQ(tensor_buffer_offset, 0)
         << "The non-zero tensor_buffer_offset input is not supported yet.";
+    ABSL_RETURN_IF_ERROR(ValidateOutputTensorTypeAndRange(
+        output_tensor, tensor_type_, range_min, range_max));
     const auto& output_shape = output_tensor.shape();
-    MP_RETURN_IF_ERROR(ValidateTensorShape(output_shape));
+    ABSL_RETURN_IF_ERROR(ValidateTensorShape(output_shape));
 
     const int output_height = output_shape.dims[1];
     const int output_width = output_shape.dims[2];
@@ -210,8 +213,8 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
         params.transform_matrix);
     params.output_width = output_width;
     params.output_height = output_height;
-    MP_ASSIGN_OR_RETURN(auto transform, GetValueRangeTransformation(
-                                            0.f, 1.f, range_min, range_max));
+    ABSL_ASSIGN_OR_RETURN(auto transform, GetValueRangeTransformation(
+                                              0.f, 1.f, range_min, range_max));
     params.value_transform_scale = transform.scale;
     params.value_transform_offset = transform.offset;
 
@@ -245,7 +248,7 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
             .size = sizeof(Parameters),
         },
     };
-    MP_ASSIGN_OR_RETURN(wgpu::ComputePipeline * pipeline, pipeline_.Get());
+    ABSL_ASSIGN_OR_RETURN(wgpu::ComputePipeline * pipeline, pipeline_.Get());
     wgpu::BindGroupDescriptor bind_group_desc = {
         .layout = pipeline->GetBindGroupLayout(0),
         .entryCount = sizeof(entries) / sizeof(entries[0]),
@@ -273,6 +276,65 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
   }
 
  private:
+  void CreatePipeline(const OutputTypeShaderConfig& config,
+                      bool use_custom_zero_border) {
+    const std::string shader = absl::StrFormat(
+        R"(
+const kTileSize : u32 = %uu;
+const kCustomZeroBorderMode : bool = %s;
+struct Parameters {
+  transform: mat3x3f,
+  output_size : vec2<u32>,
+  value_transform : vec2<f32>,
+};
+
+@group(0) @binding(0) var input : texture_2d<f32>;
+@group(0) @binding(1) var input_sampler : sampler;
+@group(0) @binding(2) var output : texture_storage_2d<%s, write>;
+@group(0) @binding(3) var<uniform> params : Parameters;
+
+@compute @workgroup_size(kTileSize, kTileSize)
+fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
+  if (gid.x >= params.output_size.x || gid.y >= params.output_size.y) {
+    return;
+  }
+
+  let output_coord = vec2f(gid.xy) + vec2f(0.5);
+  let input_coord = (params.transform * vec3<f32>(output_coord, 1.0f)).xy;
+  var input_value = vec4<f32>(0.0);
+  if (!kCustomZeroBorderMode ||
+      (input_coord.x >= 0.0 && input_coord.x <= 1.0 &&
+       input_coord.y >= 0.0 && input_coord.y <= 1.0)) {
+    input_value = textureSampleLevel(input, input_sampler, input_coord, 0);
+  }
+  let output_value = params.value_transform.x * input_value.xyz
+      + vec3<f32>(params.value_transform.y);
+  textureStore(output, vec2<i32>(gid.xy), %s);
+}
+)",
+        kTileSize, use_custom_zero_border ? "true" : "false",
+        config.storage_format, config.store_value);
+
+    // Create the shader module.
+    wgpu::ShaderSourceWGSL wgsl;
+    wgsl.code = shader.c_str();
+    wgpu::ShaderModuleDescriptor shader_desc = {.nextInChain = &wgsl};
+    wgpu::ShaderModule module =
+        service_.device().CreateShaderModule(&shader_desc);
+
+    // Create the compute pipeline.
+    wgpu::ComputePipelineDescriptor pipeline_desc = {
+        .compute = {
+            .module = module,
+            .entryPoint = "main",
+            .constantCount = 0,
+            .constants = nullptr,
+        },
+    };
+    pipeline_ = WebGpuCreateComputePipelineAsync(
+        service_.instance(), service_.device(), &pipeline_desc);
+  }
+
   absl::Status ValidateTensorShape(const Tensor::Shape& output_shape) {
     RET_CHECK_EQ(output_shape.dims.size(), 4)
         << "Wrong output dims size: " << output_shape.dims.size();
@@ -285,6 +347,7 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
   }
 
   const WebGpuService& service_;
+  Tensor::ElementType tensor_type_ = Tensor::ElementType::kFloat32;
   WebGpuAsyncFuture<wgpu::ComputePipeline> pipeline_;
   wgpu::Buffer params_buffer_;
   wgpu::Sampler sampler_;
@@ -307,8 +370,27 @@ fn main(@builtin(global_invocation_id) gid : vec3<u32>) {
 }  // namespace
 
 absl::StatusOr<std::unique_ptr<ImageToTensorConverter>>
-CreateImageToWebGpuTextureTensorConverter(CalculatorContext* cc) {
-  return std::make_unique<Converter>(cc);
+CreateImageToWebGpuTextureTensorConverter(CalculatorContext* cc,
+                                          BorderMode border_mode,
+                                          Tensor::ElementType tensor_type) {
+  RET_CHECK(cc != nullptr) << "CalculatorContext must not be null.";
+  if (!cc->Service(kWebGpuService).IsAvailable()) {
+    return absl::FailedPreconditionError("WebGpuService is not available.");
+  }
+  ABSL_ASSIGN_OR_RETURN(const OutputTypeShaderConfig shader_config,
+                        GetOutputTypeShaderConfig(tensor_type));
+  switch (border_mode) {
+    case BorderMode::kReplicate:
+      return std::make_unique<Converter>(
+          cc->Service(kWebGpuService).GetObject(), tensor_type, shader_config,
+          /*use_custom_zero_border=*/false);
+    case BorderMode::kZero:
+      return std::make_unique<Converter>(
+          cc->Service(kWebGpuService).GetObject(), tensor_type, shader_config,
+          /*use_custom_zero_border=*/true);
+  }
+  return absl::InvalidArgumentError(
+      absl::StrCat("Unsupported border mode: ", static_cast<int>(border_mode)));
 }
 
 }  // namespace mediapipe

@@ -20,9 +20,9 @@
 #include <memory>
 #include <type_traits>
 
-#include "absl/base/attributes.h"
-#include "absl/container/flat_hash_map.h"
-#include "absl/log/absl_log.h"
+#include "absl/base/attributes.h"          // from @com_google_absl
+#include "absl/container/flat_hash_map.h"  // from @com_google_absl
+#include "absl/log/absl_log.h"             // from @com_google_absl
 #include "mediapipe/framework/api3/internal/contract_fields.h"
 #include "mediapipe/framework/api3/internal/port_base.h"
 #include "mediapipe/framework/api3/internal/specializers.h"
@@ -248,11 +248,6 @@ class Optional;
 // ```
 template <typename S, typename ProtoT>
 struct Options;
-
-// Used in cases when inputs/outputs are provided in alternative ways.
-// (E.g. `Build(Graph<>& graph, Stream<..> input) -> Stream<...>)`)
-template <typename S>
-struct GenericContract {};
 
 // Repeated / Optional template implementation
 

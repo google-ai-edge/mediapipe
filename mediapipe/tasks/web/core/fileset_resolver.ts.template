@@ -17,46 +17,31 @@
 // Placeholder for internal dependency on trusted resource url
 // Placeholder for internal dependency on trusted resource url
 
-import {WasmFileset} from './wasm_fileset';
+import {CrossOriginStorageScope, WasmFileset} from './wasm_fileset';
 
-let supportsSimd: boolean|undefined;
-
-/**
- * Simple WASM program to test compatibility with the M91 instruction set.
- * Compiled from
- * https://github.com/GoogleChromeLabs/wasm-feature-detect/blob/main/src/detectors/simd/module.wat
- */
-const WASM_SIMD_CHECK = new Uint8Array([
-  0, 97, 115, 109, 1,  0, 0, 0, 1,  5, 1,   96, 0,   1,  123, 3,
-  2, 1,  0,   10,  10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11
-]);
+export type {CrossOriginStorageScope, WasmFileset};
 
 /** The categories of tasks supported by MediaPipe. */
-type MediaPipeTaskCategory = 'audio'|'genai'|'genai_experimental'|'text'|'vision';
+type MediaPipeTaskCategory =
+    'audio'|'decision'|'mask_tracker'|'retrieval'|'text'|'vision';
 
-async function isSimdSupported(): Promise<boolean> {
-  if (supportsSimd === undefined) {
-    try {
-      await WebAssembly.instantiate(WASM_SIMD_CHECK);
-      supportsSimd = true;
-    } catch {
-      supportsSimd = false;
-    }
-  }
-
-  return supportsSimd;
-}
-
-async function createFileset(
+function createFileset(
     taskName: MediaPipeTaskCategory,
-    basePath: string = ``): Promise<WasmFileset> {
-  const suffix =
-      await isSimdSupported() ? 'wasm_internal' : 'wasm_nosimd_internal';
+    basePath: string|undefined,
+    useModule: boolean): Promise<WasmFileset> {
+  const moduleSuffix = useModule ? '_module' : '';
+  const suffix = `wasm${moduleSuffix}_internal`;
 
-  return {
-    wasmLoaderPath: `${basePath}/${taskName}_${suffix}.js`,
-    wasmBinaryPath: `${basePath}/${taskName}_${suffix}.wasm`,
-  } as unknown as WasmFileset;
+  const defaultBasePath =
+      'https://www.gstatic.com/mediapipe/tasks-{task}/__MEDIAPIPE_VERSION__'
+          .replace('{task}', taskName);
+  const useDefaultCdn = basePath === undefined || basePath === null;
+  const resolvedBasePath = useDefaultCdn ? defaultBasePath : basePath;
+  return Promise.resolve({
+    wasmLoaderPath: `${resolvedBasePath}/${taskName}_${suffix}.js`,
+    wasmBinaryPath: `${resolvedBasePath}/${taskName}_${suffix}.wasm`,
+    ...(useDefaultCdn ? {crossOriginStorage: '*' as const} : {}),
+  } as unknown as WasmFileset);
 }
 
 // tslint:disable:class-as-namespace
@@ -64,67 +49,60 @@ async function createFileset(
 /**
  * Resolves the files required for the MediaPipe Task APIs.
  *
- * This class verifies whether SIMD is supported in the current environment and
- * loads the SIMD files only if support is detected. The returned filesets
- * require that the Wasm files are published without renaming. If this is not
- * possible, you can invoke the MediaPipe Tasks APIs using a manually created
- * `WasmFileset`.
+ * The returned filesets require that the Wasm files are published without
+ * renaming. If this is not possible, you can invoke the MediaPipe Tasks APIs
+ * using a manually created `WasmFileset`.
  */
 export class FilesetResolver {
-  /**
-   * Returns whether SIMD is supported in the current environment.
-   *
-   * If your environment requires custom locations for the MediaPipe Wasm files,
-   * you can use `isSimdSupported()` to decide whether to load the SIMD-based
-   * assets.
-   *
-   * @export
-   * @return Whether SIMD support was detected in the current environment.
-   */
-  static isSimdSupported(): Promise<boolean> {
-    return isSimdSupported();
-  }
-
   /**
    * Creates a fileset for the MediaPipe Audio tasks.
    *
    * @export
    * @param basePath An optional base path to specify the directory the Wasm
    *    files should be loaded from. If not specified, the Wasm files are
-   *    loaded from the host's root directory.
+   *    loaded from MediaPipe's versioned CDN.
+   * @param useModule Whether to use ES6 Modules for the Wasm files.
    * @return A `WasmFileset` that can be used to initialize MediaPipe Audio
    *    tasks.
    */
-  static forAudioTasks(basePath?: string): Promise<WasmFileset> {
-    return createFileset('audio', basePath);
+  static forAudioTasks(
+      basePath?: string,
+      useModule = false): Promise<WasmFileset> {
+    return createFileset('audio', basePath, useModule);
   }
 
   /**
-   * Creates a fileset for the MediaPipe GenAI tasks.
+   * Creates a fileset for the MediaPipe Decision tasks.
    *
    * @export
    * @param basePath An optional base path to specify the directory the Wasm
    *    files should be loaded from. If not specified, the Wasm files are
-   *    loaded from the host's root directory.
-   * @return A `WasmFileset` that can be used to initialize MediaPipe GenAI
+   *    loaded from MediaPipe's versioned CDN.
+   * @param useModule Whether to use ES6 Modules for the Wasm files.
+   * @return A `WasmFileset` that can be used to initialize MediaPipe Decision
    *    tasks.
    */
-  static forGenAiTasks(basePath?: string): Promise<WasmFileset> {
-    return createFileset('genai', basePath);
+  static forDecisionTasks(
+      basePath?: string,
+      useModule = false): Promise<WasmFileset> {
+    return createFileset('decision', basePath, useModule);
   }
 
   /**
-   * Creates a fileset for the MediaPipe GenAI Experimental tasks.
+   * Creates a fileset for the MediaPipe Retrieval tasks.
    *
    * @export
    * @param basePath An optional base path to specify the directory the Wasm
    *    files should be loaded from. If not specified, the Wasm files are
-   *    loaded from the host's root directory.
-   * @return A `WasmFileset` that can be used to initialize MediaPipe GenAI
+   *    loaded from MediaPipe's versioned CDN.
+   * @param useModule Whether to use ES6 Modules for the Wasm files.
+   * @return A `WasmFileset` that can be used to initialize MediaPipe Retrieval
    *    tasks.
    */
-  static forGenAiExperimentalTasks(basePath?: string): Promise<WasmFileset> {
-    return createFileset('genai_experimental', basePath);
+  static forRetrievalTasks(
+      basePath?: string,
+      useModule = false): Promise<WasmFileset> {
+    return createFileset('retrieval', basePath, useModule);
   }
 
   /**
@@ -133,12 +111,15 @@ export class FilesetResolver {
    * @export
    * @param basePath An optional base path to specify the directory the Wasm
    *    files should be loaded from. If not specified, the Wasm files are
-   *    loaded from the host's root directory.
+   *    loaded from MediaPipe's versioned CDN.
+   * @param useModule Whether to use ES6 Modules for the Wasm files.
    * @return A `WasmFileset` that can be used to initialize MediaPipe Text
    *    tasks.
    */
-  static forTextTasks(basePath?: string): Promise<WasmFileset> {
-    return createFileset('text', basePath);
+  static forTextTasks(
+      basePath?: string,
+      useModule = false): Promise<WasmFileset> {
+    return createFileset('text', basePath, useModule);
   }
 
   /**
@@ -147,12 +128,34 @@ export class FilesetResolver {
    * @export
    * @param basePath An optional base path to specify the directory the Wasm
    *    files should be loaded from. If not specified, the Wasm files are
-   *    loaded from the host's root directory.
+   *    loaded from MediaPipe's versioned CDN.
+   * @param useModule Whether to use ES6 Modules for the Wasm files.
    * @return A `WasmFileset` that can be used to initialize MediaPipe Vision
    *    tasks.
    */
-  static forVisionTasks(basePath?: string): Promise<WasmFileset> {
-    return createFileset('vision', basePath);
+  static forVisionTasks(
+      basePath?: string,
+      useModule = false): Promise<WasmFileset> {
+    return createFileset('vision', basePath, useModule);
+  }
+
+  /**
+   * Creates a fileset for the MediaPipe MaskTracker task, which has its own
+   * Wasm files and is not part of the Vision tasks fileset.
+   *
+   * @export
+   * @param basePath An optional base path to specify the directory the Wasm
+   *    files should be loaded from. If not specified, the Wasm files are
+   *    loaded from the host's root directory.
+   * @param useModule Whether to use ES6 Modules for the Wasm files.
+   * @return A `WasmFileset` that can be used to initialize the MediaPipe
+   *    MaskTracker task.
+   */
+  static forMaskTracker(
+      basePath?: string,
+      useModule = false): Promise<WasmFileset> {
+    return createFileset(
+        'mask_tracker', basePath ?? ``, useModule);
   }
 }
 

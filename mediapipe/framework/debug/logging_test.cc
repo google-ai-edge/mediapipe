@@ -5,17 +5,20 @@
 #include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "HalideBuffer.h"
-#include "absl/base/log_severity.h"
-#include "absl/log/absl_check.h"
-#include "absl/log/scoped_mock_log.h"
-#include "absl/strings/match.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
-#include "absl/strings/string_view.h"
+#include "absl/log/absl_check.h"         // from @com_google_absl
+#include "absl/log/log_entry.h"          // from @com_google_absl
+#include "absl/log/log_sink.h"           // from @com_google_absl
+#include "absl/log/log_sink_registry.h"  // from @com_google_absl
+#include "absl/strings/match.h"          // from @com_google_absl
+#include "absl/strings/str_cat.h"        // from @com_google_absl
+#include "absl/strings/str_split.h"      // from @com_google_absl
+#include "absl/strings/string_view.h"    // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
+#include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/formats/tensor.h"
 #include "mediapipe/framework/port/gmock.h"
@@ -27,9 +30,7 @@
 namespace mediapipe::debug {
 namespace {
 
-using ::testing::_;
 using ::testing::HasSubstr;
-using ::testing::Invoke;
 
 constexpr char kColorTerm[] = "COLORTERM";
 
@@ -102,14 +103,18 @@ Tensor MakeTensor(int width, int height, int num_channels) {
 }
 
 class LoggingTest : public ::testing::Test {
+ private:
+  struct TestLogSink : public absl::LogSink {
+    TestLogSink() { absl::AddLogSink(this); }
+    ~TestLogSink() override { absl::RemoveLogSink(this); }
+    void Send(const absl::LogEntry& e) override {
+      messages += std::string(e.text_message()) + "\n";
+    }
+    std::string messages;
+  } log_sink_;
+
  protected:
   void SetUp() override {
-    EXPECT_CALL(log_, Log(absl::LogSeverity::kInfo, _, _))
-        .WillRepeatedly(Invoke(
-            [&](auto severity, const std::string& file_path,
-                const std::string& message) { log_lines_ += message + "\n"; }));
-    log_.StartCapturingLogs();
-
     // Disable color output.
     prev_colorterm_env_ = std::getenv(kColorTerm);
     setenv(kColorTerm, "invalid", 1);
@@ -123,14 +128,9 @@ class LoggingTest : public ::testing::Test {
     }
   }
 
-  void ExpectLog(absl::string_view message) {}
-
-  const std::string& log_lines() const { return log_lines_; };
-  absl::ScopedMockLog& log() { return log_; }
+  const std::string& log_lines() const { return log_sink_.messages; }
 
  private:
-  absl::ScopedMockLog log_;
-  std::string log_lines_;
   char* prev_colorterm_env_ = nullptr;
 };
 
@@ -332,26 +332,23 @@ TEST_F(LoggingTest, LogTensorChannel) {
 }
 
 TEST_F(LoggingTest, LogTensorChannelWithOutOfBoundsChannelFails) {
-  EXPECT_CALL(log(), Log(absl::LogSeverity::kWarning, _,
-                         HasSubstr("cannot log channel")));
   Tensor tensor =
       MakeTensor<float>(/*width=*/10, /*height=*/10, /*num_channels=*/2);
   debug::LogTensorChannel(tensor, 2);
+  EXPECT_THAT(log_lines(), HasSubstr("cannot log channel"));
 }
 
 TEST_F(LoggingTest, LogTensorWithBadDimensionsFails) {
-  EXPECT_CALL(log(), Log(absl::LogSeverity::kWarning, _,
-                         HasSubstr("cannot log tensor with shape")));
   Tensor tensor(Tensor::ElementType::kFloat32, {1, 2, 3});
   debug::LogTensor(tensor);
+  EXPECT_THAT(log_lines(), HasSubstr("cannot log tensor with shape"));
 }
 
 TEST_F(LoggingTest, LogTensorWithBadElementTypeFails) {
-  EXPECT_CALL(log(), Log(absl::LogSeverity::kWarning, _,
-                         HasSubstr("cannot log tensor of type")));
   Tensor tensor =
       MakeTensor<int>(/*width=*/10, /*height=*/10, /*num_channels=*/2);
   debug::LogTensor(tensor);
+  EXPECT_THAT(log_lines(), HasSubstr("cannot log tensor of type"));
 }
 
 TEST_F(LoggingTest, LogTensorColor) {
@@ -375,15 +372,18 @@ TEST_F(LoggingTest, LogTensorColor) {
                   "38;2;223;223;0m\xE2\x96\x84\x1B[0m\n"));
 }
 
+std::string GetTestImagePath() {
+  return file::JoinPath(kTestDataPath, kTestImageFilename);
+}
+
 TEST_F(LoggingTest, LogImageGrayscale) {
-  std::string path =
-      file::JoinPath(GetTestRootDir(), kTestDataPath, kTestImageFilename);
+  std::string path = GetTestImagePath();
   MP_ASSERT_OK_AND_ASSIGN(auto image, LoadTestImage(path, ImageFormat::GRAY8));
   EXPECT_EQ(image->Format(), ImageFormat::GRAY8);
 
   LogImage(*image);
 
-  EXPECT_THAT(log_lines(), HasSubstr("image[600 600 1]"));
+  EXPECT_THAT(log_lines(), HasSubstr("image[600 600 1 8UC1]"));
   EXPECT_THAT(log_lines(), HasConsecutiveLines(R"(
 %%%%%%%%%%%%%%%%%%%%%%%%%%###+::....  ........ . . .                    ... ..  ...:.:=*=+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%*-:-..:....  ...         ..      .           .          ...:::-==**%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -448,13 +448,12 @@ TEST_F(LoggingTest, LogImageGrayscale) {
 }
 
 TEST_F(LoggingTest, LogImageRGB) {
-  std::string path =
-      file::JoinPath(GetTestRootDir(), kTestDataPath, kTestImageFilename);
+  std::string path = GetTestImagePath();
   MP_ASSERT_OK_AND_ASSIGN(auto image, LoadTestImage(path, ImageFormat::SRGB));
   EXPECT_EQ(image->Format(), ImageFormat::SRGB);
 
   LogImage(*image);
-  EXPECT_THAT(log_lines(), HasSubstr("image[600 600 3]"));
+  EXPECT_THAT(log_lines(), HasSubstr("image[600 600 3 8UC3]"));
   EXPECT_THAT(log_lines(), HasConsecutiveLines(R"(
 %%%%%%%%%%%%%%%%%%%%%%%%%%###+::....  ........ . . .                    ... .. . ..:.:=*=+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %%%%%%%%%%%%%%%%%%%%%%%%%*-:-..:....  ..          ..      .           .          ...:::-==**%%%%%%%%%%%%%%%%%%%%%%%%%%%%
@@ -518,9 +517,24 @@ TEST_F(LoggingTest, LogImageRGB) {
 ****=:::::::::::::::-:-:. .:..... --============================---::::::::::.::..:::::::::::::::::::::-::::::-:-:::----)"));
 }
 
+TEST_F(LoggingTest, LogImageWithImage) {
+  std::string path = GetTestImagePath();
+  MP_ASSERT_OK_AND_ASSIGN(auto image_frame,
+                          LoadTestImage(path, ImageFormat::SRGB));
+  Image image(std::move(image_frame));
+
+  LogImage(image);
+
+  EXPECT_THAT(log_lines(), HasSubstr("image[600 600 3 8UC3]"));
+  EXPECT_THAT(log_lines(), HasConsecutiveLines(R"(
+%%%%%%%%%%%%%%%%%%%%%%%%%%###+::....  ........ . . .                    ... .. . ..:.:=*=+#%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%%%%%*-:-..:....  ..          ..      .           .          ...:::-==**%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%#*+-+-......    .                  . .. ..        .           ..::-=--=--+#%%%%%%%%%%%%%%%%%%%%%%%%
+%%%%%%%%%%%%%%%%%%%%%+*==::.. ..                                        .          ...:.....:+#%%%%%%%%%%%%%%%%%%%%%%%%)"));
+}
+
 TEST_F(LoggingTest, LogImageRGBAColor) {
-  std::string path =
-      file::JoinPath(GetTestRootDir(), kTestDataPath, kTestImageFilename);
+  std::string path = GetTestImagePath();
   MP_ASSERT_OK_AND_ASSIGN(auto image, LoadTestImage(path, ImageFormat::SRGBA));
   EXPECT_EQ(image->Format(), ImageFormat::SRGBA);
 
@@ -556,7 +570,7 @@ TEST_F(LoggingTest, LogMat) {
   }
   LogMat(mat);
 
-  EXPECT_THAT(log_lines(), HasSubstr("mat[10 10 2]"));
+  EXPECT_THAT(log_lines(), HasSubstr("mat[10 10 2 32FC2]"));
   EXPECT_THAT(log_lines(), HasConsecutiveLines(R"(
  ..::--==+
 .::--==++*
@@ -564,6 +578,30 @@ TEST_F(LoggingTest, LogMat) {
 -==++**##%
 =++**##%%@)"));
 }
+
+#if CV_VERSION_MAJOR >= 5
+TEST_F(LoggingTest, LogMatExtendedDepths) {
+  cv::Mat mat_u32 = cv::Mat::zeros(1, 4, CV_32UC1);
+  LogMat(mat_u32, "u32");
+  EXPECT_THAT(log_lines(), HasSubstr("u32[4 1 1 32UC1]"));
+
+  cv::Mat mat_s64 = cv::Mat::zeros(1, 4, CV_64SC1);
+  LogMat(mat_s64, "s64");
+  EXPECT_THAT(log_lines(), HasSubstr("s64[4 1 1 64SC1]"));
+
+  cv::Mat mat_u64 = cv::Mat::zeros(1, 4, CV_64UC1);
+  LogMat(mat_u64, "u64");
+  EXPECT_THAT(log_lines(), HasSubstr("u64[4 1 1 64UC1]"));
+
+  cv::Mat mat_bool = cv::Mat::zeros(1, 4, CV_BoolC1);
+  LogMat(mat_bool, "bool");
+  EXPECT_THAT(log_lines(), HasSubstr("bool[4 1 1 BoolC1]"));
+
+  cv::Mat mat_bf16 = cv::Mat::zeros(1, 4, CV_16BFC1);
+  LogMat(mat_bf16, "bf16");
+  EXPECT_THAT(log_lines(), HasSubstr("bf16[4 1 1 16BFC1]"));
+}
+#endif
 
 TEST_F(LoggingTest, LogHalideBufferGrayscale) {
   Halide::Runtime::Buffer<uint8_t> buffer(10, 10);
@@ -746,12 +784,11 @@ TEST_F(LoggingTest, LogHalideBufferOneDimensionalVertical) {
 }
 
 TEST_F(LoggingTest, LogHalideBufferFourDimensional) {
-  EXPECT_CALL(log(),
-              Log(absl::LogSeverity::kWarning, _, HasSubstr("cannot log")));
   auto buffer = Halide::Runtime::Buffer<uint8_t>(1, 2, 3, 4);
   buffer.for_each_element(
       [&](int x, int y, int z, int w) { buffer(x, y, z, w) = 0; });
   LogHalideBuffer(buffer);
+  EXPECT_THAT(log_lines(), HasSubstr("cannot log"));
 }
 
 TEST_F(LoggingTest, LogHalideBufferEmpty) {

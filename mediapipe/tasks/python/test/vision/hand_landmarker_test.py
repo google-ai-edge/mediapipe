@@ -19,9 +19,9 @@ from unittest import mock
 
 from absl.testing import absltest
 from absl.testing import parameterized
+from google.protobuf import text_format
 import numpy as np
 
-from google.protobuf import text_format
 from mediapipe.tasks.cc.components.containers.proto import landmarks_detection_result_pb2
 from mediapipe.tasks.python.components.containers import landmark as landmark_module
 from mediapipe.tasks.python.components.containers import landmark_detection_result as landmark_detection_result_module
@@ -77,9 +77,9 @@ def _get_expected_hand_landmarker_result(
         )
     )
   return _HandLandmarkerResult(
-      handedness=[landmarks_detection_result.categories],
-      hand_landmarks=[landmarks_detection_result.landmarks],
-      hand_world_landmarks=[landmarks_detection_result.world_landmarks])
+      handedness=[landmarks_detection_result.categories],  # pyrefly: ignore[bad-argument-type]
+      hand_landmarks=[landmarks_detection_result.landmarks],  # pyrefly: ignore[bad-argument-type]
+      hand_world_landmarks=[landmarks_detection_result.world_landmarks])  # pyrefly: ignore[bad-argument-type]
 
 
 class ModelFileType(enum.Enum):
@@ -163,9 +163,8 @@ class HandLandmarkerTest(parameterized.TestCase):
     with open(self.model_path, 'rb') as f:
       base_options = _BaseOptions(model_asset_buffer=f.read())
       options = _HandLandmarkerOptions(base_options=base_options)
-      landmarker = _HandLandmarker.create_from_options(options)
-      self.assertIsInstance(landmarker, _HandLandmarker)
-      landmarker.close()
+      with _HandLandmarker.create_from_options(options) as landmarker:
+        self.assertIsInstance(landmarker, _HandLandmarker)
 
   @parameterized.parameters(
       (ModelFileType.FILE_NAME,
@@ -186,16 +185,17 @@ class HandLandmarkerTest(parameterized.TestCase):
 
     options = _HandLandmarkerOptions(base_options=base_options)
     landmarker = _HandLandmarker.create_from_options(options)
-
-    # Performs hand landmarks detection on the input.
-    detection_result = landmarker.detect(self.test_image)
-    # Comparing results.
-    self._expect_hand_landmarker_results_correct(
-        detection_result, expected_detection_result
-    )
-    # Closes the hand landmarker explicitly when the hand landmarker is not used
-    # in a context.
-    landmarker.close()
+    try:
+      # Performs hand landmarks detection on the input.
+      detection_result = landmarker.detect(self.test_image)
+      # Comparing results.
+      self._expect_hand_landmarker_results_correct(
+          detection_result, expected_detection_result
+      )
+    finally:
+      # Closes the hand landmarker explicitly when the hand landmarker is not
+      # used in a context.
+      landmarker.close()
 
   @parameterized.parameters(
       (ModelFileType.FILE_NAME,

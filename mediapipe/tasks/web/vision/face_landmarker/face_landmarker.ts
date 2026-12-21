@@ -37,8 +37,8 @@ import {
 } from '../../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource url
 
-import {FaceLandmarkerOptions} from './face_landmarker_options';
-import {FaceLandmarkerResult} from './face_landmarker_result';
+import type {FaceLandmarkerOptions} from './face_landmarker_options';
+import type {FaceLandmarkerResult} from './face_landmarker_result';
 import {
   FACE_LANDMARKS_CONTOURS,
   FACE_LANDMARKS_FACE_OVAL,
@@ -52,8 +52,14 @@ import {
   FACE_LANDMARKS_TESSELATION,
 } from './face_landmarks_connections';
 
-export * from './face_landmarker_options';
-export * from './face_landmarker_result';
+export type {FaceLandmarkerOptions} from './face_landmarker_options';
+export type {
+  Category,
+  FaceLandmarkerResult,
+  Landmark,
+  Matrix,
+  NormalizedLandmark,
+} from './face_landmarker_result';
 export {type ImageSource};
 
 // The OSS JS API does not support the builder pattern.
@@ -89,9 +95,18 @@ export class FaceLandmarker extends VisionTaskRunner {
   private readonly faceDetectorGraphOptions: FaceDetectorGraphOptions;
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `FaceLandmarker` from the provided options.
+   * @param faceLandmarkerOptions The options for the FaceLandmarker.
+   *     Note that either a path to the model asset or a model buffer needs to
+   *     be provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    faceLandmarkerOptions: FaceLandmarkerOptions,
+  ): Promise<FaceLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `FaceLandmarker` from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param faceLandmarkerOptions The options for the FaceLandmarker.
@@ -101,18 +116,31 @@ export class FaceLandmarker extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     faceLandmarkerOptions: FaceLandmarkerOptions,
+  ): Promise<FaceLandmarker>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | FaceLandmarkerOptions,
+    faceLandmarkerOptions?: FaceLandmarkerOptions,
   ): Promise<FaceLandmarker> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       FaceLandmarker,
-      wasmFileset,
+      wasmFilesetOrOptions,
       faceLandmarkerOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `FaceLandmarker` based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<FaceLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `FaceLandmarker` based on
    * the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -121,16 +149,33 @@ export class FaceLandmarker extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<FaceLandmarker>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<FaceLandmarker> {
-    return VisionTaskRunner.createVisionInstance(FaceLandmarker, wasmFileset, {
-      baseOptions: {modelAssetBuffer},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
+      FaceLandmarker,
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `FaceLandmarker` based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<FaceLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `FaceLandmarker` based on
    * the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -138,10 +183,17 @@ export class FaceLandmarker extends VisionTaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<FaceLandmarker>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<FaceLandmarker> {
-    return VisionTaskRunner.createVisionInstance(FaceLandmarker, wasmFileset, {
-      baseOptions: {modelAssetPath},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
+      FaceLandmarker,
+      wasmFilesetOrPath,
+      modelAssetPath,
+    );
   }
 
   /**
@@ -238,6 +290,10 @@ export class FaceLandmarker extends VisionTaskRunner {
     this.options.setFaceDetectorGraphOptions(this.faceDetectorGraphOptions);
 
     this.initDefaults();
+  }
+
+  protected override getTaskName(): string {
+    return 'FaceLandmarker';
   }
 
   protected override get baseOptions(): BaseOptionsProto {

@@ -17,19 +17,11 @@ limitations under the License.
 #define MEDIAPIPE_TASKS_C_METADATA_FLATBUFFER_API_H_
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
-#include <cstddef>
-
+#include "mediapipe/tasks/c/core/common.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
-
-#ifndef MP_EXPORT
-#if defined(_MSC_VER)
-#define MP_EXPORT __declspec(dllexport)
-#else
-#define MP_EXPORT __attribute__((visibility("default")))
-#endif  // _MSC_VER
-#endif  // MP_EXPORT
 
 #ifdef __cplusplus
 extern "C" {

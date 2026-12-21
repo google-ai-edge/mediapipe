@@ -12,9 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Placeholder for internal Python strict contrib test macro and library compatibility macro.
-
-package(default_visibility = ["//mediapipe/tasks:internal"])
+# Placeholder: load py_library
+# Placeholder: load py_test
 
 licenses(["notice"])
 
@@ -38,7 +37,7 @@ py_library(
         "//mediapipe/tasks/python/test:test_utils",
         "//mediapipe/tasks/python/vision:hand_landmarker",
         "//mediapipe/tasks/python/vision:pose_landmarker",
-        "@com_google_protobuf//:protobuf_python",
+        "//third_party/py/google/protobuf",
     ],
 )
 
@@ -148,7 +147,7 @@ py_test(
         "//mediapipe/tasks/python/vision/core:image",
         "//mediapipe/tasks/python/vision/core:image_processing_options",
         "//mediapipe/tasks/python/vision/core:vision_task_running_mode",
-        "@com_google_protobuf//:protobuf_python",
+        "//third_party/py/google/protobuf",
         "@mediapipe_pip_deps_absl_py//:pkg",
     ],
 )
@@ -172,7 +171,7 @@ py_test(
         "//mediapipe/tasks/python/vision/core:image",
         "//mediapipe/tasks/python/vision/core:image_processing_options",
         "//mediapipe/tasks/python/vision/core:vision_task_running_mode",
-        "@com_google_protobuf//:protobuf_python",
+        "//third_party/py/google/protobuf",
         "@mediapipe_pip_deps_absl_py//:pkg",
         "@mediapipe_pip_deps_numpy//:pkg",
     ],
@@ -199,7 +198,7 @@ py_test(
         "//mediapipe/tasks/python/vision/core:image",
         "//mediapipe/tasks/python/vision/core:image_processing_options",
         "//mediapipe/tasks/python/vision/core:vision_task_running_mode",
-        "@com_google_protobuf//:protobuf_python",
+        "//third_party/py/google/protobuf",
         "@mediapipe_pip_deps_absl_py//:pkg",
         "@mediapipe_pip_deps_numpy//:pkg",
     ],
@@ -226,7 +225,32 @@ py_test(
         "//mediapipe/tasks/python/vision/core:image",
         "//mediapipe/tasks/python/vision/core:image_processing_options",
         "//mediapipe/tasks/python/vision/core:vision_task_running_mode",
-        "@com_google_protobuf//:protobuf_python",
+        "//third_party/py/google/protobuf",
+        "@mediapipe_pip_deps_absl_py//:pkg",
+        "@mediapipe_pip_deps_numpy//:pkg",
+    ],
+)
+
+py_test(
+    name = "holistic_landmarker_test",
+    srcs = ["holistic_landmarker_test.py"],
+    data = [
+        "//mediapipe/tasks/testdata/vision:test_images",
+        "//mediapipe/tasks/testdata/vision:test_models",
+        "//mediapipe/tasks/testdata/vision:test_protos",
+    ],
+    tags = ["not_run:arm"],
+    deps = [
+        "//mediapipe/tasks/cc/vision/holistic_landmarker/proto:holistic_result_py_pb2",
+        "//mediapipe/tasks/python/components/containers:category",
+        "//mediapipe/tasks/python/components/containers:landmark",
+        "//mediapipe/tasks/python/core:base_options",
+        "//mediapipe/tasks/python/test:test_utils",
+        "//mediapipe/tasks/python/vision:holistic_landmarker",
+        "//mediapipe/tasks/python/vision/core:image",
+        "//mediapipe/tasks/python/vision/core:image_processing_options",
+        "//mediapipe/tasks/python/vision/core:vision_task_running_mode",
+        "//third_party/py/google/protobuf",
         "@mediapipe_pip_deps_absl_py//:pkg",
         "@mediapipe_pip_deps_numpy//:pkg",
     ],
@@ -241,6 +265,21 @@ py_test(
     deps = [
         "//mediapipe/tasks/python/test:test_utils",
         "//mediapipe/tasks/python/vision/core:image",
+        "@mediapipe_pip_deps_absl_py//:pkg",
+        "@mediapipe_pip_deps_numpy//:pkg",
+    ],
+)
+
+py_test(
+    name = "drawing_utils_test",
+    srcs = ["drawing_utils_test.py"],
+    deps = [
+        "//mediapipe/tasks/python/components/containers:bounding_box",
+        "//mediapipe/tasks/python/components/containers:detections",
+        "//mediapipe/tasks/python/components/containers:keypoint",
+        "//mediapipe/tasks/python/components/containers:landmark",
+        "//mediapipe/tasks/python/vision:drawing_utils",
+        "//mediapipe/tasks/python/vision:face_landmarker",
         "@mediapipe_pip_deps_absl_py//:pkg",
         "@mediapipe_pip_deps_numpy//:pkg",
     ],

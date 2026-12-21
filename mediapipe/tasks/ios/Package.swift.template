@@ -1,0 +1,125 @@
+// swift-tools-version: 6.2
+
+import PackageDescription
+
+let package = Package(
+    name: "MediaPipeTasks",
+    platforms: [
+        .iOS(.v15),
+        .macOS(.v14),
+    ],
+    products: [
+        .library(
+            name: "MediaPipeTasksCommon",
+            targets: [
+                "MediaPipeTasksCommonBinary",
+                "MediaPipeTasksLinker",
+            ]
+        ),
+        .library(
+            name: "MediaPipeTasksVision",
+            targets: [
+                "MediaPipeTasksVision",
+                "MediaPipeTasksCommonBinary",
+                "MediaPipeTasksRuntime",
+                "MediaPipeTasksGpuRuntime",
+                "MediaPipeTasksGraphRuntime",
+                "MediaPipeTasksLinker",
+            ]
+        ),
+        .library(
+            name: "MediaPipeTasksText",
+            targets: [
+                "MediaPipeTasksText",
+                "MediaPipeTasksCommonBinary",
+                "MediaPipeTasksRuntime",
+                "MediaPipeTasksGpuRuntime",
+                "MediaPipeTasksGraphRuntime",
+                "MediaPipeTasksLmRuntime",
+                "MediaPipeTasksLinker",
+            ]
+        ),
+        .library(
+            name: "MediaPipeTasksAudio",
+            targets: [
+                "MediaPipeTasksAudio",
+                "MediaPipeTasksCommonBinary",
+                "MediaPipeTasksRuntime",
+                "MediaPipeTasksGpuRuntime",
+                "MediaPipeTasksGraphRuntime",
+                "MediaPipeTasksLmRuntime",
+                "MediaPipeTasksLinker",
+            ]
+        ),
+        .library(
+            name: "MediaPipeTasksRetrieval",
+            targets: [
+                "MediaPipeTasksRetrieval",
+                "MediaPipeTasksCommonBinary",
+                "MediaPipeTasksRuntime",
+                "MediaPipeTasksGpuRuntime",
+                "MediaPipeTasksLinker",
+            ]
+        ),
+        .library(
+            name: "MediaPipeTasksDecision",
+            targets: [
+                "MediaPipeTasksDecision",
+                "MediaPipeTasksCommonBinary",
+                "MediaPipeTasksRuntime",
+                "MediaPipeTasksGpuRuntime",
+                "MediaPipeTasksLinker",
+            ]
+        ),
+    ],
+    dependencies: [],
+    targets: [
+        .binaryTarget(
+            name: "MediaPipeTasksCommonBinary",
+            ${MPP_COMMON_TARGET_ARG}
+        ),
+        .binaryTarget(
+            name: "MediaPipeTasksRuntime",
+            ${MPP_RUNTIME_TARGET_ARG}
+        ),
+        .binaryTarget(
+            name: "MediaPipeTasksGpuRuntime",
+            ${MPP_GPU_RUNTIME_TARGET_ARG}
+        ),
+        .binaryTarget(
+            name: "MediaPipeTasksGraphRuntime",
+            ${MPP_GRAPH_RUNTIME_TARGET_ARG}
+        ),
+        .binaryTarget(
+            name: "MediaPipeTasksLmRuntime",
+            ${MPP_LM_RUNTIME_TARGET_ARG}
+        ),
+        .binaryTarget(
+            name: "MediaPipeTasksVision",
+            ${MPP_VISION_TARGET_ARG}
+        ),
+        .binaryTarget(
+            name: "MediaPipeTasksText",
+            ${MPP_TEXT_TARGET_ARG}
+        ),
+        .binaryTarget(
+            name: "MediaPipeTasksAudio",
+            ${MPP_AUDIO_TARGET_ARG}
+        ),
+        .binaryTarget(
+            name: "MediaPipeTasksRetrieval",
+            ${MPP_RETRIEVAL_TARGET_ARG}
+        ),
+        .binaryTarget(
+            name: "MediaPipeTasksDecision",
+            ${MPP_DECISION_TARGET_ARG}
+        ),
+        .target(
+            name: "MediaPipeTasksLinker",
+            path: "Sources/MediaPipeTasksCommon",
+            resources: [
+                .copy("PrivacyInfo.xcprivacy"),
+            ]
+        ),
+    ]
+)

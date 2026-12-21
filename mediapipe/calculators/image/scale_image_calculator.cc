@@ -15,16 +15,21 @@
 // This Calculator takes an ImageFrame and scales it appropriately.
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 
-#include "absl/log/absl_check.h"
-#include "absl/log/absl_log.h"
-#include "absl/status/status.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/substitute.h"
-#include "libyuv/scale.h"
+#include "absl/log/absl_check.h"        // from @com_google_absl
+#include "absl/log/absl_log.h"          // from @com_google_absl
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/strings/str_cat.h"       // from @com_google_absl
+#include "absl/strings/substitute.h"    // from @com_google_absl
+#include "absl/types/span.h"            // from @com_google_absl
+#include "libyuv/scale.h"               // from @libyuv
+#include "libyuv/video_common.h"        // from @libyuv
 #include "mediapipe/calculators/image/scale_image_calculator.pb.h"
 #include "mediapipe/calculators/image/scale_image_utils.h"
 #include "mediapipe/framework/calculator_framework.h"
@@ -39,7 +44,6 @@
 #include "mediapipe/framework/port/opencv_imgproc_inc.h"
 #include "mediapipe/framework/port/proto_ns.h"
 #include "mediapipe/framework/port/ret_check.h"
-#include "mediapipe/framework/port/status.h"
 #include "mediapipe/util/image_frame_util.h"
 
 namespace mediapipe {
@@ -203,6 +207,9 @@ class ScaleImageCalculator : public CalculatorBase {
   // values.  This function will also send the header information on
   // the VIDEO_HEADER stream if it hasn't been done yet.
   absl::Status InitializeFrameInfo(CalculatorContext* cc);
+  // Validates crop and dimension bounds for YUV scaling
+  // (YCbCr420P -> YCbCr420P).
+  absl::Status ValidateYuvScaling() const;
   // Validate that input_format_ and output_format_ are supported image
   // formats.
   absl::Status ValidateImageFormats() const;
@@ -217,6 +224,11 @@ class ScaleImageCalculator : public CalculatorBase {
   // on which this function is called is used to initialize.
   absl::Status ValidateYUVImage(CalculatorContext* cc,
                                 const YUVImage& yuv_image);
+  // Decides whether this input's YUV should be read as BT.709 or BT.601.
+  // Honors the matrix the input declares when
+  // options_.use_input_matrix_coefficients() is set, and otherwise (or when
+  // the input declares nothing usable) falls back to options_.use_bt709().
+  bool ResolveUseBt709(const YUVImage& yuv_image) const;
 
   bool has_header_;  // True if the input stream has a header.
   int input_width_;
@@ -251,18 +263,18 @@ class ScaleImageCalculator : public CalculatorBase {
 
 REGISTER_CALCULATOR(ScaleImageCalculator);
 
-ScaleImageCalculator::ScaleImageCalculator() {}
+ScaleImageCalculator::ScaleImageCalculator() = default;
 
-ScaleImageCalculator::~ScaleImageCalculator() {}
+ScaleImageCalculator::~ScaleImageCalculator() = default;
 
 absl::Status ScaleImageCalculator::InitializeFrameInfo(CalculatorContext* cc) {
-  MP_RETURN_IF_ERROR(
+  ABSL_RETURN_IF_ERROR(
       scale_image::FindCropDimensions(input_width_, input_height_,  //
                                       options_.min_aspect_ratio(),  //
                                       options_.max_aspect_ratio(),  //
                                       &crop_width_, &crop_height_,  //
                                       &col_start_, &row_start_));
-  MP_RETURN_IF_ERROR(
+  ABSL_RETURN_IF_ERROR(
       scale_image::FindOutputDimensions(crop_width_, crop_height_,         //
                                         options_.target_width(),           //
                                         options_.target_height(),          //
@@ -270,8 +282,8 @@ absl::Status ScaleImageCalculator::InitializeFrameInfo(CalculatorContext* cc) {
                                         options_.preserve_aspect_ratio(),  //
                                         options_.scale_to_multiple_of(),   //
                                         &output_width_, &output_height_));
-  MP_RETURN_IF_ERROR(FindInterpolationAlgorithm(options_.algorithm(),
-                                                &interpolation_algorithm_));
+  ABSL_RETURN_IF_ERROR(FindInterpolationAlgorithm(options_.algorithm(),
+                                                  &interpolation_algorithm_));
   if (interpolation_algorithm_ == -1 &&
       (output_width_ > crop_width_ || output_height_ > crop_height_)) {
     output_width_ = crop_width_;
@@ -289,10 +301,11 @@ absl::Status ScaleImageCalculator::InitializeFrameInfo(CalculatorContext* cc) {
           << "\noutput_height_ " << output_height_  //
           << "\noutput_format_ " << output_format_  //
           << "\nOpenCV interpolation algorithm " << interpolation_algorithm_;
+  ABSL_RETURN_IF_ERROR(ValidateYuvScaling());
   if (!header_sent_ && cc->Outputs().UsesTags() &&
       cc->Outputs().HasTag("VIDEO_HEADER")) {
     header_sent_ = true;
-    auto header = absl::make_unique<VideoHeader>();
+    auto header = std::make_unique<VideoHeader>();
     *header = input_video_header_;
     header->width = output_width_;
     header->height = output_height_;
@@ -303,6 +316,37 @@ absl::Status ScaleImageCalculator::InitializeFrameInfo(CalculatorContext* cc) {
         .Add(header.release(), Timestamp::PreStream());
     cc->Outputs().Tag("VIDEO_HEADER").Close();
   }
+  return absl::OkStatus();
+}
+
+absl::Status ScaleImageCalculator::ValidateYuvScaling() const {
+  if (input_format_ != ImageFormat::YCBCR420P ||
+      output_format_ != ImageFormat::YCBCR420P) {
+    return absl::OkStatus();
+  }
+
+  RET_CHECK(row_start_ == 0 && col_start_ == 0 && crop_width_ == input_width_ &&
+            crop_height_ == input_height_)
+      << "ScaleImageCalculator only supports scaling on YUVImages. To crop "
+         "images, the output format must be SRGB.";
+
+  if (output_width_ <= 0 || output_height_ <= 0) {
+    return absl::InvalidArgumentError(
+        "Output YUV image dimensions must be positive.");
+  }
+
+  // libyuv::ScalePlane (called by I420Scale) caps plane dimensions at 32768
+  // due to 16.16 fixed-point stepping.
+  constexpr int kMaxYuvDimension = 32768;
+  if (input_width_ > kMaxYuvDimension || input_height_ > kMaxYuvDimension) {
+    return absl::InvalidArgumentError(
+        "Input YUV image dimensions exceed supported limits.");
+  }
+  if (output_width_ > kMaxYuvDimension || output_height_ > kMaxYuvDimension) {
+    return absl::InvalidArgumentError(
+        "Output YUV image dimensions exceed supported limits.");
+  }
+
   return absl::OkStatus();
 }
 
@@ -331,7 +375,7 @@ absl::Status ScaleImageCalculator::Open(CalculatorContext* cc) {
   bool has_override_options = cc->Inputs().HasTag("OVERRIDE_OPTIONS");
 
   if (!has_override_options) {
-    MP_RETURN_IF_ERROR(InitializeFromOptions());
+    ABSL_RETURN_IF_ERROR(InitializeFromOptions());
   }
 
   if (!cc->Inputs().Get(input_data_id_).Header().IsEmpty()) {
@@ -365,16 +409,7 @@ absl::Status ScaleImageCalculator::Open(CalculatorContext* cc) {
       output_format_ = input_format_;
     }
 
-    const bool is_positive_and_even =
-        (options_.scale_to_multiple_of() >= 1) &&
-        (options_.scale_to_multiple_of() % 2 == 0);
-
-    if (output_format_ == ImageFormat::YCBCR420P) {
-      RET_CHECK(is_positive_and_even)
-          << "ScaleImageCalculator always outputs width and height that are "
-             "divisible by 2 when output format is YCbCr420P. To scale to "
-             "width and height of odd numbers, the output format must be SRGB.";
-    } else if (options_.preserve_aspect_ratio()) {
+    if (options_.preserve_aspect_ratio()) {
       RET_CHECK(options_.scale_to_multiple_of() == 2)
           << "ScaleImageCalculator always outputs width and height that are "
              "divisible by 2 when preserving aspect ratio. If you'd like to "
@@ -385,8 +420,8 @@ absl::Status ScaleImageCalculator::Open(CalculatorContext* cc) {
     if (input_width_ > 0 && input_height_ > 0 &&
         input_format_ != ImageFormat::UNKNOWN &&
         output_format_ != ImageFormat::UNKNOWN) {
-      MP_RETURN_IF_ERROR(ValidateImageFormats());
-      MP_RETURN_IF_ERROR(InitializeFrameInfo(cc));
+      ABSL_RETURN_IF_ERROR(ValidateImageFormats());
+      ABSL_RETURN_IF_ERROR(InitializeFrameInfo(cc));
       std::unique_ptr<VideoHeader> output_header(new VideoHeader());
       *output_header = input_video_header_;
       output_header->format = output_format_;
@@ -463,6 +498,9 @@ absl::Status ScaleImageCalculator::ValidateImageFormats() const {
 
 absl::Status ScaleImageCalculator::ValidateImageFrame(
     CalculatorContext* cc, const ImageFrame& image_frame) {
+  if (image_frame.Width() == 0 || image_frame.Height() == 0) {
+    return absl::InvalidArgumentError("Input image frame is empty.");
+  }
   if (!has_header_) {
     if (input_width_ != image_frame.Width() ||
         input_height_ != image_frame.Height() ||
@@ -483,9 +521,9 @@ absl::Status ScaleImageCalculator::ValidateImageFrame(
       } else {
         output_format_ = input_format_;
       }
-      MP_RETURN_IF_ERROR(InitializeFrameInfo(cc));
+      ABSL_RETURN_IF_ERROR(InitializeFrameInfo(cc));
     }
-    MP_RETURN_IF_ERROR(ValidateImageFormats());
+    ABSL_RETURN_IF_ERROR(ValidateImageFormats());
   } else {
     if (input_width_ != image_frame.Width() ||
         input_height_ != image_frame.Height()) {
@@ -517,6 +555,9 @@ absl::Status ScaleImageCalculator::ValidateImageFrame(
 
 absl::Status ScaleImageCalculator::ValidateYUVImage(CalculatorContext* cc,
                                                     const YUVImage& yuv_image) {
+  if (yuv_image.width() == 0 || yuv_image.height() == 0) {
+    return absl::InvalidArgumentError("Input YUV image frame is empty.");
+  }
   ABSL_CHECK_EQ(input_format_, ImageFormat::YCBCR420P);
   if (!has_header_) {
     if (input_width_ != yuv_image.width() ||
@@ -532,9 +573,9 @@ absl::Status ScaleImageCalculator::ValidateYUVImage(CalculatorContext* cc,
       } else {
         output_format_ = input_format_;
       }
-      MP_RETURN_IF_ERROR(InitializeFrameInfo(cc));
+      ABSL_RETURN_IF_ERROR(InitializeFrameInfo(cc));
     }
-    MP_RETURN_IF_ERROR(ValidateImageFormats());
+    ABSL_RETURN_IF_ERROR(ValidateImageFormats());
   } else {
     if (input_width_ != yuv_image.width() ||
         input_height_ != yuv_image.height()) {
@@ -549,6 +590,40 @@ absl::Status ScaleImageCalculator::ValidateYUVImage(CalculatorContext* cc,
   return absl::OkStatus();
 }
 
+bool ScaleImageCalculator::ResolveUseBt709(const YUVImage& yuv_image) const {
+  if (!options_.use_input_matrix_coefficients()) {
+    return options_.use_bt709();
+  }
+  // YUVImageToImageFrame (used when use_bt709 is true) assumes planar I420,
+  // whereas YUVImageToImageFrameFromFormat handles YV12/NV12/NV21 as BT.601.
+  if (yuv_image.fourcc() != libyuv::FOURCC_I420 &&
+      yuv_image.fourcc() != libyuv::FOURCC_ANY) {
+    return options_.use_bt709();
+  }
+  switch (yuv_image.matrix_coefficients()) {
+    case YUVImage::COLOR_MATRIX_COEFFICIENTS_BT709:
+      return true;
+    // FCC and SMPTE 240M have no dedicated conversion here, so they are
+    // converted as BT.601, the same grouping some VP9 decoders use.
+    case YUVImage::COLOR_MATRIX_COEFFICIENTS_FCC:
+    case YUVImage::COLOR_MATRIX_COEFFICIENTS_BT470BG:
+    case YUVImage::COLOR_MATRIX_COEFFICIENTS_SMPTE170M:
+    case YUVImage::COLOR_MATRIX_COEFFICIENTS_SMPTE240M:
+      return false;
+    case YUVImage::COLOR_MATRIX_COEFFICIENTS_UNSPECIFIED:
+      return options_.use_bt709();
+    default:
+      // The YUV->RGB conversion below only knows BT.601 and BT.709, so
+      // anything else (BT.2020, YCoCg, ...) cannot be honored. Keep the
+      // graph's configured assumption rather than quietly picking BT.601.
+      ABSL_LOG_FIRST_N(WARNING, 1)
+          << "ScaleImageCalculator cannot convert matrix coefficients "
+          << yuv_image.matrix_coefficients()
+          << "; falling back to use_bt709=" << options_.use_bt709();
+      return options_.use_bt709();
+  }
+}
+
 absl::Status ScaleImageCalculator::Process(CalculatorContext* cc) {
   if (cc->InputTimestamp() == Timestamp::PreStream()) {
     if (cc->Inputs().HasTag("OVERRIDE_OPTIONS")) {
@@ -560,7 +635,7 @@ absl::Status ScaleImageCalculator::Process(CalculatorContext* cc) {
       options_.MergeFrom(cc->Inputs()
                              .Tag("OVERRIDE_OPTIONS")
                              .Get<ScaleImageCalculatorOptions>());
-      MP_RETURN_IF_ERROR(InitializeFromOptions());
+      ABSL_RETURN_IF_ERROR(InitializeFromOptions());
     }
     if (cc->Inputs().UsesTags() && cc->Inputs().HasTag("VIDEO_HEADER") &&
         !cc->Inputs().Tag("VIDEO_HEADER").IsEmpty()) {
@@ -576,45 +651,50 @@ absl::Status ScaleImageCalculator::Process(CalculatorContext* cc) {
   if (input_format_ == ImageFormat::YCBCR420P) {
     const YUVImage* yuv_image =
         &cc->Inputs().Get(input_data_id_).Get<YUVImage>();
-    MP_RETURN_IF_ERROR(ValidateYUVImage(cc, *yuv_image));
+    ABSL_RETURN_IF_ERROR(ValidateYUVImage(cc, *yuv_image));
 
     if (output_format_ == ImageFormat::SRGB) {
       // TODO: For ease of implementation, YUVImage is converted to
       // ImageFrame immediately, before cropping and scaling. Investigate how to
       // make color space conversion more efficient when cropping or scaling is
       // also needed.
-      if (options_.use_bt709() || yuv_image->fourcc() == libyuv::FOURCC_ANY) {
+      const bool use_bt709 = ResolveUseBt709(*yuv_image);
+      if (use_bt709 || yuv_image->fourcc() == libyuv::FOURCC_ANY) {
         image_frame_util::YUVImageToImageFrame(
-            *yuv_image, &converted_image_frame, options_.use_bt709());
+            *yuv_image, &converted_image_frame, use_bt709);
       } else {
         image_frame_util::YUVImageToImageFrameFromFormat(
             *yuv_image, &converted_image_frame);
       }
       image_frame = &converted_image_frame;
     } else if (output_format_ == ImageFormat::YCBCR420P) {
-      RET_CHECK(row_start_ == 0 && col_start_ == 0 &&
-                crop_width_ == input_width_ && crop_height_ == input_height_)
-          << "ScaleImageCalculator only supports scaling on YUVImages. To crop "
-             "images, the output format must be SRGB.";
+      ABSL_RETURN_IF_ERROR(ValidateYuvScaling());
 
       // Scale the YUVImage and output without converting the color space.
-      const int y_size = output_width_ * output_height_;
-      const int uv_size = output_width_ * output_height_ / 4;
-      std::unique_ptr<uint8_t[]> yuv_data(new uint8_t[y_size + uv_size * 2]);
-      uint8_t* y = yuv_data.get();
-      uint8_t* u = y + y_size;
-      uint8_t* v = u + uv_size;
-      RET_CHECK_EQ(0, I420Scale(yuv_image->data(0), yuv_image->stride(0),
-                                yuv_image->data(1), yuv_image->stride(1),
-                                yuv_image->data(2), yuv_image->stride(2),
-                                yuv_image->width(), yuv_image->height(), y,
-                                output_width_, u, output_width_ / 2, v,
-                                output_width_ / 2, output_width_,
-                                output_height_, libyuv::kFilterBox));
-      auto output_image = absl::make_unique<YUVImage>(
-          libyuv::FOURCC_I420, std::move(yuv_data), y, output_width_, u,
-          output_width_ / 2, v, output_width_ / 2, output_width_,
+      const int uv_width = (output_width_ + 1) / 2;
+      const int uv_height = (output_height_ + 1) / 2;
+      const size_t y_size = static_cast<size_t>(output_width_) * output_height_;
+      const size_t uv_size = static_cast<size_t>(uv_width) * uv_height;
+      const size_t total_size = y_size + uv_size * 2;
+      auto yuv_data = std::make_unique<uint8_t[]>(total_size);
+      absl::Span<uint8_t> yuv_span(yuv_data.get(), total_size);
+      absl::Span<uint8_t> y = yuv_span.subspan(0, y_size);
+      absl::Span<uint8_t> u = yuv_span.subspan(y_size, uv_size);
+      absl::Span<uint8_t> v = yuv_span.subspan(y_size + uv_size, uv_size);
+      RET_CHECK_EQ(
+          0, I420Scale(yuv_image->data(0), yuv_image->stride(0),
+                       yuv_image->data(1), yuv_image->stride(1),
+                       yuv_image->data(2), yuv_image->stride(2),
+                       yuv_image->width(), yuv_image->height(), y.data(),
+                       output_width_, u.data(), uv_width, v.data(), uv_width,
+                       output_width_, output_height_, libyuv::kFilterBox));
+      auto output_image = std::make_unique<YUVImage>();
+      output_image->Initialize(
+          libyuv::FOURCC_I420,
+          [data = std::move(yuv_data)]() mutable { data.reset(); }, y,
+          output_width_, u, uv_width, v, uv_width, output_width_,
           output_height_);
+      output_image->set_matrix_coefficients(yuv_image->matrix_coefficients());
       cc->GetCounter("Outputs Scaled")->Increment();
       if (yuv_image->width() >= output_width_ &&
           yuv_image->height() >= output_height_) {
@@ -627,29 +707,30 @@ absl::Status ScaleImageCalculator::Process(CalculatorContext* cc) {
           .Add(output_image.release(), cc->InputTimestamp());
       return absl::OkStatus();
     }
-  } else if (input_format_ == ImageFormat::SRGB &&
-             output_format_ == ImageFormat::SRGBA) {
-    image_frame = &cc->Inputs().Get(input_data_id_).Get<ImageFrame>();
-    cv::Mat input_mat = ::mediapipe::formats::MatView(image_frame);
-    converted_image_frame.Reset(ImageFormat::SRGBA, image_frame->Width(),
-                                image_frame->Height(), alignment_boundary_);
-    cv::Mat output_mat = ::mediapipe::formats::MatView(&converted_image_frame);
-    cv::cvtColor(input_mat, output_mat, cv::COLOR_RGB2RGBA,
-                 /*num_output_channels=*/4);
-    image_frame = &converted_image_frame;
-  } else if (input_format_ == ImageFormat::SRGBA &&
-             output_format_ == ImageFormat::SRGB) {
-    image_frame = &cc->Inputs().Get(input_data_id_).Get<ImageFrame>();
-    cv::Mat input_mat = ::mediapipe::formats::MatView(image_frame);
-    converted_image_frame.Reset(ImageFormat::SRGB, image_frame->Width(),
-                                image_frame->Height(), alignment_boundary_);
-    cv::Mat output_mat = ::mediapipe::formats::MatView(&converted_image_frame);
-    cv::cvtColor(input_mat, output_mat, cv::COLOR_RGBA2RGB,
-                 /*num_output_channels=*/3);
-    image_frame = &converted_image_frame;
   } else {
     image_frame = &cc->Inputs().Get(input_data_id_).Get<ImageFrame>();
-    MP_RETURN_IF_ERROR(ValidateImageFrame(cc, *image_frame));
+    ABSL_RETURN_IF_ERROR(ValidateImageFrame(cc, *image_frame));
+    if (input_format_ == ImageFormat::SRGB &&
+        output_format_ == ImageFormat::SRGBA) {
+      cv::Mat input_mat = ::mediapipe::formats::MatView(image_frame);
+      converted_image_frame.Reset(ImageFormat::SRGBA, image_frame->Width(),
+                                  image_frame->Height(), alignment_boundary_);
+      cv::Mat output_mat =
+          ::mediapipe::formats::MatView(&converted_image_frame);
+      cv::cvtColor(input_mat, output_mat, cv::COLOR_RGB2RGBA,
+                   /*num_output_channels=*/4);
+      image_frame = &converted_image_frame;
+    } else if (input_format_ == ImageFormat::SRGBA &&
+               output_format_ == ImageFormat::SRGB) {
+      cv::Mat input_mat = ::mediapipe::formats::MatView(image_frame);
+      converted_image_frame.Reset(ImageFormat::SRGB, image_frame->Width(),
+                                  image_frame->Height(), alignment_boundary_);
+      cv::Mat output_mat =
+          ::mediapipe::formats::MatView(&converted_image_frame);
+      cv::cvtColor(input_mat, output_mat, cv::COLOR_RGBA2RGB,
+                   /*num_output_channels=*/3);
+      image_frame = &converted_image_frame;
+    }
   }
 
   std::unique_ptr<ImageFrame> cropped_image;

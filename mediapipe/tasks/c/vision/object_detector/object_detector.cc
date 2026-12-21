@@ -23,14 +23,15 @@ limitations under the License.
 #include <utility>
 #include <vector>
 
-#include "absl/log/absl_check.h"
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
+#include "absl/log/absl_check.h"   // from @com_google_absl
+#include "absl/status/status.h"    // from @com_google_absl
+#include "absl/status/statusor.h"  // from @com_google_absl
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/tasks/c/components/containers/detection_result_converter.h"
 #include "mediapipe/tasks/c/core/base_options_converter.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
 #include "mediapipe/tasks/c/core/mp_status_converter.h"
+#include "mediapipe/tasks/c/core/result_callback.h"
 #include "mediapipe/tasks/c/vision/core/image.h"
 #include "mediapipe/tasks/c/vision/core/image_frame_util.h"
 #include "mediapipe/tasks/c/vision/core/image_processing_options.h"
@@ -53,7 +54,7 @@ using ::mediapipe::tasks::c::components::containers::CppCloseDetectionResult;
 using ::mediapipe::tasks::c::components::containers::
     CppConvertToDetectionResult;
 using ::mediapipe::tasks::c::core::CppConvertToBaseOptions;
-using ::mediapipe::tasks::c::core::ToMpStatus;
+using ::mediapipe::tasks::c::core::ResultCallback;
 using ::mediapipe::tasks::c::vision::core::CppConvertToImageProcessingOptions;
 using ::mediapipe::tasks::vision::ObjectDetector;
 using ::mediapipe::tasks::vision::core::RunningMode;
@@ -72,7 +73,7 @@ ObjectDetector* GetCppDetector(MpObjectDetectorPtr wrapper) {
 }  // namespace
 
 void CppConvertToDetectorOptions(
-    const ObjectDetectorOptions& in,
+    const MpObjectDetectorOptions& in,
     mediapipe::tasks::vision::ObjectDetectorOptions* out) {
   out->display_names_locale =
       in.display_names_locale ? std::string(in.display_names_locale) : "en";
@@ -89,37 +90,39 @@ void CppConvertToDetectorOptions(
   }
 }
 
-absl::Status CppObjectDetectorCreate(const ObjectDetectorOptions& options,
+absl::Status CppObjectDetectorCreate(const MpObjectDetectorOptions& options,
                                      MpObjectDetectorPtr* detector_out) {
   auto cpp_options =
       std::make_unique<::mediapipe::tasks::vision::ObjectDetectorOptions>();
 
   CppConvertToBaseOptions(options.base_options, &cpp_options->base_options);
   CppConvertToDetectorOptions(options, cpp_options.get());
-  cpp_options->running_mode = static_cast<RunningMode>(options.running_mode);
+  cpp_options->running_mode =
+      static_cast<::mediapipe::tasks::vision::core::RunningMode>(
+          options.running_mode);
 
   // Enable callback for processing live stream data when the running mode is
-  // set to RunningMode::LIVE_STREAM.
-  if (cpp_options->running_mode == RunningMode::LIVE_STREAM) {
+  // set to MpRunningMode::MP_RUNNING_MODE_LIVE_STREAM.
+  if (cpp_options->running_mode == MpRunningMode::MP_RUNNING_MODE_LIVE_STREAM) {
     if (options.result_callback == nullptr) {
       return absl::InvalidArgumentError(
           "Provided null pointer to callback function.");
     }
 
-    ObjectDetectorOptions::result_callback_fn result_callback =
-        options.result_callback;
+    const ResultCallback result_callback(options.result_callback,
+                                         options.result_callback_user_data);
     cpp_options->result_callback =
         [result_callback](absl::StatusOr<CppObjectDetectorResult> cpp_result,
                           const Image& image, int64_t timestamp) {
           MpImageInternal mp_image({.image = image});
           if (!cpp_result.ok()) {
-            result_callback(ToMpStatus(cpp_result.status()), nullptr, &mp_image,
-                            timestamp);
+            result_callback.InvokeWithError(cpp_result.status(), &mp_image,
+                                            timestamp);
             return;
           }
-          ObjectDetectorResult result;
+          MpObjectDetectorResult result;
           CppConvertToDetectionResult(*cpp_result, &result);
-          result_callback(kMpOk, &result, &mp_image, timestamp);
+          result_callback.InvokeWithResult(&result, &mp_image, timestamp);
           CppCloseDetectionResult(&result);
         };
   }
@@ -135,8 +138,8 @@ absl::Status CppObjectDetectorCreate(const ObjectDetectorOptions& options,
 
 absl::Status CppObjectDetectorDetect(
     MpObjectDetectorPtr detector, const MpImagePtr image,
-    const ImageProcessingOptions* image_processing_options,
-    ObjectDetectorResult* result) {
+    const MpImageProcessingOptions* image_processing_options,
+    MpObjectDetectorResult* result) {
   auto cpp_detector = GetCppDetector(detector);
   std::optional<CppImageProcessingOptions> cpp_image_processing_options;
   if (image_processing_options) {
@@ -156,8 +159,8 @@ absl::Status CppObjectDetectorDetect(
 
 absl::Status CppObjectDetectorDetectForVideo(
     MpObjectDetectorPtr detector, const MpImagePtr image,
-    const ImageProcessingOptions* image_processing_options,
-    int64_t timestamp_ms, ObjectDetectorResult* result) {
+    const MpImageProcessingOptions* image_processing_options,
+    int64_t timestamp_ms, MpObjectDetectorResult* result) {
   auto cpp_detector = GetCppDetector(detector);
   std::optional<CppImageProcessingOptions> cpp_image_processing_options;
   if (image_processing_options) {
@@ -177,7 +180,7 @@ absl::Status CppObjectDetectorDetectForVideo(
 
 absl::Status CppObjectDetectorDetectAsync(
     MpObjectDetectorPtr detector, const MpImagePtr image,
-    const ImageProcessingOptions* image_processing_options,
+    const MpImageProcessingOptions* image_processing_options,
     int64_t timestamp_ms) {
   auto cpp_detector = GetCppDetector(detector);
   std::optional<CppImageProcessingOptions> cpp_image_processing_options;
@@ -190,25 +193,25 @@ absl::Status CppObjectDetectorDetectAsync(
                                    cpp_image_processing_options);
 }
 
-void CppObjectDetectorCloseResult(ObjectDetectorResult* result) {
+void CppObjectDetectorCloseResult(MpObjectDetectorResult* result) {
   CppCloseDetectionResult(result);
 }
 
 absl::Status CppObjectDetectorClose(MpObjectDetectorPtr detector) {
   auto cpp_detector = GetCppDetector(detector);
-  auto result = cpp_detector->Close();
-  if (!result.ok()) {
-    return result;
-  }
+  absl::Status status = cpp_detector->Close();
+  // The detector is freed even if it fails to close: once this function
+  // returns, the result callback is not invoked anymore, so that the caller
+  // can release `result_callback_user_data`.
   delete detector;
-  return absl::OkStatus();
+  return status;
 }
 
 }  // namespace mediapipe::tasks::c::vision::object_detector
 
 extern "C" {
 
-MpStatus MpObjectDetectorCreate(struct ObjectDetectorOptions* options,
+MpStatus MpObjectDetectorCreate(struct MpObjectDetectorOptions* options,
                                 MpObjectDetectorPtr* detector_out,
                                 char** error_msg) {
   absl::Status status =
@@ -219,8 +222,8 @@ MpStatus MpObjectDetectorCreate(struct ObjectDetectorOptions* options,
 
 MpStatus MpObjectDetectorDetectImage(
     MpObjectDetectorPtr detector, const MpImagePtr image,
-    const ImageProcessingOptions* image_processing_options,
-    ObjectDetectorResult* result, char** error_msg) {
+    const MpImageProcessingOptions* image_processing_options,
+    MpObjectDetectorResult* result, char** error_msg) {
   absl::Status status =
       mediapipe::tasks::c::vision::object_detector::CppObjectDetectorDetect(
           detector, image, image_processing_options, result);
@@ -229,8 +232,8 @@ MpStatus MpObjectDetectorDetectImage(
 
 MpStatus MpObjectDetectorDetectForVideo(
     MpObjectDetectorPtr detector, const MpImagePtr image,
-    const ImageProcessingOptions* image_processing_options,
-    int64_t timestamp_ms, ObjectDetectorResult* result, char** error_msg) {
+    const MpImageProcessingOptions* image_processing_options,
+    int64_t timestamp_ms, MpObjectDetectorResult* result, char** error_msg) {
   absl::Status status = mediapipe::tasks::c::vision::object_detector::
       CppObjectDetectorDetectForVideo(detector, image, image_processing_options,
                                       timestamp_ms, result);
@@ -239,7 +242,7 @@ MpStatus MpObjectDetectorDetectForVideo(
 
 MpStatus MpObjectDetectorDetectAsync(
     MpObjectDetectorPtr detector, const MpImagePtr image,
-    const ImageProcessingOptions* image_processing_options,
+    const MpImageProcessingOptions* image_processing_options,
     int64_t timestamp_ms, char** error_msg) {
   absl::Status status = mediapipe::tasks::c::vision::object_detector::
       CppObjectDetectorDetectAsync(detector, image, image_processing_options,
@@ -247,7 +250,7 @@ MpStatus MpObjectDetectorDetectAsync(
   return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
 }
 
-void MpObjectDetectorCloseResult(ObjectDetectorResult* result) {
+void MpObjectDetectorCloseResult(MpObjectDetectorResult* result) {
   mediapipe::tasks::c::vision::object_detector::CppObjectDetectorCloseResult(
       result);
 }

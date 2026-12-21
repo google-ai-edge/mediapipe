@@ -21,9 +21,9 @@
 #include <utility>
 #include <vector>
 
-#include "absl/status/status.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/str_replace.h"
+#include "absl/status/status.h"        // from @com_google_absl
+#include "absl/strings/str_cat.h"      // from @com_google_absl
+#include "absl/strings/str_replace.h"  // from @com_google_absl
 #include "mediapipe/calculators/tensor/inference_calculator.pb.h"
 #include "mediapipe/calculators/tensor/tensor_span.h"
 #include "mediapipe/framework/api2/packet.h"
@@ -37,8 +37,8 @@
 #include "mediapipe/framework/resources.h"
 #include "mediapipe/framework/tool/sink.h"
 #include "mediapipe/util/tflite/tflite_model_loader.h"
-#include "tensorflow/lite/interpreter.h"
-#include "tensorflow/lite/kernels/register.h"
+#include "tflite/interpreter.h"       // from @litert
+#include "tflite/kernels/register.h"  // from @litert
 
 namespace mediapipe {
 namespace api2 {
@@ -61,6 +61,8 @@ constexpr char k3In3OutSwaps2And0ModelPath[] =
 constexpr char kTwoSignaturesModelPath[] =
     "mediapipe/calculators/tensor/testdata/"
     "test_two_signature_keys_model.tflite";
+
+using ::absl_testing::StatusIs;
 
 using ::mediapipe::MakePacket;
 using ::mediapipe::Packet;
@@ -178,12 +180,11 @@ GetInputOutputExpectedOrderTestConfigs() {
       {
           .test_name = "RotatedInputNameBasedRemapping",
           .input_tensor_indices_map = {},
-          .input_tensor_names_map =
-              {
-                  "second_input",  // Input value 0
-                  "third_input",   // Input value 1
-                  "first_input",   // Input value 2
-              },
+          .input_tensor_names_map = {
+              "second_input",  // Input value 0
+              "third_input",   // Input value 1
+              "first_input",   // Input value 2
+          },
           .output_tensor_indices_map = {},
           .output_tensor_names_map = {},
           // ~~~~~~~~~~ INPUTS ~~~~~~~~~~
@@ -194,8 +195,8 @@ GetInputOutputExpectedOrderTestConfigs() {
           // 0 :  output_1 :  [1 1] :  F32      // Output value 0
           // 1 :  output_0 :  [1 1] :  F32      // Output value 2
           // 2 :  output_2 :  [1 1] :  F32      // Output value 1
-          .expected_test_value_order =
-              {0, 2, 1},  // Rotated input order compared to above.
+          .expected_test_value_order = {
+              0, 2, 1},  // Rotated input order compared to above.
       },
       {
           .test_name = "OutputNameBasedRemapping",
@@ -240,12 +241,11 @@ GetInputOutputExpectedOrderTestConfigs() {
       {
           .test_name = "InputAndOutputNameBasedRemapping",
           .input_tensor_indices_map = {},
-          .input_tensor_names_map =
-              {
-                  "first_input",   // Input value 0
-                  "second_input",  // Input value 1
-                  "third_input",   // Input value 2
-              },
+          .input_tensor_names_map = {
+              "first_input",   // Input value 0
+              "second_input",  // Input value 1
+              "third_input",   // Input value 2
+          },
           .output_tensor_indices_map = {},
           .output_tensor_names_map = {"output_0", "output_1", "output_2"},
           // ~~~~~~~~~~ INPUTS ~~~~~~~~~~

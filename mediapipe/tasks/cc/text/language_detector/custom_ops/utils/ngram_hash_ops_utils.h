@@ -16,11 +16,25 @@ limitations under the License.
 #ifndef MEDIAPIPE_TASKS_CC_TEXT_LANGUAGE_DETECTOR_CUSTOM_OPS_UTILS_NGRAM_HASH_OPS_UTILS_H_
 #define MEDIAPIPE_TASKS_CC_TEXT_LANGUAGE_DETECTOR_CUSTOM_OPS_UTILS_NGRAM_HASH_OPS_UTILS_H_
 
+#include <cstddef>
+#include <limits>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace mediapipe::tasks::text::language_detector::custom_ops {
+
+// Prefix and suffix delimiter tokens added around every tokenized string.
+inline constexpr std::string_view kTokenPrefix = "^";
+inline constexpr std::string_view kTokenSuffix = "$";
+// Byte and token overhead added by kTokenPrefix and kTokenSuffix in Tokenize().
+inline constexpr size_t kTokenPaddingSize =
+    kTokenPrefix.size() + kTokenSuffix.size();
+// Maximum input byte length accepted by Tokenize() so that adding the prefix
+// and suffix delimiters does not overflow signed `int` token counts/offsets.
+inline constexpr size_t kMaxTokenizeInputLength =
+    static_cast<size_t>(std::numeric_limits<int>::max()) - kTokenPaddingSize;
 
 struct TokenizedOutput {
   // The processed string (with necessary prefix, suffix, skipped tokens, etc.).

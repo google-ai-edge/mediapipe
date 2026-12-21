@@ -19,15 +19,16 @@
 #include <memory>
 #include <utility>
 
-#include "absl/status/statusor.h"
-#include "absl/types/optional.h"
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
+#include "absl/types/optional.h"        // from @com_google_absl
 #include "mediapipe/framework/api2/packet.h"
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/formats/tensor.h"
 #include "mediapipe/framework/port/ret_check.h"
-#include "mediapipe/framework/port/status_macros.h"
 #if !MEDIAPIPE_DISABLE_GPU
 #include "mediapipe/gpu/gpu_buffer.h"
 #endif  // !MEDIAPIPE_DISABLE_GPU
@@ -35,7 +36,7 @@
 namespace mediapipe {
 
 RotatedRect GetRoi(int input_width, int input_height,
-                   absl::optional<mediapipe::NormalizedRect> norm_rect) {
+                   std::optional<NormalizedRect> norm_rect) {
   if (norm_rect) {
     return {/*center_x=*/norm_rect->x_center() * input_width,
             /*center_y =*/norm_rect->y_center() * input_height,
@@ -86,6 +87,18 @@ absl::StatusOr<std::array<float, 4>> PadRoi(int input_tensor_width,
 
   return std::array<float, 4>{horizontal_padding, vertical_padding,
                               horizontal_padding, vertical_padding};
+}
+
+absl::Status ValidateRoi(const RotatedRect& roi) {
+  if (std::isnan(roi.center_x) || std::isnan(roi.center_y) ||
+      std::isnan(roi.width) || std::isnan(roi.height) ||
+      std::isnan(roi.rotation)) {
+    return absl::InvalidArgumentError("ROI contains NaN values.");
+  }
+  if (roi.width <= 0 || roi.height <= 0) {
+    return absl::InvalidArgumentError("ROI width and height must be > 0.");
+  }
+  return absl::OkStatus();
 }
 
 absl::StatusOr<ValueTransformation> GetValueRangeTransformation(
@@ -239,27 +252,12 @@ BorderMode GetBorderMode(
   }
 }
 
-Tensor::ElementType GetOutputTensorType(bool uses_gpu,
-                                        const OutputTensorParams& params) {
-  if (!uses_gpu) {
-    if (params.is_float_output) {
-      return Tensor::ElementType::kFloat32;
-    }
-    if (params.range_min < 0) {
-      return Tensor::ElementType::kInt8;
-    } else {
-      return Tensor::ElementType::kUInt8;
-    }
-  }
-  // Always use float32 when GPU is enabled.
-  return Tensor::ElementType::kFloat32;
-}
-
-int GetNumOutputChannels(const mediapipe::Image& image) {
+int GetNumOutputChannels(const mediapipe::Image& image,
+                         bool metal_three_channel_output) {
 #if !MEDIAPIPE_DISABLE_GPU
 #if MEDIAPIPE_METAL_ENABLED
   if (image.UsesGpu()) {
-    return 4;
+    return metal_three_channel_output ? 3 : 4;
   }
 #endif  // MEDIAPIPE_METAL_ENABLED
 #endif  // !MEDIAPIPE_DISABLE_GPU
@@ -274,6 +272,32 @@ int GetNumOutputChannels(const mediapipe::Image& image) {
   return 3;
 }
 
+absl::Status ValidateOutputTensorTypeAndRange(const Tensor& output_tensor,
+                                              Tensor::ElementType expected_type,
+                                              float range_min,
+                                              float range_max) {
+  RET_CHECK(output_tensor.element_type() == expected_type)
+      << "Output tensor type "
+      << Tensor::ElementTypeName(output_tensor.element_type())
+      << " does not match the converter's "
+      << Tensor::ElementTypeName(expected_type) << ".";
+  switch (expected_type) {
+    case Tensor::ElementType::kUInt8:
+      RET_CHECK(range_min >= 0.0f && range_max <= 255.0f)
+          << "Output range [" << range_min << ", " << range_max
+          << "] does not fit uint8.";
+      break;
+    case Tensor::ElementType::kInt8:
+      RET_CHECK(range_min >= -128.0f && range_max <= 127.0f)
+          << "Output range [" << range_min << ", " << range_max
+          << "] does not fit int8.";
+      break;
+    default:
+      break;
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<std::shared_ptr<const mediapipe::Image>> GetInputImage(
     const api2::Packet<api2::OneOf<Image, mediapipe::ImageFrame>>&
         image_packet) {
@@ -283,7 +307,7 @@ absl::StatusOr<std::shared_ptr<const mediapipe::Image>> GetInputImage(
       },
       [&image_packet](const mediapipe::ImageFrame&)
           -> absl::StatusOr<std::shared_ptr<const mediapipe::Image>> {
-        MP_ASSIGN_OR_RETURN(
+        ABSL_ASSIGN_OR_RETURN(
             std::shared_ptr<const mediapipe::ImageFrame> image_frame,
             image_packet.Share<mediapipe::ImageFrame>());
         return std::make_shared<const mediapipe::Image>(

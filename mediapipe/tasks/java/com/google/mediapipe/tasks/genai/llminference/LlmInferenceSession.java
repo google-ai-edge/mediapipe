@@ -21,7 +21,11 @@ import java.util.function.Function;
  * shared efficiently across multiple calls to {@link #generateResponse()} or {@link
  * #generateResponseAsync()} and can also be shared across multiple sessions using {@link
  * #cloneSession()}.
+ *
+ * @deprecated Migrate to LiteRT LM instead. For more details, refer to LiteRT LM on GitHub:
+ *     https://github.com/google-ai-edge/LiteRT-LM
  */
+@Deprecated
 public class LlmInferenceSession implements AutoCloseable {
   private static final char TOKEN_SPLITTER = '▁'; // Note this is NOT an underscore: ▁(U+2581)
   private static final String NEW_LINE = "<0x0A>";
@@ -235,14 +239,14 @@ public class LlmInferenceSession implements AutoCloseable {
     }
   }
 
-  /** Cancels active <@code>generateResponseAsync</code> call in the session. */
+  /** Cancels active {@code generateResponseAsync} call in the session. */
   public void cancelGenerateResponseAsync() {
     taskRunner.pendingProcessCancellation(session);
   }
 
   /**
    * Runs an invocation of <b>only</b> the tokenization for the LLM, and returns the size (in
-   * tokens) of the result. Cannot be called while a other calls are in progress.
+   * tokens) of the result. Cannot be called while other calls are in progress.
    *
    * @param text The text to tokenize.
    * @return The number of tokens in the resulting tokenization of the text.

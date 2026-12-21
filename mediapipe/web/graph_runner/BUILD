@@ -1,14 +1,14 @@
 # The TypeScript graph runner used by all MediaPipe Web tasks.
 
-load("@npm//@bazel/jasmine:index.bzl", "jasmine_node_test")
-load("//mediapipe/framework/port:build_config.bzl", "mediapipe_ts_declaration", "mediapipe_ts_library")
+load("//mediapipe/framework/port:build_config.bzl", "ts_declaration", "ts_library")
+load("//mediapipe/tasks/web:build_defs.bzl", "jasmine_node_test", "mediapipe_ts_template")
 
 package(default_visibility = [
     "//mediapipe/tasks:internal",
 ])
 
 # Public types for GraphRunner listeners
-mediapipe_ts_declaration(
+ts_declaration(
     name = "listener_types",
     srcs = [
         "listener_types.d.ts",
@@ -17,7 +17,7 @@ mediapipe_ts_declaration(
 )
 
 # Public API for GraphRunner
-mediapipe_ts_declaration(
+ts_declaration(
     name = "graph_runner_api",
     srcs = [
         "graph_runner_api.d.ts",
@@ -28,20 +28,60 @@ mediapipe_ts_declaration(
     ],
 )
 
+# Public types for Cross-Origin Storage
+ts_declaration(
+    name = "cross_origin_storage_types",
+    srcs = [
+        "cross_origin_storage_types.d.ts",
+    ],
+)
+
+# Helper for Cross-Origin Storage validation, lookup, verification, and caching
+ts_library(
+    name = "cross_origin_storage",
+    srcs = [
+        "cross_origin_storage.ts",
+    ],
+    deps = [
+        ":cross_origin_storage_types",
+    ],
+)
+
+ts_library(
+    name = "cross_origin_storage_test_lib",
+    testonly = True,
+    srcs = [
+        "cross_origin_storage_test.ts",
+    ],
+    deps = [
+        ":cross_origin_storage",
+        ":cross_origin_storage_types",
+        ":graph_runner_ts",
+    ],
+)
+
+jasmine_node_test(
+    name = "cross_origin_storage_test",
+    srcs = [
+        ":cross_origin_storage_test_lib",
+    ],
+)
+
 # Public API for GraphRunner creation factory functions
-mediapipe_ts_library(
+ts_library(
     name = "graph_runner_factory_api",
     srcs = [
         "graph_runner_factory_api.d.ts",
     ],
     deps = [
+        ":cross_origin_storage_types",
         ":graph_runner_api",
         ":wasm_module_private",
     ],
 )
 
 # Private declarations for the Wasm module
-mediapipe_ts_declaration(
+ts_declaration(
     name = "wasm_module_private",
     srcs = ["wasm_module.d.ts"],
     visibility = ["//visibility:private"],
@@ -49,13 +89,15 @@ mediapipe_ts_declaration(
 )
 
 # Internal GraphRunner implementation
-mediapipe_ts_library(
+ts_library(
     name = "graph_runner_ts",
     srcs = [
         ":graph_runner.ts",
     ],
     allow_unoptimized_namespaces = True,
     deps = [
+        ":cross_origin_storage",
+        ":cross_origin_storage_types",
         ":graph_runner_api",
         ":graph_runner_factory_api",
         ":listener_types",
@@ -65,7 +107,7 @@ mediapipe_ts_library(
     ],
 )
 
-mediapipe_ts_library(
+ts_library(
     name = "graph_runner_image_lib_ts",
     srcs = [
         ":graph_runner_image_lib.ts",
@@ -74,7 +116,16 @@ mediapipe_ts_library(
     deps = [":graph_runner_ts"],
 )
 
-mediapipe_ts_library(
+ts_library(
+    name = "graph_runner_logging_lib_ts",
+    srcs = [
+        ":graph_runner_logging_lib.ts",
+    ],
+    allow_unoptimized_namespaces = True,
+    deps = [":graph_runner_ts"],
+)
+
+ts_library(
     name = "register_model_resources_graph_service_ts",
     srcs = [
         ":register_model_resources_graph_service.ts",
@@ -83,14 +134,14 @@ mediapipe_ts_library(
     deps = [":graph_runner_ts"],
 )
 
-mediapipe_ts_library(
+ts_library(
     name = "platform_utils",
     srcs = [
         "platform_utils.ts",
     ],
 )
 
-mediapipe_ts_library(
+ts_library(
     name = "platform_utils_test_lib",
     testonly = True,
     srcs = [
@@ -99,14 +150,13 @@ mediapipe_ts_library(
     deps = [":platform_utils"],
 )
 
-genrule(
+mediapipe_ts_template(
     name = "run_script_genrule",
-    srcs = ["run_script_helper.ts.template"],
-    outs = ["run_script_helper.ts"],
-    cmd = "cp $< $@",
+    src = "run_script_helper.ts.template",
+    out = "run_script_helper.ts",
 )
 
-mediapipe_ts_library(
+ts_library(
     name = "run_script_helper",
     srcs = ["run_script_helper.ts"],
 )
@@ -118,7 +168,7 @@ jasmine_node_test(
     ],
 )
 
-mediapipe_ts_library(
+ts_library(
     name = "graph_runner_webgpu_ts",
     srcs = [
         "graph_runner_webgpu.ts",
@@ -129,7 +179,7 @@ mediapipe_ts_library(
     ],
 )
 
-mediapipe_ts_library(
+ts_library(
     name = "graph_runner_wasm_file_reference_ts",
     srcs = [
         "graph_runner_wasm_file_reference.ts",
@@ -140,7 +190,7 @@ mediapipe_ts_library(
     ],
 )
 
-mediapipe_ts_library(
+ts_library(
     name = "graph_runner_streaming_reader_ts",
     srcs = [
         "graph_runner_streaming_reader.ts",
@@ -151,7 +201,7 @@ mediapipe_ts_library(
     ],
 )
 
-mediapipe_ts_library(
+ts_library(
     name = "graph_runner_llm_inference_lib_ts",
     srcs = [
         "graph_runner_llm_inference_lib.ts",
@@ -160,9 +210,9 @@ mediapipe_ts_library(
     deps = [
         ":graph_runner_streaming_reader_ts",
         ":graph_runner_ts",
-        "//mediapipe/tasks/cc/genai/inference/proto:sampler_params_jspb_proto",
         "//mediapipe/tasks/web/genai/llm_inference:llm_inference_types",
         "//mediapipe/tasks/web/genai/llm_inference:model_loading_utils",
         "//mediapipe/tasks/web/genai/llm_inference/proto:llm_inference_graph_options_jspb_proto",
+        "//mediapipe/tasks/web/genai/llm_inference/proto:sampler_params_jspb_proto",
     ],
 )

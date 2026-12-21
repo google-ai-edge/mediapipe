@@ -14,8 +14,6 @@
 
 # Placeholder: load py_test
 
-package(default_visibility = ["//mediapipe/tasks:internal"])
-
 licenses(["notice"])
 
 py_test(
@@ -45,6 +43,25 @@ py_test(
     deps = [
         "//mediapipe/tasks/python/core:async_result_dispatcher",
         "//mediapipe/tasks/python/core:mediapipe_c_utils",
+        "@mediapipe_pip_deps_absl_py//:pkg",
+    ],
+)
+
+py_test(
+    name = "base_options_test",
+    srcs = ["base_options_test.py"],
+    deps = [
+        "//mediapipe/tasks/python/core:base_options",
+        "//mediapipe/tasks/python/core:base_options_c",
+        "@mediapipe_pip_deps_absl_py//:pkg",
+    ],
+)
+
+py_test(
+    name = "mediapipe_c_bindings_test",
+    srcs = ["mediapipe_c_bindings_test.py"],
+    deps = [
+        "//mediapipe/tasks/python/core:mediapipe_c_bindings",
         "@mediapipe_pip_deps_absl_py//:pkg",
     ],
 )

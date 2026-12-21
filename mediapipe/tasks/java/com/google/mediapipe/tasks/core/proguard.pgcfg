@@ -1,0 +1,5 @@
+# Native code looks up NativeResultCallback#onResult and #onError by name and
+# signature.
+-keep interface com.google.mediapipe.tasks.core.NativeResultCallback {
+  public *;
+}

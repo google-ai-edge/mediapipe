@@ -15,6 +15,7 @@
  */
 
 // Placeholder for internal dependency on trusted resource url
+import {CrossOriginStorageScope} from '../../../web/graph_runner/cross_origin_storage_types';
 
 /** Options to configure MediaPipe model loading and processing. */
 export declare interface BaseOptions {
@@ -29,6 +30,24 @@ export declare interface BaseOptions {
    * `modelAssetPath` or `modelAssetBuffer` can be set.
    */
   modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader | undefined;
+
+  /**
+   * The SHA-256 of the file at `modelAssetPath` as 64 hexadecimal characters.
+   * Identifies the file in Cross-Origin Storage and is checked only where
+   * Cross-Origin Storage is used.
+   *
+   * Experimental: Cross-Origin Storage is an evolving browser API.
+   */
+  modelAssetSha256?: string | undefined;
+
+  /**
+   * Shares the model through Cross-Origin Storage with the given scope. With
+   * `modelAssetPath`, requires `modelAssetSha256`. Unset and `false` both mean
+   * off.
+   *
+   * Experimental: Cross-Origin Storage is an evolving browser API.
+   */
+  crossOriginStorage?: CrossOriginStorageScope | false | undefined;
 
   /** Overrides the default backend to use for the provided model. */
   delegate?: 'CPU' | 'GPU' | undefined;

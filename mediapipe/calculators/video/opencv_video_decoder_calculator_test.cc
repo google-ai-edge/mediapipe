@@ -12,6 +12,9 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <string>
+
+#include "absl/status/status.h"  // from @com_google_absl
 #include "mediapipe/framework/calculator_runner.h"
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/formats/image_frame.h"
@@ -28,6 +31,9 @@
 namespace mediapipe {
 
 namespace {
+
+using ::absl_testing::StatusIs;
+using ::testing::HasSubstr;
 
 constexpr char kVideoTag[] = "VIDEO";
 constexpr char kVideoPrestreamTag[] = "VIDEO_PRESTREAM";
@@ -161,6 +167,23 @@ TEST(OpenCvVideoDecoderCalculatorTest, TestMkvVp8Video) {
       EXPECT_LT(s[i], 255);
     }
   }
+}
+
+TEST(OpenCvVideoDecoderCalculatorTest,
+     ReturnsErrorWhenSavedAudioPathIsRequested) {
+  CalculatorGraphConfig::Node node_config =
+      ParseTextProtoOrDie<CalculatorGraphConfig::Node>(R"pb(
+        calculator: "OpenCvVideoDecoderCalculator"
+        input_side_packet: "INPUT_FILE_PATH:input_file_path"
+        output_stream: "VIDEO:video"
+        output_side_packet: "SAVED_AUDIO_PATH:saved_audio_path"
+      )pb");
+  CalculatorRunner runner(node_config);
+  runner.MutableSidePackets()->Tag(kInputFilePathTag) =
+      MakePacket<std::string>(file::JoinPath(GetTestDataDir(kTestPackageRoot),
+                                             "format_MP4_AVC720P_AAC.video"));
+  EXPECT_THAT(runner.Run(), StatusIs(absl::StatusCode::kInvalidArgument,
+                                     HasSubstr("SAVED_AUDIO_PATH")));
 }
 
 }  // namespace

@@ -18,12 +18,14 @@ limitations under the License.
 
 #include <stdint.h>
 
+#include "mediapipe/tasks/c/core/common.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 // Classifier options for MediaPipe C classification Tasks.
-struct ClassifierOptions {
+struct MpClassifierOptions {
   // The locale to use for display names specified through the TFLite Model
   // Metadata, if any. Defaults to English.
   const char* display_names_locale;
@@ -51,6 +53,14 @@ struct ClassifierOptions {
   // The number of elements in the category denylist.
   uint32_t category_denylist_count;
 };
+
+// Frees heap-allocated string and string-array fields (`display_names_locale`,
+// `category_allowlist`, and `category_denylist`) in `options` and resets all
+// fields to their default values. Only call this if all non-null pointer fields
+// in `options` (including each element of `category_allowlist` and
+// `category_denylist`, and the arrays themselves) were allocated on the heap
+// (e.g., via `malloc`, `calloc`, or `strdup`).
+MP_EXPORT void MpClassifierOptionsFree(struct MpClassifierOptions* options);
 
 #ifdef __cplusplus
 }  // extern C

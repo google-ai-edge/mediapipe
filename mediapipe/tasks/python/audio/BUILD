@@ -12,8 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Placeholder for internal Python strict library and test compatibility macro.
-
 package(default_visibility = ["//visibility:public"])
 
 licenses(["notice"])
@@ -39,5 +37,55 @@ py_library(
         "//mediapipe/tasks/python/core:mediapipe_c_utils",
         "//mediapipe/tasks/python/core:optional_dependencies",
         "//mediapipe/tasks/python/core:serial_dispatcher",
+    ],
+)
+
+py_library(
+    name = "audio_embedder",
+    srcs = [
+        "audio_embedder.py",
+    ],
+    deps = [
+        "//mediapipe/tasks/python/audio/core:audio_record",
+        "//mediapipe/tasks/python/components/containers:audio_data",
+        "//mediapipe/tasks/python/components/containers:audio_data_c",
+        "//mediapipe/tasks/python/components/containers:embedding_result",
+        "//mediapipe/tasks/python/components/containers:embedding_result_c",
+        "//mediapipe/tasks/python/components/utils:cosine_similarity",
+        "//mediapipe/tasks/python/core:base_options",
+        "//mediapipe/tasks/python/core:base_options_c",
+        "//mediapipe/tasks/python/core:mediapipe_c_bindings",
+        "//mediapipe/tasks/python/core:mediapipe_c_utils",
+        "//mediapipe/tasks/python/core:optional_dependencies",
+        "//mediapipe/tasks/python/core:serial_dispatcher",
+    ],
+)
+
+py_library(
+    name = "audio_transcriber",
+    srcs = [
+        "audio_transcriber.py",
+    ],
+    deps = [
+        "//mediapipe/tasks/python/audio/core:transcription_segment",
+        "//mediapipe/tasks/python/core:base_options",
+        "//mediapipe/tasks/python/core:base_options_c",
+        "//mediapipe/tasks/python/core:mediapipe_c_bindings",
+        "//mediapipe/tasks/python/core:mediapipe_c_utils",
+        "@mediapipe_pip_deps_numpy//:pkg",
+    ],
+)
+
+py_library(
+    name = "text_to_speech",
+    srcs = [
+        "text_to_speech.py",
+    ],
+    deps = [
+        "//mediapipe/tasks/python/core:base_options",
+        "//mediapipe/tasks/python/core:base_options_c",
+        "//mediapipe/tasks/python/core:mediapipe_c_bindings",
+        "//mediapipe/tasks/python/core:mediapipe_c_utils",
+        "@mediapipe_pip_deps_numpy//:pkg",
     ],
 )

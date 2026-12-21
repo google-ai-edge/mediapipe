@@ -15,9 +15,9 @@ limitations under the License.
 
 #include "mediapipe/tasks/cc/text/language_detector/custom_ops/utils/ngram_hash_ops_utils.h"
 
+#include <cstddef>
 #include <string>
 
-#include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
 
 namespace mediapipe::tasks::text::language_detector::custom_ops {
@@ -128,6 +128,40 @@ TEST(LowercaseUnicodeTest, TestLowercaseUnicode) {
         /*output_str=*/&output_str);
 
     EXPECT_EQ(output_str, "ありがと");
+  }
+}
+
+TEST(LowercaseUnicodeTest, TruncatedTrailingUtf8StopsSafely) {
+  {
+    std::string input_str = "\xC2";
+    std::string output_str;
+    LowercaseUnicodeStr(input_str.c_str(), input_str.size(), &output_str);
+    EXPECT_EQ(output_str, "");
+  }
+  {
+    std::string input_str = "HI\xC2";
+    std::string output_str;
+    LowercaseUnicodeStr(input_str.c_str(), input_str.size(), &output_str);
+    EXPECT_EQ(output_str, "hi");
+  }
+  {
+    std::string input_str = "HI\xE2\x84";
+    std::string output_str;
+    LowercaseUnicodeStr(input_str.c_str(), input_str.size(), &output_str);
+    EXPECT_EQ(output_str, "hi");
+  }
+  {
+    std::string input_str = "HI\xF0\x9F\x98";
+    std::string output_str;
+    LowercaseUnicodeStr(input_str.c_str(), input_str.size(), &output_str);
+    EXPECT_EQ(output_str, "hi");
+  }
+  {
+    // U+212A KELVIN SIGN (3 bytes) lowercases to 'k' (1 byte).
+    std::string input_str = "\xE2\x84\xAA";
+    std::string output_str;
+    LowercaseUnicodeStr(input_str.c_str(), input_str.size(), &output_str);
+    EXPECT_EQ(output_str, "k");
   }
 }
 

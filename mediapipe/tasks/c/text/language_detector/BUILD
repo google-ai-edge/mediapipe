@@ -19,6 +19,7 @@ load("@rules_cc//cc:cc_test.bzl", "cc_test")
 licenses(["notice"])
 
 LANGUAGE_DETECTOR_DEPS = [
+    "//mediapipe/tasks/c/core:common",
     ":language_detector_result_converter",
     "@com_google_absl//absl/log:absl_check",
     "@com_google_absl//absl/log:absl_log",
@@ -89,6 +90,7 @@ cc_library(
     deps = [
         "//mediapipe/tasks/c/components/processors:classifier_options",
         "//mediapipe/tasks/c/core:base_options",
+        "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
     ],
 )

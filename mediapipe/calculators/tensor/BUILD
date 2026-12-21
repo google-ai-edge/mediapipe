@@ -14,7 +14,7 @@
 #
 
 load("@bazel_skylib//lib:selects.bzl", "selects")
-load("@org_tensorflow//tensorflow/lite/core/shims:cc_library_with_tflite.bzl", "cc_library_with_tflite")
+load("@litert//tflite/core/shims:cc_library_with_tflite.bzl", "cc_library_with_tflite")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 load("@rules_cc//cc:objc_library.bzl", "objc_library")
@@ -26,6 +26,7 @@ load(
     "//mediapipe/framework/tool:mediapipe_graph.bzl",
     "mediapipe_binary_graph",
 )
+# Placeholder: load py_binary
 
 licenses(["notice"])
 
@@ -103,11 +104,12 @@ cc_library(
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_audio_tools//audio/dsp:resampler_q",
         "@com_google_audio_tools//audio/dsp:window_functions",
-        "@org_tensorflow//tensorflow/lite/c:common",
+        "@litert//tflite/c:common",
         "@pffft",
     ],
     alwayslink = 1,
@@ -127,9 +129,10 @@ cc_test(
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/framework/port:parse_text_proto",
+        "@com_google_absl//absl/status",
         "@com_google_absl//absl/strings",
         "@com_google_audio_tools//audio/dsp:resampler_q",
-        "@org_tensorflow//tensorflow/lite/c:common",
+        "@litert//tflite/c:common",
     ],
 )
 
@@ -199,6 +202,7 @@ cc_library(
         "//mediapipe/framework/api2:node",
         "//mediapipe/framework/formats:tensor",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
     ],
     alwayslink = 1,
 )
@@ -216,7 +220,7 @@ cc_test(
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/framework/port:parse_text_proto",
         "@com_google_absl//absl/log:absl_check",
-        "@org_tensorflow//tensorflow/lite/c:common",
+        "@litert//tflite/c:common",
     ],
 )
 
@@ -248,6 +252,7 @@ cc_library(
         "//mediapipe/tasks/metadata:metadata_schema_cc",
         "@com_google_absl//absl/container:flat_hash_set",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/strings",
     ],
     alwayslink = 1,
@@ -269,6 +274,7 @@ cc_test(
         "//mediapipe/tasks/cc/core:utils",
         "//mediapipe/tasks/cc/metadata:metadata_extractor",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_sentencepiece//:sentencepiece_processor",  # fixdeps: keep
@@ -301,6 +307,7 @@ cc_library(
         "//mediapipe/tasks/cc/text/tokenizers:tokenizer_utils",
         "//mediapipe/tasks/metadata:metadata_schema_cc",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
     ],
     alwayslink = 1,
 )
@@ -320,10 +327,46 @@ cc_test(
         "//mediapipe/tasks/cc/core:utils",
         "//mediapipe/tasks/cc/metadata:metadata_extractor",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_sentencepiece//:sentencepiece_processor",  # fixdeps: keep
     ],
+)
+
+mediapipe_proto_library(
+    name = "sentencepiece_preprocessor_calculator_proto",
+    srcs = ["sentencepiece_preprocessor_calculator.proto"],
+    deps = [
+        "//mediapipe/tasks/cc/core/proto:external_file_proto",
+    ],
+)
+
+cc_library(
+    name = "sentencepiece_preprocessor_calculator",
+    srcs = ["sentencepiece_preprocessor_calculator.cc"],
+    hdrs = ["sentencepiece_preprocessor_calculator.h"],
+    deps = [
+        ":sentencepiece_preprocessor_calculator_cc_proto",
+        "//mediapipe/framework:memory_manager",
+        "//mediapipe/framework:memory_manager_service",
+        "//mediapipe/framework/api3:calculator",
+        "//mediapipe/framework/api3:calculator_context",
+        "//mediapipe/framework/api3:contract",
+        "//mediapipe/framework/api3:node",
+        "//mediapipe/framework/formats:tensor",
+        "//mediapipe/framework/port:ret_check",
+        "//mediapipe/tasks/cc/core:external_file_handler",
+        "//mediapipe/tasks/cc/metadata:metadata_extractor",
+        "//mediapipe/tasks/cc/text/tokenizers:sentencepiece_tokenizer",
+        "//mediapipe/tasks/cc/text/tokenizers:tokenizer",
+        "//mediapipe/tasks/cc/text/tokenizers:tokenizer_utils",
+        "//mediapipe/tasks/metadata:metadata_schema_cc",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/strings:string_view",
+    ],
+    alwayslink = 1,
 )
 
 cc_library(
@@ -356,6 +399,7 @@ cc_test(
         "//mediapipe/framework/port:parse_text_proto",
         "//mediapipe/framework/tool:options_map",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
     ],
@@ -392,11 +436,11 @@ cc_test(
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/framework/port:parse_text_proto",
-        "//mediapipe/framework/port:status",
         "//mediapipe/framework/tool:options_map",
         "//mediapipe/tasks/cc/core:utils",
         "//mediapipe/tasks/cc/metadata:metadata_extractor",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
     ],
@@ -434,13 +478,16 @@ cc_library_with_tflite(
     local_defines = select({
         ":force_cpu_inference": ["MEDIAPIPE_FORCE_CPU_INFERENCE=1"],
         "//conditions:default": ["MEDIAPIPE_FORCE_CPU_INFERENCE=0"],
+    }) + select({
+        "//mediapipe/tasks:build_for_3p": ["BUILD_FOR_3P"],
+        "//conditions:default": [],
     }),
     tflite_deps = [
         ":inference_runner",
         ":inference_io_mapper",
         "//mediapipe/util/tflite:tflite_model_loader",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite/kernels:builtin_ops",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite/kernels:builtin_ops",
     ],
     deps = [
         ":inference_calculator_cc_proto",
@@ -456,18 +503,18 @@ cc_library_with_tflite(
         "//mediapipe/framework/api3:node",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "//mediapipe/framework/stream_handler:fixed_size_input_stream_handler",
         "//mediapipe/framework/tool:subgraph_expansion",
         "//mediapipe/util:cpu_util",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/time",
-        "@org_tensorflow//tensorflow/lite/core/api:op_resolver",
+        "@litert//tflite/core/api:op_resolver",
     ],
     alwayslink = 1,
 )
@@ -485,9 +532,9 @@ cc_library_with_tflite(
     srcs = ["inference_io_mapper.cc"],
     hdrs = ["inference_io_mapper.h"],
     tflite_deps = [
-        "@org_tensorflow//tensorflow/lite/c:c_api_types",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite/kernels:builtin_ops",
+        "@litert//tflite/c:c_api_types",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite/kernels:builtin_ops",
         "//mediapipe/util/tflite:tflite_signature_reader",
     ],
     deps = [
@@ -495,14 +542,14 @@ cc_library_with_tflite(
         ":tensor_span",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/container:flat_hash_set",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
-        "@org_tensorflow//tensorflow/lite/core/api:op_resolver",
+        "@litert//tflite/core/api:op_resolver",
     ],
 )
 
@@ -531,8 +578,8 @@ cc_test(
         "//mediapipe/util/tflite:tflite_model_loader",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/strings",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite/kernels:builtin_ops",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite/kernels:builtin_ops",
     ],
 )
 
@@ -544,20 +591,20 @@ cc_library_with_tflite(
         ":inference_io_mapper",
         "//mediapipe/util/tflite:utils",
         "//mediapipe/util/tflite:tflite_signature_reader",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite:namespace",
-        "@org_tensorflow//tensorflow/lite/c:common",
-        "@org_tensorflow//tensorflow/lite/kernels:builtin_ops",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite:namespace",
+        "@litert//tflite/c:common",
+        "@litert//tflite/kernels:builtin_ops",
     ],
     deps = [
         ":inference_calculator_cc_proto",
         ":inference_calculator_utils",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/container:flat_hash_set",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
@@ -590,12 +637,12 @@ cc_test(
         "//mediapipe/util/tflite:tflite_model_loader",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/strings",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite:util",
-        "@org_tensorflow//tensorflow/lite/core:framework",
-        "@org_tensorflow//tensorflow/lite/core/api:op_resolver",
-        "@org_tensorflow//tensorflow/lite/delegates/xnnpack:xnnpack_delegate_hdrs_only",
-        "@org_tensorflow//tensorflow/lite/kernels:builtin_ops",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite:util",
+        "@litert//tflite/core:framework",
+        "@litert//tflite/core/api:op_resolver",
+        "@litert//tflite/delegates/xnnpack:xnnpack_delegate_hdrs_only",
+        "@litert//tflite/kernels:builtin_ops",
     ],
 )
 
@@ -614,19 +661,19 @@ cc_library(
         "//mediapipe/framework/api2:packet",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "//mediapipe/gpu:gl_base_hdr",
         "//mediapipe/gpu:gl_calculator_helper",
         "//mediapipe/gpu:gl_context",
         "//mediapipe/util/tflite:tflite_model_loader",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/time",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite/core:framework",
-        "@org_tensorflow//tensorflow/lite/delegates/gpu:gl_delegate",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite/core:framework",
+        "@litert//tflite/delegates/gpu:gl_delegate",
     ],
     alwayslink = 1,
 )
@@ -646,19 +693,86 @@ cc_library(
         "//mediapipe/framework/api2:packet",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "//mediapipe/gpu:gl_calculator_helper",
         "//mediapipe/gpu:gl_context",
         "//mediapipe/util/tflite:tflite_gpu_runner",
         "//mediapipe/util/tflite:tflite_model_loader",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:string_view",
         "@com_google_absl//absl/time",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
+        "@litert//tflite:framework_stable",
     ],
+    alwayslink = 1,
+)
+
+# The LiteRT v2.0.0 GPU accelerator is not open sourced.
+# Prebuilts are published per platform at
+# litert/prebuilt/<platform>/ (e.g. ios_arm64/libLiteRtMetalAccelerator.dylib)
+cc_library(
+    name = "inference_calculator_litert",
+    srcs = ["inference_calculator_litert.cc"],
+    copts = select({
+        "//mediapipe:apple": [
+            "-x objective-c++",
+            "-fobjc-arc",
+        ],
+        "//conditions:default": [],
+    }),
+    local_defines = select({
+        "@litert//litert:litert_runtime_link_mode_dynamic": [
+            "LITERT_DYNAMIC_RUNTIME",
+        ],
+        "@litert//litert:litert_runtime_link_mode_none": [
+            "LITERT_DYNAMIC_RUNTIME",
+        ],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":inference_calculator_interface",
+        ":inference_interpreter_delegate_runner",
+        ":inference_runner",
+        ":inference_runner_litert",
+        ":tensor_span",
+        "//mediapipe/calculators/tensor/litert:litert_service",
+        "//mediapipe/framework:calculator_framework",
+        "//mediapipe/framework:memory_manager",
+        "//mediapipe/framework:memory_manager_service",
+        "//mediapipe/framework:port",
+        "//mediapipe/framework/formats:tensor",
+        "//mediapipe/framework/port:ret_check",
+        "//mediapipe/util/tflite:tflite_model_loader",
+        "@com_google_absl//absl/log:absl_log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/time",
+        "@litert//litert/c:litert_common",
+        "@litert//litert/c/options:litert_cpu_options",
+        "@litert//litert/cc:litert_macros",
+        "@litert//litert/cc:litert_options",
+        "@litert//litert/cc/options:litert_cpu_options",
+        "@litert//litert/tflite_support/op_resolver",
+        "@litert//tflite:mutable_op_resolver",
+    ] + select({
+        # Metal is only available when GPU support is compiled in: with
+        # --define=MEDIAPIPE_DISABLE_GPU=1, MEDIAPIPE_METAL_ENABLED is 0 and
+        # MPPMetalHelper does not build.
+        ":platform_apple_with_gpu": [
+            "//mediapipe/gpu:MPPMetalHelper",
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "//conditions:default": [],
+    }) + select({
+        "//mediapipe/gpu:disable_gpu": [],
+        "//conditions:default": [
+            "//mediapipe/gpu:gl_calculator_helper",
+        ],
+    }),
     alwayslink = 1,
 )
 
@@ -675,19 +789,20 @@ cc_library(
         ":inference_io_mapper",
         ":tensor_span",
         "//mediapipe/framework/formats:tensor",
-        "//mediapipe/framework/port:status",
         "//mediapipe/gpu:MPPMetalHelper",
         "//mediapipe/gpu:MPPMetalUtil",
         "//mediapipe/gpu:gpu_buffer",
-        "//mediapipe/objc:mediapipe_framework_ios",
         "//mediapipe/util/tflite:config",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/memory",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/strings:str_format",
-        "@org_tensorflow//tensorflow/lite/delegates/gpu:metal_delegate",
-        "@org_tensorflow//tensorflow/lite/delegates/gpu:metal_delegate_internal",
-        "@org_tensorflow//tensorflow/lite/delegates/gpu/common:shape",
-        "@org_tensorflow//tensorflow/lite/delegates/gpu/metal:buffer_convert",
+        "@com_google_absl//absl/strings:string_view",
+        "@litert//tflite/delegates/gpu:metal_delegate",
+        "@litert//tflite/delegates/gpu:metal_delegate_internal",
+        "@litert//tflite/delegates/gpu/common:shape",
+        "@litert//tflite/delegates/gpu/metal:buffer_convert",
     ] + select({
         "//mediapipe:apple": [
             "//third_party/apple_frameworks:CoreVideo",
@@ -712,11 +827,146 @@ cc_library_with_tflite(
     ],
 )
 
+cc_library(
+    name = "inference_feedback_manager_litert",
+    srcs = ["inference_feedback_manager_litert.cc"],
+    hdrs = ["inference_feedback_manager_litert.h"],
+    deps = [
+        ":inference_calculator_cc_proto",
+        ":inference_calculator_utils",
+        ":inference_io_mapper",
+        "//mediapipe/framework/port:ret_check",
+        "//mediapipe/util/tflite:tflite_signature_reader",
+        "//mediapipe/util/tflite:utils",
+        "@com_google_absl//absl/algorithm:container",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/container:flat_hash_set",
+        "@com_google_absl//absl/log:absl_log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/strings:str_format",
+        "@com_google_absl//absl/types:span",
+        "@litert//litert/c:litert_model_types",
+        "@litert//litert/cc:litert_api_types",
+        "@litert//litert/cc:litert_common",
+        "@litert//litert/cc:litert_compiled_model",
+        "@litert//litert/cc:litert_expected",
+        "@litert//litert/cc:litert_macros",
+        "@litert//litert/cc:litert_model_types",
+        "@litert//litert/cc:litert_ranked_tensor_type",
+        "@litert//litert/cc:litert_tensor_buffer",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite:namespace",
+        "@litert//tflite/c:common",
+        "@litert//tflite/kernels:builtin_ops",
+    ],
+)
+
+cc_library(
+    name = "inference_runner_litert",
+    srcs = ["inference_runner_litert.cc"],
+    hdrs = ["inference_runner_litert.h"],
+    copts = select({
+        "//mediapipe:apple": [
+            "-x objective-c++",
+            "-fobjc-arc",
+        ],
+        "//conditions:default": [],
+    }),
+    local_defines = select({
+        "//conditions:default": [],
+    }) + select({
+        "//mediapipe/tasks:build_for_3p": ["BUILD_FOR_3P"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        ":inference_calculator_cc_proto",
+        ":inference_calculator_interface",
+        ":inference_calculator_utils",
+        ":inference_feedback_manager_litert",
+        ":inference_io_mapper",
+        ":inference_runner",
+        ":tensor_span",
+        "//mediapipe/calculators/tensor/litert:litert_service",
+        "//mediapipe/calculators/tensor/litert:litert_utils",
+        "//mediapipe/framework:calculator_context",
+        "//mediapipe/framework:calculator_framework",
+        "//mediapipe/framework:memory_manager",
+        "//mediapipe/framework:port",
+        "//mediapipe/framework/api2:packet",
+        "//mediapipe/framework/formats:tensor",
+        "//mediapipe/framework/port",
+        "//mediapipe/framework/port:ret_check",
+        "//mediapipe/util/tflite:tflite_model_loader",
+        "//mediapipe/util/tflite:tflite_signature_reader",
+        "@com_google_absl//absl/algorithm:container",
+        "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/base:nullability",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/log",
+        "@com_google_absl//absl/log:absl_log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/strings:str_format",
+        "@com_google_absl//absl/synchronization",
+        "@com_google_absl//absl/types:span",
+        "@litert//litert/cc:litert_api_types",
+        "@litert//litert/cc:litert_buffer_ref",
+        "@litert//litert/cc:litert_common",
+        "@litert//litert/cc:litert_compiled_model",
+        "@litert//litert/cc:litert_element_type",
+        "@litert//litert/cc:litert_environment",
+        "@litert//litert/cc:litert_environment_options",
+        "@litert//litert/cc:litert_layout",
+        "@litert//litert/cc:litert_macros",
+        "@litert//litert/cc:litert_model_types",
+        "@litert//litert/cc:litert_options",
+        "@litert//litert/cc:litert_ranked_tensor_type",
+        "@litert//litert/cc:litert_tensor_buffer",
+        "@litert//litert/cc:litert_tensor_buffer_requirements",
+        "@litert//litert/cc:litert_tensor_buffer_types",
+        "@litert//litert/cc/options:litert_cpu_options",
+        "@litert//litert/cc/options:litert_gpu_options",
+        "@litert//litert/cc/options:litert_qualcomm_options",
+    ] + select({
+        "//mediapipe/tasks:build_for_3p": [],
+        "//conditions:default": [
+            "@litert//litert/cc/options:litert_google_tensor_options",
+        ],
+    }) + select({
+        "//mediapipe:android": [
+            "//mediapipe/framework/formats:shared_fd",
+            "//mediapipe/framework/formats:tensor_fd_finished_func",
+            "//mediapipe/framework/formats:unique_fd",
+            "//mediapipe/util:sync_wait",
+        ],
+        # See the comment on :inference_calculator_litert.
+        ":platform_apple_with_gpu": [
+            "//mediapipe/gpu:MPPMetalHelper",
+            "@litert//tflite/delegates/gpu/common:shape",
+            "@litert//tflite/delegates/gpu/metal:metal_device",
+        ],
+        "//mediapipe/gpu/webgpu:use_webgpu": [
+            "//mediapipe/gpu/webgpu:webgpu_service",
+        ],
+        "//conditions:default": [],
+    }) + select({
+        "//mediapipe/gpu:disable_gpu": [],
+        "//conditions:default": [
+            "//mediapipe/gpu:gl_context",
+        ],
+    }),
+)
+
 cc_library_with_tflite(
     name = "tflite_delegate_ptr",
     hdrs = ["tflite_delegate_ptr.h"],
     tflite_deps = [
-        "@org_tensorflow//tensorflow/lite/c:c_api_types",
+        "@litert//tflite/c:c_api_types",
     ],
 )
 
@@ -730,9 +980,9 @@ cc_library_with_tflite(
         ":inference_io_mapper",
         ":inference_feedback_manager",
         "//mediapipe/util/tflite:tflite_model_loader",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite/c:c_api_types",
-        "@org_tensorflow//tensorflow/lite/c:common",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite/c:c_api_types",
+        "@litert//tflite/c:common",
     ],
     deps = [
         ":inference_calculator_utils",
@@ -742,14 +992,14 @@ cc_library_with_tflite(
         "//mediapipe/framework/api2:packet",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/container:flat_hash_set",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
-        "@org_tensorflow//tensorflow/lite:string_util",
-        "@org_tensorflow//tensorflow/lite:util",
-        "@org_tensorflow//tensorflow/lite/core/api:op_resolver",
+        "@litert//tflite:string_util",
+        "@litert//tflite:util",
+        "@litert//tflite/core/api:op_resolver",
     ],
 )
 
@@ -774,15 +1024,15 @@ cc_test(
         "//mediapipe/framework/api2:port",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:gtest_main",
-        "//mediapipe/framework/port:status",
         "//mediapipe/util/tflite:tflite_model_loader",
         "@com_google_absl//absl/functional:any_invocable",
         "@com_google_absl//absl/status",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite:util",
-        "@org_tensorflow//tensorflow/lite/core/api:op_resolver",
-        "@org_tensorflow//tensorflow/lite/delegates/xnnpack:xnnpack_delegate_hdrs_only",
-        "@org_tensorflow//tensorflow/lite/kernels:builtin_ops",
+        "@com_google_absl//absl/status:status_macros",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite:util",
+        "@litert//tflite/core/api:op_resolver",
+        "@litert//tflite/delegates/xnnpack:xnnpack_delegate_hdrs_only",
+        "@litert//tflite/kernels:builtin_ops",
     ],
 )
 
@@ -794,6 +1044,9 @@ cc_library(
     local_defines = select({
         ":force_cpu_inference": ["MEDIAPIPE_FORCE_CPU_INFERENCE=1"],
         "//conditions:default": ["MEDIAPIPE_FORCE_CPU_INFERENCE=0"],
+    }) + select({
+        "@litert//tflite:tflite_with_xnnpack_explicit_false": ["TFLITE_WITHOUT_XNNPACK"],
+        "//conditions:default": [],
     }),
     deps = [
         ":inference_calculator_interface",
@@ -804,17 +1057,19 @@ cc_library(
         "//mediapipe/framework:calculator_framework",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/time",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite/c:c_api_types",
-        "@org_tensorflow//tensorflow/lite/delegates/xnnpack:xnnpack_delegate",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite/c:c_api_types",
     ] + select({
+        "@litert//tflite:tflite_with_xnnpack_explicit_false": [],
+        "//conditions:default": ["@litert//tflite/delegates/xnnpack:xnnpack_delegate"],
+    }) + select({
         "//conditions:default": [],
-        "//mediapipe:android": ["@org_tensorflow//tensorflow/lite/delegates/nnapi:nnapi_delegate"],
+        "//mediapipe:android": ["@litert//tflite/delegates/nnapi:nnapi_delegate"],
     }),
     alwayslink = 1,
 )
@@ -829,21 +1084,21 @@ cc_library(
         "//mediapipe/framework:port",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/types:span",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite:string_util",
-        "@org_tensorflow//tensorflow/lite:type_to_tflitetype",
-        "@org_tensorflow//tensorflow/lite:util",
-        "@org_tensorflow//tensorflow/lite/c:common",
-        "@org_tensorflow//tensorflow/lite/core:framework",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite:string_util",
+        "@litert//tflite:type_to_tflitetype",
+        "@litert//tflite:util",
+        "@litert//tflite/c:common",
+        "@litert//tflite/core:framework",
     ] + select({
         "//mediapipe:emscripten": [],
         "//conditions:default": [
@@ -866,12 +1121,12 @@ cc_test(
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/types:span",
-        "@org_tensorflow//tensorflow/lite:framework_stable",
-        "@org_tensorflow//tensorflow/lite:string_util",
-        "@org_tensorflow//tensorflow/lite:util",
-        "@org_tensorflow//tensorflow/lite/c:common",
-        "@org_tensorflow//tensorflow/lite/kernels:cast_test_common",
-        "@org_tensorflow//tensorflow/lite/schema:schema_fbs",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite:string_util",
+        "@litert//tflite:util",
+        "@litert//tflite/c:common",
+        "@litert//tflite/kernels:cast_test_common",
+        "@litert//tflite/schema:schema_fbs",
     ],
 )
 
@@ -886,11 +1141,11 @@ cc_library(
         ":inference_io_mapper",
         "//mediapipe/framework/deps:file_path",
         "//mediapipe/framework/port:file_helpers",
-        "//mediapipe/framework/port:status",
         "//mediapipe/util/tflite:tflite_gpu_runner",
         "//mediapipe/util/tflite:tflite_model_loader",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:string_view",
     ],
@@ -910,11 +1165,11 @@ cc_library(
         "//mediapipe/framework:calculator_framework",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/time",
-        "@org_tensorflow//tensorflow/lite/delegates/xnnpack:xnnpack_delegate",
+        "@litert//tflite/delegates/xnnpack:xnnpack_delegate",
     ],
     alwayslink = 1,
 )
@@ -980,8 +1235,6 @@ cc_library(
         "//mediapipe/framework/formats:matrix",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
-        "//mediapipe/framework/port:statusor",
         "//mediapipe/gpu:gpu_origin_cc_proto",
         "//mediapipe/gpu:gpu_origin_utils",
         "//mediapipe/util:resource_util",
@@ -990,6 +1243,7 @@ cc_library(
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
@@ -1021,8 +1275,8 @@ cc_library(
         "//mediapipe/framework/formats:matrix",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
     ],
 )
@@ -1061,7 +1315,8 @@ cc_library(
     deps = [
         ":tensor_converter_gpu",
         "//mediapipe/framework:port",
-        "//mediapipe/framework/port:status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
     ] + select({
         "//mediapipe:apple": [],
         "//conditions:default": [
@@ -1106,13 +1361,14 @@ cc_library(
     }),
     deps = [
         "//mediapipe/framework:port",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
     ] + select({
         "//mediapipe:apple": [
             ":tensor_converter_calculator_gpu_deps",
             ":tensor_converter_gpu",
             "//mediapipe/framework/formats:tensor",
             "//mediapipe/framework/port:ret_check",
-            "//mediapipe/framework/port:status",
             "//third_party/apple_frameworks:MetalKit",
         ],
         "//conditions:default": [],
@@ -1127,7 +1383,8 @@ cc_library(
     deps = [
         ":tensor_converter_gpu",
         "//mediapipe/framework:port",
-        "//mediapipe/framework/port:status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
     ] + select({
         "//mediapipe:apple": [],
         "//conditions:default": [
@@ -1158,7 +1415,6 @@ cc_library(
         ":platform_apple_with_gpu": [
             "//mediapipe/gpu:MPPMetalHelper",
             "//mediapipe/gpu:MPPMetalUtil",
-            "//mediapipe/objc:mediapipe_framework_ios",
         ],
         # This setting is needed to allow bazel to build all targets on Mac with GPU disabled
         ":platform_apple_without_gpu": [],
@@ -1233,6 +1489,8 @@ cc_library(
         "//mediapipe/framework/port:ret_check",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/log:absl_log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/types:span",
     ] + selects.with_or({
@@ -1264,6 +1522,30 @@ cc_library(
     }),
 )
 
+cc_test(
+    name = "tensors_to_detections_calculator_test",
+    srcs = ["tensors_to_detections_calculator_test.cc"],
+    deps = [
+        ":tensors_to_detections_calculator",
+        ":tensors_to_detections_calculator_cc_proto",
+        "//mediapipe/framework/api3:contract",
+        "//mediapipe/framework/api3:function_runner",
+        "//mediapipe/framework/api3:graph",
+        "//mediapipe/framework/api3:node",
+        "//mediapipe/framework/api3:packet",
+        "//mediapipe/framework/api3:stream",
+        "//mediapipe/framework/formats:detection_cc_proto",
+        "//mediapipe/framework/formats:location_data_cc_proto",
+        "//mediapipe/framework/formats:tensor",
+        "//mediapipe/framework/port:gtest_main",
+        "//mediapipe/framework/port:status_matchers",
+        "@com_google_absl//absl/log:absl_check",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+    ],
+)
+
 mediapipe_proto_library(
     name = "tensors_to_landmarks_calculator_proto",
     srcs = ["tensors_to_landmarks_calculator.proto"],
@@ -1291,6 +1573,8 @@ cc_library(
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
         "@com_google_absl//absl/log:absl_check",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
     ],
     alwayslink = 1,
 )
@@ -1412,13 +1696,13 @@ cc_library(
         "//mediapipe/framework/formats:location",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "//mediapipe/util:label_map_cc_proto",
         "//mediapipe/util:label_map_util",
         "//mediapipe/util:resource_util",
         "@com_google_absl//absl/container:flat_hash_set",
         "@com_google_absl//absl/container:node_hash_map",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/strings:string_view",
         "@com_google_absl//absl/types:span",
@@ -1479,7 +1763,6 @@ cc_library(
         "//mediapipe/framework/formats:body_rig_cc_proto",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
     ],
     alwayslink = 1,
 )
@@ -1543,14 +1826,14 @@ cc_library(
         "//mediapipe/framework/formats:rect_cc_proto",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
-        "//mediapipe/framework/port:statusor",
         "//mediapipe/gpu:gpu_origin_cc_proto",
         "//mediapipe/gpu:gpu_origin_utils",
         "//mediapipe/gpu/webgpu:webgpu_check",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings:string_view",
     ] + select({
         "//mediapipe/gpu:disable_gpu": [],
@@ -1665,6 +1948,7 @@ cc_test(
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/memory",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/types:optional",
@@ -1688,7 +1972,8 @@ cc_library(
         ":image_to_tensor_utils",
         "//mediapipe/framework/formats:image",
         "//mediapipe/framework/formats:tensor",
-        "//mediapipe/framework/port:statusor",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
     ],
 )
 
@@ -1713,9 +1998,9 @@ cc_library(
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:opencv_core",
         "//mediapipe/framework/port:opencv_imgproc",
-        "//mediapipe/framework/port:status",
-        "//mediapipe/framework/port:statusor",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
     ],
 )
@@ -1731,10 +2016,10 @@ cc_library(
         "//mediapipe/framework/formats:frame_buffer",
         "//mediapipe/framework/formats:image",
         "//mediapipe/framework/formats:tensor",
-        "//mediapipe/framework/port:status",
         "//mediapipe/gpu:frame_buffer_view",
         "//mediapipe/util/frame_buffer:frame_buffer_util",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings:str_format",
     ],
@@ -1745,33 +2030,68 @@ cc_library(
     srcs = ["image_to_tensor_converter_gl_buffer.cc"],
     hdrs = ["image_to_tensor_converter_gl_buffer.h"],
     visibility = ["//visibility:private"],
-    deps = ["//mediapipe/framework:port"] + selects.with_or({
+    deps = [
+        "//mediapipe/framework:port",
+    ] + selects.with_or({
         "//mediapipe:emscripten": [],
         "//mediapipe:apple": [],
         "//conditions:default": [
             ":image_to_tensor_converter",
             ":image_to_tensor_converter_gl_utils",
             ":image_to_tensor_utils",
+            "@com_google_absl//absl/log:absl_log",
+            "@com_google_absl//absl/status",
+            "@com_google_absl//absl/status:status_macros",
             "@com_google_absl//absl/strings",
             "//mediapipe/framework:calculator_framework",
             "//mediapipe/framework/formats:rect_cc_proto",
             "//mediapipe/framework/formats:tensor",
             "//mediapipe/framework/port:ret_check",
-            "//mediapipe/framework/port:status",
-            "//mediapipe/framework/port:statusor",
+            "@com_google_absl//absl/status:statusor",
             "//mediapipe/gpu:gl_calculator_helper",
             "//mediapipe/framework/formats:image",
             "//mediapipe/gpu:gpu_buffer_format",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/common:shape",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/common:types",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl:command_queue",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl:gl_buffer",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl:gl_call",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl:gl_texture",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl:request_gpu_info",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl:variable",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl/converters:util",
+            "@litert//tflite/delegates/gpu/common:shape",
+            "@litert//tflite/delegates/gpu/common:types",
+            "@litert//tflite/delegates/gpu/gl:command_queue",
+            "@litert//tflite/delegates/gpu/gl:gl_buffer",
+            "@litert//tflite/delegates/gpu/gl:gl_call",
+            "@litert//tflite/delegates/gpu/gl:gl_texture",
+            "@litert//tflite/delegates/gpu/gl:request_gpu_info",
+            "@litert//tflite/delegates/gpu/gl:variable",
+            "@litert//tflite/delegates/gpu/gl/converters:util",
         ],
+    }),
+)
+
+# Tests the Metal converter, see the file comment for what is (not) covered.
+mediapipe_cc_test(
+    name = "image_to_tensor_calculator_metal_test",
+    srcs = ["image_to_tensor_calculator_metal_test.cc"],
+    platforms = ["ios"],
+    deps = [
+        ":image_to_tensor_calculator",
+        ":image_to_tensor_calculator_cc_proto",
+        "//mediapipe/framework:calculator_framework",
+        "//mediapipe/framework:port",
+        "//mediapipe/framework/formats:image_frame",
+        "//mediapipe/framework/formats:rect_cc_proto",
+        "//mediapipe/framework/formats:tensor",
+        "//mediapipe/framework/port:gtest_main",
+        "//mediapipe/framework/port:ret_check",
+        "//mediapipe/framework/port:status_matchers",
+        "//mediapipe/framework/tool:sink",
+        "//mediapipe/gpu:gpu_buffer",
+        "//mediapipe/util:image_test_utils",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+    ] + select({
+        "//mediapipe:apple": [
+            "//mediapipe/objc:CFHolder",
+            "//mediapipe/objc:util",
+        ],
+        "//conditions:default": [],
     }),
 )
 
@@ -1780,7 +2100,9 @@ cc_library(
     srcs = ["image_to_tensor_converter_gl_texture.cc"],
     hdrs = ["image_to_tensor_converter_gl_texture.h"],
     visibility = ["//mediapipe/gpu/webgpu:__subpackages__"],
-    deps = ["//mediapipe/framework:port"] + select({
+    deps = [
+        "//mediapipe/framework:port",
+    ] + select({
         "//mediapipe/gpu:disable_gpu": [],
         "//conditions:default": [
             ":image_to_tensor_converter",
@@ -1790,12 +2112,13 @@ cc_library(
             "//mediapipe/framework/formats:image",
             "//mediapipe/framework/formats:tensor",
             "//mediapipe/framework/port:ret_check",
-            "//mediapipe/framework/port:status",
-            "//mediapipe/framework/port:statusor",
             "//mediapipe/gpu:gl_calculator_helper",
             "//mediapipe/gpu:gl_simple_shaders",
             "//mediapipe/gpu:shader_util",
             "@com_google_absl//absl/log:absl_log",
+            "@com_google_absl//absl/status",
+            "@com_google_absl//absl/status:status_macros",
+            "@com_google_absl//absl/status:statusor",
             "@com_google_absl//absl/strings",
         ],
     }),
@@ -1809,10 +2132,9 @@ cc_library(
     deps = ["//mediapipe/framework:port"] + select({
         "//mediapipe/gpu:disable_gpu": [],
         "//conditions:default": [
-            "//mediapipe/framework/port:status",
-            "//mediapipe/framework/port:statusor",
             "//mediapipe/gpu:gl_base",
             "//mediapipe/gpu:gl_context",
+            "@com_google_absl//absl/status:statusor",
         ],
     }),
 )
@@ -1836,7 +2158,9 @@ cc_library(
         "//conditions:default": [],
     }),
     visibility = ["//visibility:private"],
-    deps = ["//mediapipe/framework:port"] + select({
+    deps = [
+        "//mediapipe/framework:port",
+    ] + select({
         "//mediapipe:apple": [
             ":image_to_tensor_converter",
             ":image_to_tensor_utils",
@@ -1844,13 +2168,16 @@ cc_library(
             "//mediapipe/framework/formats:image",
             "//mediapipe/framework/formats:tensor",
             "//mediapipe/framework/port:ret_check",
-            "//mediapipe/framework/port:status",
-            "//mediapipe/framework/port:statusor",
             "//mediapipe/gpu:MPPMetalHelper",
             "//mediapipe/gpu:gpu_buffer_format",
+            "@com_google_absl//absl/log:absl_log",
+            "@com_google_absl//absl/status",
+            "@com_google_absl//absl/status:status_macros",
+            "@com_google_absl//absl/status:statusor",
             "@com_google_absl//absl/strings",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/common:shape",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/common:types",
+            "@com_google_absl//absl/strings:string_view",
+            "@litert//tflite/delegates/gpu/common:shape",
+            "@litert//tflite/delegates/gpu/common:types",
         ],
         "//conditions:default": [],
     }),
@@ -1878,10 +2205,9 @@ cc_library(
         "//mediapipe/framework/formats:rect_cc_proto",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
-        "//mediapipe/framework/port:statusor",
         "//mediapipe/gpu:gpu_origin_cc_proto",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/types:optional",
     ] + select({
@@ -1894,12 +2220,12 @@ cc_test(
     name = "image_to_tensor_utils_test",
     srcs = ["image_to_tensor_utils_test.cc"],
     deps = [
-        ":image_to_tensor_calculator_cc_proto",
         ":image_to_tensor_utils",
         "//mediapipe/framework/formats:rect_cc_proto",
+        "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/framework/port:parse_text_proto",
-        "//mediapipe/framework/port:status",
+        "@com_google_absl//absl/status",
     ],
 )
 
@@ -1946,10 +2272,10 @@ cc_library(
         "//mediapipe/framework/formats:image",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "//mediapipe/util:resource_util",
         "@com_google_absl//absl/status",
-        "@org_tensorflow//tensorflow/lite:framework",
+        "@com_google_absl//absl/status:status_macros",
+        "@litert//tflite:framework",
     ] + select({
         "//mediapipe/gpu:disable_gpu": [],
         "//conditions:default": [":tensors_to_segmentation_calculator_gpu_deps"],
@@ -1996,8 +2322,9 @@ cc_library(
         "//mediapipe/framework:calculator_framework",
         "//mediapipe/framework:port",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "//mediapipe/gpu:gpu_origin_cc_proto",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
     ] + selects.with_or({
         "//mediapipe/gpu:disable_gpu": [],
@@ -2014,6 +2341,7 @@ cc_test(
         ":tensors_to_segmentation_utils",
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/framework/port:status_matchers",
+        "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:statusor",
     ],
 )
@@ -2045,8 +2373,8 @@ cc_library(
         "//mediapipe/framework/port:opencv_core",
         "//mediapipe/framework/port:opencv_imgproc",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
     ],
 )
@@ -2058,6 +2386,7 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         "//mediapipe/framework:port",
+        "@com_google_absl//absl/status:status_macros",
     ] + select({
         "//mediapipe/gpu:disable_gpu": [],
         "//conditions:default": [
@@ -2069,7 +2398,6 @@ cc_library(
             "//mediapipe/framework/formats:image",
             "//mediapipe/framework/formats:tensor",
             "//mediapipe/framework/port:ret_check",
-            "//mediapipe/framework/port:status",
             "//mediapipe/gpu:gl_base_hdr",
             "//mediapipe/gpu:gl_calculator_helper",
             "//mediapipe/gpu:gl_simple_shaders",
@@ -2100,6 +2428,7 @@ cc_library(
             ":tensors_to_segmentation_utils",
             "@com_google_absl//absl/memory",
             "@com_google_absl//absl/status",
+            "@com_google_absl//absl/status:status_macros",
             "@com_google_absl//absl/status:statusor",
             "@com_google_absl//absl/strings",
             "@com_google_absl//absl/strings:str_format",
@@ -2108,7 +2437,6 @@ cc_library(
             "//mediapipe/framework/formats:image",
             "//mediapipe/framework/formats:tensor",
             "//mediapipe/framework/port:ret_check",
-            "//mediapipe/framework/port:status",
             "//mediapipe/gpu:gpu_origin_cc_proto",
             "//mediapipe/gpu:gpu_origin_utils",
             "//mediapipe/gpu:gl_base_hdr",
@@ -2117,12 +2445,12 @@ cc_library(
             "//mediapipe/gpu:gpu_buffer",
             "//mediapipe/gpu:gpu_buffer_format",
             "//mediapipe/gpu:shader_util",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl:gl_program",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl:gl_shader",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl:gl_texture",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/gl/converters:util",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/common:data_type",
-            "@org_tensorflow//tensorflow/lite/delegates/gpu/common:types",
+            "@litert//tflite/delegates/gpu/gl:gl_program",
+            "@litert//tflite/delegates/gpu/gl:gl_shader",
+            "@litert//tflite/delegates/gpu/gl:gl_texture",
+            "@litert//tflite/delegates/gpu/gl/converters:util",
+            "@litert//tflite/delegates/gpu/common:data_type",
+            "@litert//tflite/delegates/gpu/common:types",
         ],
     }),
 )
@@ -2141,6 +2469,7 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         "//mediapipe/framework:port",
+        "@com_google_absl//absl/status:status_macros",
     ] + selects.with_or({
         ":gpu_inference_disabled": [],
         ":platform_apple_with_gpu": [
@@ -2157,14 +2486,13 @@ cc_library(
             "//mediapipe/framework/formats:image",
             "//mediapipe/framework/formats:tensor",
             "//mediapipe/framework/port:ret_check",
-            "//mediapipe/framework/port:status",
             "//mediapipe/gpu:gl_calculator_helper",
             "//mediapipe/gpu:gl_simple_shaders",
             "//mediapipe/gpu:gpu_origin_cc_proto",
             "//mediapipe/gpu:gpu_origin_utils",
             "//mediapipe/gpu:shader_util",
             "//mediapipe/util:resource_util",
-            "@org_tensorflow//tensorflow/lite:framework",
+            "@litert//tflite:framework",
         ],
         "//conditions:default": [],
     }),
@@ -2291,10 +2619,10 @@ cc_library(
         "//mediapipe/framework/api2:port",
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
     ],
     alwayslink = 1,
 )
@@ -2314,8 +2642,8 @@ cc_test(
         "//mediapipe/framework/formats:tensor",
         "//mediapipe/framework/port:gtest_main",
         "//mediapipe/framework/port:parse_text_proto",
-        "//mediapipe/framework/port:status",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
     ],

@@ -39,6 +39,16 @@ struct ImageSegmenterResult {
   std::vector<float> quality_scores;
 };
 
+namespace internal {
+
+// Normalizes a float32 (`VEC32F1`) category mask with values in [0.0, 1.0]
+// (produced by GPU postprocessing as `class_index / 255.0`) to a uint8
+// (`GRAY8`) mask using nearest-integer rounding. Returns `mask` unchanged for
+// all other formats or empty frames.
+Image NormalizeCategoryMaskToGray8(const Image& mask);
+
+}  // namespace internal
+
 }  // namespace image_segmenter
 }  // namespace vision
 }  // namespace tasks

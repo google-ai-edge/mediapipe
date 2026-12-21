@@ -19,10 +19,10 @@
 #include <tuple>
 #include <utility>
 
-#include "absl/functional/any_invocable.h"
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
-#include "absl/strings/string_view.h"
+#include "absl/functional/any_invocable.h"  // from @com_google_absl
+#include "absl/status/status.h"             // from @com_google_absl
+#include "absl/status/statusor.h"           // from @com_google_absl
+#include "absl/strings/string_view.h"       // from @com_google_absl
 #include "mediapipe/calculators/core/pass_through_calculator.h"
 #include "mediapipe/framework/api3/any.h"
 #include "mediapipe/framework/api3/calculator.h"
@@ -34,7 +34,6 @@
 #include "mediapipe/framework/api3/packet.h"
 #include "mediapipe/framework/api3/side_packet.h"
 #include "mediapipe/framework/api3/stream.h"
-#include "mediapipe/framework/calculator.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/graph_service.h"
 #include "mediapipe/framework/port/gmock.h"
@@ -493,6 +492,37 @@ TEST(FunctionRunnerTest, ReturnsCorrectFailureStatus) {
   EXPECT_THAT(runner.Run(MakePacket<int>(0)),
               StatusIs(absl::StatusCode::kUnimplemented,
                        testing::HasSubstr("unimplemented is expected")));
+}
+
+struct OpenFailingNode : Node<"OpenFailingNode"> {
+  template <typename S>
+  struct Contract {
+    Input<S, int> tick{"TICK"};
+    Output<S, int> output{"UNUSED"};
+  };
+};
+
+class OpenFailingNodeImpl
+    : public Calculator<OpenFailingNode, OpenFailingNodeImpl> {
+ public:
+  absl::Status Open(CalculatorContext<OpenFailingNode>& cc) final {
+    return absl::FailedPreconditionError("open failure is expected");
+  }
+
+  absl::Status Process(CalculatorContext<OpenFailingNode>& cc) final {
+    return absl::OkStatus();
+  }
+};
+
+TEST(FunctionRunnerTest, ReturnsFailureStatusWhenCalculatorOpenFails) {
+  EXPECT_THAT(
+      Runner::For([](GenericGraph& graph, Stream<int> tick) -> Stream<int> {
+        auto& node = graph.AddNode<OpenFailingNode>();
+        node.tick.Set(tick);
+        return node.output.Get();
+      }).Create(),
+      StatusIs(absl::StatusCode::kFailedPrecondition,
+               testing::HasSubstr("open failure is expected")));
 }
 
 struct TimestampBoundNode : Node<"TimestampBoundNode"> {

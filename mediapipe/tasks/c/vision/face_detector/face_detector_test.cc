@@ -20,17 +20,17 @@ limitations under the License.
 #include <memory>
 #include <string>
 
-#include "absl/flags/flag.h"
-#include "absl/strings/string_view.h"
-#include "absl/synchronization/blocking_counter.h"
-#include "absl/time/clock.h"
-#include "absl/time/time.h"
+#include "absl/flags/flag.h"           // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
+#include "absl/time/clock.h"           // from @com_google_absl
+#include "absl/time/time.h"            // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
 #include "mediapipe/tasks/c/components/containers/detection_result.h"
 #include "mediapipe/tasks/c/components/containers/keypoint.h"
 #include "mediapipe/tasks/c/components/containers/rect.h"
+#include "mediapipe/tasks/c/core/base_options.h"
 #include "mediapipe/tasks/c/core/common.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
 #include "mediapipe/tasks/c/vision/core/image.h"
@@ -45,6 +45,7 @@ using ::mediapipe::tasks::vision::core::ScopedMpImage;
 
 constexpr char kTestDataDirectory[] = "/mediapipe/tasks/testdata/vision/";
 constexpr char kModelName[] = "face_detection_short_range.tflite";
+constexpr char kFullRangeModelName[] = "face_detection_full_range.tflite";
 constexpr char kImageFile[] = "portrait.jpg";
 constexpr char kImageRotatedFile[] = "portrait_rotated.jpg";
 constexpr int kPixelDiffTolerance = 5;
@@ -54,36 +55,43 @@ constexpr int kKeypointCount = 2;
 constexpr int kSleepBetweenFramesMilliseconds = 100;
 
 // Expected results for portrait.jpg
-const NormalizedKeypoint kExpectedKeypoints[] = {
+const MpNormalizedKeypoint kExpectedKeypoints[] = {
     {0.4432f, 0.1792f, nullptr, 0},
     {0.5609f, 0.1800f, nullptr, 0},
 };
-constexpr MPRect kExpectedBoundingBox = {283, 115, 349, 517};
+constexpr MpRect kExpectedBoundingBox = {283, 115, 349, 517};
+
+// Expected results for portrait.jpg with full-range model.
+const MpNormalizedKeypoint kExpectedFullRangeKeypoints[] = {
+    {0.4397f, 0.1741f, nullptr, 0},
+    {0.5509f, 0.1747f, nullptr, 0},
+};
+constexpr MpRect kExpectedFullRangeBoundingBox = {290, 110, 338, 518};
 
 // Expected results for portrait_rotated.jpg
-const NormalizedKeypoint kExpectedRotatedKeypoints[] = {
+const MpNormalizedKeypoint kExpectedRotatedKeypoints[] = {
     {0.82075f, 0.44679f, nullptr, 0},
     {0.81965f, 0.56261f, nullptr, 0},
 };
-constexpr MPRect kExpectedRotatedBoundingBox = {674, 283, 519, 910};
+constexpr MpRect kExpectedRotatedBoundingBox = {674, 283, 519, 910};
 
 std::string GetFullPath(absl::string_view file_name) {
   return JoinPath("./", kTestDataDirectory, file_name);
 }
 
-// Creates a Detection object with the given bounding box and keypoints.
-Detection CreateExpectedDetection(const MPRect& bounding_box,
-                                  const NormalizedKeypoint* keypoints,
-                                  uint32_t keypoints_count) {
+// Creates a MpDetection object with the given bounding box and keypoints.
+MpDetection CreateExpectedDetection(const MpRect& bounding_box,
+                                    const MpNormalizedKeypoint* keypoints,
+                                    uint32_t keypoints_count) {
   return {/* categories= */ nullptr,
           /* categories_count= */ 0,
           /* bounding_box= */ bounding_box,
-          /* keypoints= */ const_cast<NormalizedKeypoint*>(keypoints),
+          /* keypoints= */ const_cast<MpNormalizedKeypoint*>(keypoints),
           /* keypoints_count= */ keypoints_count};
 }
 
-void AssertFaceDetectorResult(const FaceDetectorResult* result,
-                              const Detection& expected_detection,
+void AssertFaceDetectorResult(const MpFaceDetectorResult* result,
+                              const MpDetection& expected_detection,
                               const int pixel_diff_tolerance,
                               const float keypoint_error_threshold) {
   ASSERT_NE(result, nullptr);
@@ -107,9 +115,9 @@ TEST(FaceDetectorTest, ImageModeTest) {
   const auto image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
-  FaceDetectorOptions options = {
+  MpFaceDetectorOptions options = {
       .base_options = {.model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::IMAGE,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
       .min_detection_confidence = 0.5,
       .min_suppression_threshold = 0.5,
   };
@@ -119,14 +127,47 @@ TEST(FaceDetectorTest, ImageModeTest) {
             kMpOk);
   EXPECT_NE(detector, nullptr);
 
-  FaceDetectorResult result;
+  MpFaceDetectorResult result;
   EXPECT_EQ(MpFaceDetectorDetectImage(detector, image.get(),
                                       /* image_processing_options */ nullptr,
                                       &result, /* error_msg= */ nullptr),
             kMpOk);
 
-  Detection expected_detection = CreateExpectedDetection(
+  MpDetection expected_detection = CreateExpectedDetection(
       kExpectedBoundingBox, kExpectedKeypoints, kKeypointCount);
+
+  AssertFaceDetectorResult(&result, expected_detection, kPixelDiffTolerance,
+                           kKeypointErrorThreshold);
+
+  MpFaceDetectorCloseResult(&result);
+  EXPECT_EQ(MpFaceDetectorClose(detector, /* error_msg= */ nullptr), kMpOk);
+}
+
+TEST(FaceDetectorTest, FullRangeImageModeTest) {
+  const auto image = GetImage(GetFullPath(kImageFile));
+
+  const std::string model_path = GetFullPath(kFullRangeModelName);
+  MpFaceDetectorOptions options = {
+      .base_options = {.model_asset_path = model_path.c_str()},
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
+      .min_detection_confidence = 0.5,
+      .min_suppression_threshold = 0.5,
+  };
+
+  MpFaceDetectorPtr detector;
+  EXPECT_EQ(MpFaceDetectorCreate(&options, &detector, /* error_msg= */ nullptr),
+            kMpOk);
+  EXPECT_NE(detector, nullptr);
+
+  MpFaceDetectorResult result;
+  EXPECT_EQ(MpFaceDetectorDetectImage(detector, image.get(),
+                                      /* image_processing_options */ nullptr,
+                                      &result, /* error_msg= */ nullptr),
+            kMpOk);
+
+  MpDetection expected_detection =
+      CreateExpectedDetection(kExpectedFullRangeBoundingBox,
+                              kExpectedFullRangeKeypoints, kKeypointCount);
 
   AssertFaceDetectorResult(&result, expected_detection, kPixelDiffTolerance,
                            kKeypointErrorThreshold);
@@ -139,9 +180,9 @@ TEST(FaceDetectorTest, ImageModeWithRotationTest) {
   const auto image = GetImage(GetFullPath(kImageRotatedFile));
 
   const std::string model_path = GetFullPath(kModelName);
-  FaceDetectorOptions options = {
+  MpFaceDetectorOptions options = {
       .base_options = {.model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::IMAGE,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
       .min_detection_confidence = 0.5,
       .min_suppression_threshold = 0.5,
   };
@@ -151,17 +192,17 @@ TEST(FaceDetectorTest, ImageModeWithRotationTest) {
             kMpOk);
   EXPECT_NE(detector, nullptr);
 
-  ImageProcessingOptions image_processing_options;
+  MpImageProcessingOptions image_processing_options;
   image_processing_options.has_region_of_interest = 0;
   image_processing_options.rotation_degrees = -90;
 
-  FaceDetectorResult result;
+  MpFaceDetectorResult result;
   EXPECT_EQ(MpFaceDetectorDetectImage(detector, image.get(),
                                       &image_processing_options, &result,
                                       /* error_msg= */ nullptr),
             kMpOk);
 
-  Detection expected_detection = CreateExpectedDetection(
+  MpDetection expected_detection = CreateExpectedDetection(
       kExpectedRotatedBoundingBox, kExpectedRotatedKeypoints, kKeypointCount);
   AssertFaceDetectorResult(&result, expected_detection, kPixelDiffTolerance,
                            kKeypointErrorThreshold);
@@ -174,9 +215,9 @@ TEST(FaceDetectorTest, VideoModeTest) {
   const auto image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
-  FaceDetectorOptions options = {
+  MpFaceDetectorOptions options = {
       .base_options = {.model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::VIDEO,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_VIDEO,
       .min_detection_confidence = 0.5,
       .min_suppression_threshold = 0.5,
   };
@@ -186,10 +227,10 @@ TEST(FaceDetectorTest, VideoModeTest) {
             kMpOk);
   EXPECT_NE(detector, nullptr);
 
-  Detection expected_detection = CreateExpectedDetection(
+  MpDetection expected_detection = CreateExpectedDetection(
       kExpectedBoundingBox, kExpectedKeypoints, kKeypointCount);
   for (int i = 0; i < kIterations; ++i) {
-    FaceDetectorResult result;
+    MpFaceDetectorResult result;
     EXPECT_EQ(
         MpFaceDetectorDetectForVideo(detector, image.get(),
                                      /* image_processing_options */ nullptr, i,
@@ -204,53 +245,50 @@ TEST(FaceDetectorTest, VideoModeTest) {
 
 // A structure to support LiveStreamModeTest below. This structure holds a
 // static method `Fn` for a callback function of C API. A `static` qualifier
-// allows to take an address of the method to follow API style. Another static
-// struct member is `last_timestamp` that is used to verify that current
-// timestamp is greater than the previous one.
+// allows to take an address of the method to follow API style. An instance of
+// the structure is passed to the callback as `user_data`. Its member
+// `last_timestamp` is used to verify that current timestamp is greater than
+// the previous one.
 struct LiveStreamModeCallback {
-  static int64_t last_timestamp;
-  static absl::BlockingCounter* blocking_counter;
-  static void Fn(MpStatus status, const FaceDetectorResult* detector_result,
+  int64_t last_timestamp = -1;
+  static void Fn(void* user_data, MpStatus status, const char* error_msg,
+                 const MpFaceDetectorResult* detector_result,
                  const MpImagePtr image, int64_t timestamp) {
+    auto* self = reinterpret_cast<LiveStreamModeCallback*>(user_data);
+    ASSERT_NE(self, nullptr);
     ASSERT_EQ(status, kMpOk);
+    EXPECT_EQ(error_msg, nullptr);
     ASSERT_NE(detector_result, nullptr);
-    Detection expected_detection = CreateExpectedDetection(
+    MpDetection expected_detection = CreateExpectedDetection(
         kExpectedBoundingBox, kExpectedKeypoints, kKeypointCount);
     AssertFaceDetectorResult(detector_result, expected_detection,
                              kPixelDiffTolerance, kKeypointErrorThreshold);
     EXPECT_GT(MpImageGetWidth(image), 0);
     EXPECT_GT(MpImageGetHeight(image), 0);
-    EXPECT_GT(timestamp, last_timestamp);
-    ++last_timestamp;
-
-    if (blocking_counter) {
-      blocking_counter->DecrementCount();
-    }
+    EXPECT_GT(timestamp, self->last_timestamp);
+    self->last_timestamp = timestamp;
   }
 };
-int64_t LiveStreamModeCallback::last_timestamp = -1;
-absl::BlockingCounter* LiveStreamModeCallback::blocking_counter = nullptr;
 
 TEST(FaceDetectorTest, LiveStreamModeTest) {
   const auto image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
 
-  FaceDetectorOptions options = {
+  LiveStreamModeCallback callback;
+  MpFaceDetectorOptions options = {
       .base_options = {.model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::LIVE_STREAM,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_LIVE_STREAM,
       .min_detection_confidence = 0.5,
       .min_suppression_threshold = 0.5,
       .result_callback = LiveStreamModeCallback::Fn,
+      .result_callback_user_data = &callback,
   };
 
   MpFaceDetectorPtr detector;
   EXPECT_EQ(MpFaceDetectorCreate(&options, &detector, /* error_msg= */ nullptr),
             kMpOk);
   EXPECT_NE(detector, nullptr);
-
-  absl::BlockingCounter counter(kIterations);
-  LiveStreamModeCallback::blocking_counter = &counter;
 
   for (int i = 0; i < kIterations; ++i) {
     EXPECT_EQ(MpFaceDetectorDetectAsync(detector, image.get(),
@@ -261,23 +299,19 @@ TEST(FaceDetectorTest, LiveStreamModeTest) {
     absl::SleepFor(absl::Milliseconds(kSleepBetweenFramesMilliseconds));
   }
 
-  // Wait for all callbacks to be invoked.
-  counter.Wait();
-  LiveStreamModeCallback::blocking_counter = nullptr;
-
   EXPECT_EQ(MpFaceDetectorClose(detector, /* error_msg= */ nullptr), kMpOk);
 
   // Due to the flow limiter, the total of outputs might be smaller than the
   // number of iterations.
-  EXPECT_LE(LiveStreamModeCallback::last_timestamp, kIterations);
-  EXPECT_GT(LiveStreamModeCallback::last_timestamp, 0);
+  EXPECT_LE(callback.last_timestamp, kIterations);
+  EXPECT_GE(callback.last_timestamp, 0);
 }
 
 TEST(FaceDetectorTest, InvalidArgumentHandling) {
   // It is an error to set neither the asset buffer nor the path.
-  FaceDetectorOptions options = {
+  MpFaceDetectorOptions options = {
       .base_options = {.model_asset_path = nullptr},
-      .running_mode = RunningMode::IMAGE,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
       .min_detection_confidence = 0.5,
       .min_suppression_threshold = 0.5,
   };

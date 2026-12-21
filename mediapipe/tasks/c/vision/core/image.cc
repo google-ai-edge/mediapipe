@@ -14,34 +14,50 @@
 
 #include "mediapipe/tasks/c/vision/core/image.h"
 
+#include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "absl/log/absl_log.h"
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
-#include "absl/strings/str_format.h"
+#include "absl/status/status.h"        // from @com_google_absl
+#include "absl/status/statusor.h"      // from @com_google_absl
+#include "absl/strings/str_format.h"   // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
+#include "exif.h"                      // from @easyexif
+#include "mediapipe/framework/deps/file_helpers.h"
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_frame.h"
+#include "mediapipe/framework/formats/image_header_util.h"
+#include "mediapipe/tasks/c/core/common.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
 #include "mediapipe/tasks/c/core/mp_status_converter.h"
 #include "mediapipe/tasks/c/vision/core/image_frame_util.h"
-#include "stb_image.h"
+#include "stb_image.h"  // from @stblib
 
 namespace {
+
+// EXIF orientation values (1-8)
+constexpr uint16_t kExifOrientationNormal = 1;
+constexpr uint16_t kExifOrientationMirrorHorizontal = 2;
+constexpr uint16_t kExifOrientationRotate180 = 3;
+constexpr uint16_t kExifOrientationMirrorVertical = 4;
+constexpr uint16_t kExifOrientationMirrorHorizontalRotate270CW = 5;
+constexpr uint16_t kExifOrientationRotate90CW = 6;
+constexpr uint16_t kExifOrientationMirrorHorizontalRotate90CW = 7;
+constexpr uint16_t kExifOrientationRotate270CW = 8;
 
 using ::mediapipe::Image;
 using ::mediapipe::ImageFormat;
 using ::mediapipe::ImageFrame;
 using ::mediapipe::tasks::c::core::HandleStatus;
 using ::mediapipe::tasks::vision::core::GetCachedContiguousDataAttr;
+using ::mediapipe::tasks::vision::core::GetReadOnlyImageFrame;
 using ::mediapipe::tasks::vision::core::GetValue;
-
-using ImageFrameSharedPtr = std::shared_ptr<ImageFrame>;
 
 // Converts C enum to C++ enum.
 ImageFormat::Format ToCppImageFormat(MpImageFormat format) {
@@ -139,14 +155,28 @@ absl::StatusOr<ImageFormat::Format> GetImageFormatFromChannels(int channels) {
   }
 }
 
-ImageFrameSharedPtr GetImageFrameSharedPtr(MpImagePtr image) {
-  return image->image.GetImageFrameSharedPtr();
+// Returns the ImageFormat of `image`, avoiding a GPU->CPU readback when the
+// format is already known from the underlying GpuBuffer metadata.
+ImageFormat::Format GetImageFormat(const MpImagePtr image) {
+  if (!image || !image->image) {
+    return ImageFormat::UNKNOWN;
+  }
+  const ImageFormat::Format format = image->image.image_format();
+  if (format != ImageFormat::UNKNOWN) {
+    return format;
+  }
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return (frame && !frame->IsEmpty()) ? frame->Format() : ImageFormat::UNKNOWN;
 }
 
 absl::Status ValidateDimensions(const MpImagePtr image, int pos_size) {
+  const std::shared_ptr<const ImageFrame> image_frame =
+      GetReadOnlyImageFrame(image);
+  if (!image_frame || image_frame->IsEmpty()) {
+    return absl::InvalidArgumentError("ImageFrame is unallocated.");
+  }
   if (pos_size != 3 &&
-      !(pos_size == 2 &&
-        GetImageFrameSharedPtr(image)->NumberOfChannels() == 1)) {
+      !(pos_size == 2 && image_frame->NumberOfChannels() == 1)) {
     return absl::InvalidArgumentError(absl::StrFormat(
         "Invalid index dimension: %d (expected 2 or 3)", pos_size));
   }
@@ -191,6 +221,99 @@ absl::Status CreateMpImageInternal(MpImageFormat format, int width, int height,
   image->image = Image(std::move(image_frame));
   *out = image.release();
   return absl::OkStatus();
+}
+
+// Applies EXIF orientation to the loaded image bytes directly writing to a
+// Creates an ImageFrame from loaded pixel data, applying EXIF orientation.
+// If orientation <= 1, wraps the loaded stbi pixel data zero-copy and uses
+// stbi_image_free deleter. If orientation > 1, creates a new aligned
+// ImageFrame, rotates the pixels from the loaded data, and frees the original
+// loaded data.
+std::shared_ptr<ImageFrame> CreateImageFrameWithOrientation(
+    unsigned char* image_data, int width, int height, int channels,
+    ImageFormat::Format format, uint16_t orientation) {
+  if (orientation <= kExifOrientationNormal ||
+      orientation > kExifOrientationRotate270CW) {
+    return std::make_shared<ImageFrame>(format, width, height, channels * width,
+                                        image_data, stbi_image_free);
+  }
+
+  int dest_width = width;
+  int dest_height = height;
+  if (orientation >= kExifOrientationMirrorHorizontalRotate270CW &&
+      orientation <= kExifOrientationRotate270CW) {
+    dest_width = height;
+    dest_height = width;
+  }
+
+  auto image = std::make_shared<ImageFrame>(
+      format, dest_width, dest_height, ImageFrame::kDefaultAlignmentBoundary);
+
+  unsigned char* dest_data = image->MutablePixelData();
+  int dest_width_step = image->WidthStep();
+
+  // Helper lambda to abstract pixel copying with width step / row stride
+  auto copy_pixel = [&](int dest_x, int dest_y, int src_x, int src_y) {
+    std::memcpy(&dest_data[dest_y * dest_width_step + dest_x * channels],
+                &image_data[(src_y * width + src_x) * channels], channels);
+  };
+
+  switch (orientation) {
+    case kExifOrientationMirrorHorizontal:
+      for (int y = 0; y < dest_height; ++y) {
+        for (int x = 0; x < dest_width; ++x) {
+          copy_pixel(x, y, width - 1 - x, y);
+        }
+      }
+      break;
+    case kExifOrientationRotate180:
+      for (int y = 0; y < dest_height; ++y) {
+        for (int x = 0; x < dest_width; ++x) {
+          copy_pixel(x, y, width - 1 - x, height - 1 - y);
+        }
+      }
+      break;
+    case kExifOrientationMirrorVertical:
+      for (int y = 0; y < dest_height; ++y) {
+        std::memcpy(&dest_data[y * dest_width_step],
+                    &image_data[(height - 1 - y) * width * channels],
+                    dest_width * channels);
+      }
+      break;
+    case kExifOrientationMirrorHorizontalRotate270CW:
+      for (int y = 0; y < dest_height; ++y) {
+        for (int x = 0; x < dest_width; ++x) {
+          copy_pixel(x, y, y, x);
+        }
+      }
+      break;
+    case kExifOrientationRotate90CW:
+      for (int y = 0; y < dest_height; ++y) {
+        for (int x = 0; x < dest_width; ++x) {
+          copy_pixel(x, y, y, height - 1 - x);
+        }
+      }
+      break;
+    case kExifOrientationMirrorHorizontalRotate90CW:
+      for (int y = 0; y < dest_height; ++y) {
+        for (int x = 0; x < dest_width; ++x) {
+          copy_pixel(x, y, width - 1 - y, height - 1 - x);
+        }
+      }
+      break;
+    case kExifOrientationRotate270CW:
+      for (int y = 0; y < dest_height; ++y) {
+        for (int x = 0; x < dest_width; ++x) {
+          copy_pixel(x, y, width - 1 - y, x);
+        }
+      }
+      break;
+    default:
+      break;
+  }
+
+  stbi_image_free(image_data);
+  return image;
 }
 
 }  // namespace
@@ -266,25 +389,46 @@ MP_EXPORT MpStatus MpImageCreateFromFloatData(
 
 MP_EXPORT MpStatus MpImageCreateFromFile(const char* file_name, MpImagePtr* out,
                                          char** error_msg) {
+  if (!file_name) {
+    return HandleStatus(absl::InvalidArgumentError("File name is null"),
+                        error_msg);
+  }
+  std::string file_contents;
+  absl::Status file_status = ::mediapipe::file::GetContents(
+      file_name, &file_contents, /*read_as_binary=*/true);
+  if (!file_status.ok()) {
+    return HandleStatus(file_status, error_msg);
+  }
+
+  if (!::mediapipe::IsSupportedImageHeader(
+          reinterpret_cast<const uint8_t*>(file_contents.data()),
+          file_contents.size())) {
+    return HandleStatus(absl::InvalidArgumentError("Unsupported image format"),
+                        error_msg);
+  }
+  if (file_contents.size() >
+      static_cast<size_t>(std::numeric_limits<int>::max())) {
+    return HandleStatus(absl::InvalidArgumentError("Image file too large"),
+                        error_msg);
+  }
+
+  uint16_t orientation = 1;
+  easyexif::EXIFInfo exif_info;
+  if (exif_info.parseFrom(
+          reinterpret_cast<const unsigned char*>(file_contents.data()),
+          static_cast<unsigned>(file_contents.size())) == 0) {
+    orientation = exif_info.Orientation;
+  }
+
   unsigned char* image_data = nullptr;
   int width = 0;
   int height = 0;
   int channels = 0;
 
-#if TARGET_OS_OSX && !MEDIAPIPE_DISABLE_GPU
-  // On MacOS, stbi_load does not support 3-channel images, so we read the
-  // number of channels first and request RGBA if needed.
-  if (stbi_info(file_name, &width, &height, &channels)) {
-    if (channels == 3) {
-      channels = 4;
-    }
-    int unused;
-    image_data = stbi_load(file_name, &width, &height, &unused, channels);
-  }
-#else
-  image_data = stbi_load(file_name, &width, &height, &channels,
-                         /*desired_channels=*/0);
-#endif  // TARGET_OS_OSX && !MEDIAPIPE_DISABLE_GPU
+  image_data = stbi_load_from_memory(
+      reinterpret_cast<const unsigned char*>(file_contents.data()),
+      static_cast<int>(file_contents.size()), &width, &height, &channels,
+      /*desired_channels=*/0);
   if (image_data == nullptr) {
     return HandleStatus(absl::InternalError("Failed to load image from file"),
                         error_msg);
@@ -296,8 +440,8 @@ MP_EXPORT MpStatus MpImageCreateFromFile(const char* file_name, MpImagePtr* out,
     return HandleStatus(format.status(), error_msg);
   }
 
-  auto image = std::make_shared<ImageFrame>(
-      *format, width, height, channels * width, image_data, stbi_image_free);
+  auto image = CreateImageFrameWithOrientation(image_data, width, height,
+                                               channels, *format, orientation);
 
   auto mp_image = std::make_unique<MpImageInternal>();
   mp_image->image = Image(std::move(image));
@@ -319,40 +463,50 @@ MP_EXPORT bool MpImageUsesGpu(const MpImagePtr image) {
 }
 
 MP_EXPORT bool MpImageIsContiguous(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->IsContiguous();
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return frame && frame->IsContiguous();
 }
 
 MP_EXPORT bool MpImageIsEmpty(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->IsEmpty();
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return !frame || frame->IsEmpty();
 }
 
 MP_EXPORT bool MpImageIsAligned(const MpImagePtr image,
                                 uint32_t alignment_boundary) {
-  return GetImageFrameSharedPtr(image)->IsAligned(alignment_boundary);
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return frame && frame->IsAligned(alignment_boundary);
 }
 
 MP_EXPORT int MpImageGetWidth(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->Width();
+  return image ? image->image.width() : 0;
 }
 
 MP_EXPORT int MpImageGetHeight(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->Height();
+  return image ? image->image.height() : 0;
 }
 
 MP_EXPORT int MpImageGetChannels(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->NumberOfChannels();
+  const ImageFormat::Format format = GetImageFormat(image);
+  return format != ImageFormat::UNKNOWN
+             ? ImageFrame::NumberOfChannelsForFormat(format)
+             : 0;
 }
 
 MP_EXPORT int MpImageGetByteDepth(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->ByteDepth();
+  const ImageFormat::Format format = GetImageFormat(image);
+  return format != ImageFormat::UNKNOWN
+             ? ImageFrame::ChannelSizeForFormat(format)
+             : 0;
 }
 
 MP_EXPORT int MpImageGetWidthStep(const MpImagePtr image) {
-  return GetImageFrameSharedPtr(image)->WidthStep();
+  const std::shared_ptr<const ImageFrame> frame = GetReadOnlyImageFrame(image);
+  return frame ? frame->WidthStep() : 0;
 }
 
 MP_EXPORT MpImageFormat MpImageGetFormat(const MpImagePtr image) {
-  return ToCImageFormat(GetImageFrameSharedPtr(image)->Format());
+  return ToCImageFormat(GetImageFormat(image));
 }
 
 MP_EXPORT MpStatus MpImageDataUint8(const MpImagePtr image, const uint8_t** out,
@@ -390,15 +544,6 @@ MP_EXPORT MpStatus MpImageGetValueUint8(const MpImagePtr image, int* pos,
     return HandleStatus(status, error_msg);
   }
 
-  size_t byte_depth = GetImageFrameSharedPtr(image)->ByteDepth();
-  if (byte_depth != 1) {
-    return HandleStatus(absl::InvalidArgumentError(absl::StrFormat(
-                            "Unexpected image byte depth: %d (expected 1 for "
-                            "uint8_t data)",
-                            byte_depth)),
-                        error_msg);
-  }
-
   std::vector<int> pos_vec(pos, pos + pos_size);
   auto value = GetValue<uint8_t>(image, pos_vec);
   if (value.ok()) {
@@ -415,15 +560,6 @@ MP_EXPORT MpStatus MpImageGetValueUint16(const MpImagePtr image, int* pos,
     return HandleStatus(status, error_msg);
   }
 
-  size_t byte_depth = GetImageFrameSharedPtr(image)->ByteDepth();
-  if (byte_depth != 2) {
-    return HandleStatus(absl::InvalidArgumentError(absl::StrFormat(
-                            "Unexpected image byte depth: %d (expected 2 for "
-                            "uint16_t data)",
-                            byte_depth)),
-                        error_msg);
-  }
-
   std::vector<int> pos_vec(pos, pos + pos_size);
   auto value = GetValue<uint16_t>(image, pos_vec);
   if (value.ok()) {
@@ -438,15 +574,6 @@ MP_EXPORT MpStatus MpImageGetValueFloat32(const MpImagePtr image, int* pos,
   auto status = ValidateDimensions(image, pos_size);
   if (!status.ok()) {
     return HandleStatus(status, error_msg);
-  }
-
-  size_t byte_depth = GetImageFrameSharedPtr(image)->ByteDepth();
-  if (byte_depth != 4) {
-    return HandleStatus(absl::InvalidArgumentError(absl::StrFormat(
-                            "Unexpected image byte depth: %d (expected 4 for "
-                            "float data)",
-                            byte_depth)),
-                        error_msg);
   }
 
   std::vector<int> pos_vec(pos, pos + pos_size);

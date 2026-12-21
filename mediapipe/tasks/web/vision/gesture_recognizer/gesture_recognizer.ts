@@ -34,6 +34,10 @@ import {
   NormalizedLandmark,
 } from '../../../../tasks/web/components/containers/landmark';
 import {convertClassifierOptionsToProto} from '../../../../tasks/web/components/processors/classifier_options';
+import {
+  convertToLandmarks,
+  convertToWorldLandmarks,
+} from '../../../../tasks/web/components/processors/landmark_result';
 import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
 import {ImageProcessingOptions} from '../../../../tasks/web/vision/core/image_processing_options';
 import {
@@ -47,11 +51,16 @@ import {
 } from '../../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource url
 
-import {GestureRecognizerOptions} from './gesture_recognizer_options';
-import {GestureRecognizerResult} from './gesture_recognizer_result';
+import type {GestureRecognizerOptions} from './gesture_recognizer_options';
+import type {GestureRecognizerResult} from './gesture_recognizer_result';
 
-export * from './gesture_recognizer_options';
-export * from './gesture_recognizer_result';
+export type {GestureRecognizerOptions} from './gesture_recognizer_options';
+export type {
+  Category,
+  GestureRecognizerResult,
+  Landmark,
+  NormalizedLandmark,
+} from './gesture_recognizer_result';
 export {type ImageSource};
 
 // The OSS JS API does not support the builder pattern.
@@ -92,9 +101,18 @@ export class GestureRecognizer extends VisionTaskRunner {
   static HAND_CONNECTIONS = HAND_CONNECTIONS;
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new gesture recognizer from the provided options.
+   * @param gestureRecognizerOptions The options for the gesture recognizer.
+   *     Note that either a path to the model asset or a model buffer needs to
+   *     be provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    gestureRecognizerOptions: GestureRecognizerOptions,
+  ): Promise<GestureRecognizer>;
+  /**
    * Initializes the Wasm runtime and creates a new gesture recognizer from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param gestureRecognizerOptions The options for the gesture recognizer.
@@ -104,18 +122,31 @@ export class GestureRecognizer extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     gestureRecognizerOptions: GestureRecognizerOptions,
+  ): Promise<GestureRecognizer>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | GestureRecognizerOptions,
+    gestureRecognizerOptions?: GestureRecognizerOptions,
   ): Promise<GestureRecognizer> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       GestureRecognizer,
-      wasmFileset,
+      wasmFilesetOrOptions,
       gestureRecognizerOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new gesture recognizer based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<GestureRecognizer>;
+  /**
    * Initializes the Wasm runtime and creates a new gesture recognizer based on
    * the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -124,18 +155,33 @@ export class GestureRecognizer extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<GestureRecognizer>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<GestureRecognizer> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
       GestureRecognizer,
-      wasmFileset,
-      {baseOptions: {modelAssetBuffer}},
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new gesture recognizer based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<GestureRecognizer>;
+  /**
    * Initializes the Wasm runtime and creates a new gesture recognizer based on
    * the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -143,11 +189,16 @@ export class GestureRecognizer extends VisionTaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<GestureRecognizer>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<GestureRecognizer> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
       GestureRecognizer,
-      wasmFileset,
-      {baseOptions: {modelAssetPath}},
+      wasmFilesetOrPath,
+      modelAssetPath,
     );
   }
 
@@ -181,6 +232,7 @@ export class GestureRecognizer extends VisionTaskRunner {
     this.options.setHandGestureRecognizerGraphOptions(
       this.handGestureRecognizerGraphOptions,
     );
+    this.handDetectorGraphOptions.setNumHands(DEFAULT_NUM_HANDS);
     this.handDetectorGraphOptions.setMinDetectionConfidence(DEFAULT_CONFIDENCE);
     this.handLandmarkerGraphOptions.setMinTrackingConfidence(
       DEFAULT_CONFIDENCE,
@@ -188,6 +240,10 @@ export class GestureRecognizer extends VisionTaskRunner {
     this.handLandmarksDetectorGraphOptions.setMinDetectionConfidence(
       DEFAULT_CONFIDENCE,
     );
+  }
+
+  protected override getTaskName(): string {
+    return 'GestureRecognizer';
   }
 
   protected override get baseOptions(): BaseOptionsProto {
@@ -209,9 +265,11 @@ export class GestureRecognizer extends VisionTaskRunner {
    * @param options The options for the gesture recognizer.
    */
   override setOptions(options: GestureRecognizerOptions): Promise<void> {
-    this.handDetectorGraphOptions.setNumHands(
-      options.numHands ?? DEFAULT_NUM_HANDS,
-    );
+    if ('numHands' in options) {
+      this.handDetectorGraphOptions.setNumHands(
+        options.numHands ?? DEFAULT_NUM_HANDS,
+      );
+    }
     if ('minHandDetectionConfidence' in options) {
       this.handDetectorGraphOptions.setMinDetectionConfidence(
         options.minHandDetectionConfidence ?? DEFAULT_CONFIDENCE,
@@ -245,7 +303,7 @@ export class GestureRecognizer extends VisionTaskRunner {
       this.handGestureRecognizerGraphOptions.setCannedGestureClassifierGraphOptions(
         graphOptions,
       );
-    } else if (options.cannedGesturesClassifierOptions === undefined) {
+    } else if ('cannedGesturesClassifierOptions' in options) {
       this.handGestureRecognizerGraphOptions
         .getCannedGestureClassifierGraphOptions()
         ?.clearClassifierOptions();
@@ -264,7 +322,7 @@ export class GestureRecognizer extends VisionTaskRunner {
       this.handGestureRecognizerGraphOptions.setCustomGestureClassifierGraphOptions(
         graphOptions,
       );
-    } else if (options.customGesturesClassifierOptions === undefined) {
+    } else if ('customGesturesClassifierOptions' in options) {
       this.handGestureRecognizerGraphOptions
         .getCustomGestureClassifierGraphOptions()
         ?.clearClassifierOptions();
@@ -374,16 +432,7 @@ export class GestureRecognizer extends VisionTaskRunner {
     for (const binaryProto of data) {
       const handLandmarksProto =
         NormalizedLandmarkList.deserializeBinary(binaryProto);
-      const landmarks: NormalizedLandmark[] = [];
-      for (const handLandmarkProto of handLandmarksProto.getLandmarkList()) {
-        landmarks.push({
-          x: handLandmarkProto.getX() ?? 0,
-          y: handLandmarkProto.getY() ?? 0,
-          z: handLandmarkProto.getZ() ?? 0,
-          visibility: handLandmarkProto.getVisibility() ?? 0,
-        });
-      }
-      this.landmarks.push(landmarks);
+      this.landmarks.push(convertToLandmarks(handLandmarksProto));
     }
   }
 
@@ -395,16 +444,9 @@ export class GestureRecognizer extends VisionTaskRunner {
     for (const binaryProto of data) {
       const handWorldLandmarksProto =
         LandmarkList.deserializeBinary(binaryProto);
-      const worldLandmarks: Landmark[] = [];
-      for (const handWorldLandmarkProto of handWorldLandmarksProto.getLandmarkList()) {
-        worldLandmarks.push({
-          x: handWorldLandmarkProto.getX() ?? 0,
-          y: handWorldLandmarkProto.getY() ?? 0,
-          z: handWorldLandmarkProto.getZ() ?? 0,
-          visibility: handWorldLandmarkProto.getVisibility() ?? 0,
-        });
-      }
-      this.worldLandmarks.push(worldLandmarks);
+      this.worldLandmarks.push(
+        convertToWorldLandmarks(handWorldLandmarksProto),
+      );
     }
   }
 

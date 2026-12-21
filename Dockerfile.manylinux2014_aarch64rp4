@@ -24,6 +24,9 @@
 
 FROM quay.io/pypa/manylinux2014_aarch64
 
+ARG MEDIAPIPE_DISABLE_GPU=0
+ENV MEDIAPIPE_DISABLE_GPU=${MEDIAPIPE_DISABLE_GPU}
+
 # Install Bazel
 RUN curl -L -o bazel https://github.com/bazelbuild/bazel/releases/download/7.4.1/bazel-7.4.1-linux-arm64
 RUN chmod +x bazel
@@ -102,6 +105,7 @@ RUN echo "build --client_env=CC=/usr/lib/llvm-18/bin/clang++" >> .bazelrc && \
 #RUN patch -p1 < mediapipe_python_build.diff
 
 ARG PYTHON_BIN="/opt/python/cp312-cp312/bin/python3.12"
+RUN $PYTHON_BIN -m pip install --upgrade pip setuptools
 RUN ln -sf $PYTHON_BIN /usr/bin/python && \
    ln -sf $PYTHON_BIN /usr/bin/python3 && \
    $PYTHON_BIN -m pip install wheel "numpy<2" auditwheel setuptools && \

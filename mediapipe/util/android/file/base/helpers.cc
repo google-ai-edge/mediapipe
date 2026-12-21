@@ -19,10 +19,14 @@
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <cstddef>
 #include <cstdint>
+#include <string>
 
+#include "absl/status/status.h"        // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
 #include "mediapipe/framework/port/file_helpers.h"
-#include "mediapipe/framework/port/status.h"
+#include "mediapipe/util/android/file/base/file.h"
 
 namespace mediapipe {
 namespace file {
@@ -57,6 +61,9 @@ absl::Status GetContents(int fd, std::string* output) {
 
   // Load the data.
   output->resize(length);
+  if (length == 0) {
+    return absl::OkStatus();
+  }
   char* output_ptr = &output->front();
   while (length != 0) {
     const ssize_t nread = read(fd, output_ptr, length);

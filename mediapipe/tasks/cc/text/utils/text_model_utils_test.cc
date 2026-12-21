@@ -18,9 +18,11 @@ limitations under the License.
 #include <memory>
 #include <string>
 
-#include "absl/flags/flag.h"
-#include "absl/status/statusor.h"
-#include "absl/strings/string_view.h"
+#include "absl/flags/flag.h"            // from @com_google_absl
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
+#include "absl/strings/string_view.h"   // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
@@ -28,7 +30,6 @@ limitations under the License.
 #include "mediapipe/tasks/cc/components/processors/proto/text_model_type.pb.h"
 #include "mediapipe/tasks/cc/core/model_resources.h"
 #include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
-#include "tensorflow/lite/test_util.h"
 
 namespace mediapipe::tasks::text::utils {
 
@@ -68,7 +69,7 @@ absl::StatusOr<TextModelType::ModelType> GetModelTypeFromFile(
     absl::string_view file_name) {
   auto model_file = std::make_unique<ExternalFile>();
   model_file->set_file_name(GetFullPath(file_name));
-  MP_ASSIGN_OR_RETURN(
+  ABSL_ASSIGN_OR_RETURN(
       auto model_resources,
       ModelResources::Create(std::string(kTestModelResourcesTag),
                              std::move(model_file)));
@@ -77,7 +78,7 @@ absl::StatusOr<TextModelType::ModelType> GetModelTypeFromFile(
 
 }  // namespace
 
-class TextModelUtilsTest : public tflite::testing::Test {};
+class TextModelUtilsTest : public testing::Test {};
 
 TEST_F(TextModelUtilsTest, BertClassifierModelTest) {
   MP_ASSERT_OK_AND_ASSIGN(auto model_type,

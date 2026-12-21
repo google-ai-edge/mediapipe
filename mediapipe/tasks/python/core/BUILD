@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Placeholder for internal Python strict library and test compatibility macro.
+# Placeholder: load py_library
 
 package(default_visibility = ["//visibility:public"])
 
@@ -47,6 +47,20 @@ py_library(
 )
 
 py_library(
+    name = "mediapipe_c_bindings_shim",
+    srcs = [
+        "mediapipe_c_bindings.py",
+    ],
+    data = [
+        "//mediapipe/tasks/c:libmediapipe.so",
+    ],
+    deps = [
+        ":mediapipe_c_utils",
+        ":serial_dispatcher",
+    ],
+)
+
+py_library(
     name = "base_options",
     srcs = ["base_options.py"],
     visibility = [
@@ -56,6 +70,7 @@ py_library(
     deps = [
         ":base_options_c",
         ":optional_dependencies",
+        "//third_party/py/certifi",
     ],
 )
 

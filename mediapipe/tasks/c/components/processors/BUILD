@@ -21,7 +21,10 @@ licenses(["notice"])
 
 cc_library(
     name = "classifier_options",
+    srcs = ["classifier_options.cc"],
     hdrs = ["classifier_options.h"],
+    deps = ["//mediapipe/tasks/c/core:common"],
+    alwayslink = 1,
 )
 
 cc_library(

@@ -39,22 +39,25 @@ _AsyncResultDispatcher = async_result_dispatcher.AsyncResultDispatcher
 _LiveStreamPacket = async_result_dispatcher.LiveStreamPacket
 
 
-class PoseLandmarkerResultC(ctypes.Structure):
-  """The ctypes struct for PoseLandmarkerResult."""
+class MpPoseLandmarkerResultC(ctypes.Structure):
+  """The ctypes struct for MpPoseLandmarkerResult."""
 
   _fields_ = [
       ('segmentation_masks', ctypes.POINTER(ctypes.c_void_p)),
       ('segmentation_masks_count', ctypes.c_uint32),
-      ('pose_landmarks', ctypes.POINTER(landmark_c_lib.NormalizedLandmarksC)),
+      ('pose_landmarks', ctypes.POINTER(landmark_c_lib.MpNormalizedLandmarksC)),
       ('pose_landmarks_count', ctypes.c_uint32),
-      ('pose_world_landmarks', ctypes.POINTER(landmark_c_lib.LandmarksC)),
+      ('pose_world_landmarks', ctypes.POINTER(landmark_c_lib.MpLandmarksC)),
       ('pose_world_landmarks_count', ctypes.c_uint32),
   ]
 
+
 _C_TYPES_RESULT_CALLBACK = ctypes.CFUNCTYPE(
     None,
+    ctypes.c_void_p,  # user_data
     ctypes.c_int32,  # MpStatus
-    ctypes.POINTER(PoseLandmarkerResultC),
+    ctypes.c_char_p,  # error_msg
+    ctypes.POINTER(MpPoseLandmarkerResultC),
     ctypes.c_void_p,  # MpImage
     ctypes.c_int64,  # timestamp_ms
 )
@@ -77,7 +80,7 @@ class PoseLandmarkerResult:
   @classmethod
   @doc_controls.do_not_generate_docs
   def from_ctypes(
-      cls, c_struct: PoseLandmarkerResultC
+      cls, c_struct: MpPoseLandmarkerResultC
   ) -> 'PoseLandmarkerResult':
     """Creates a PoseLandmarkerResult from a ctypes struct."""
     pose_landmarks = []
@@ -194,11 +197,11 @@ class PoseLandmarksConnections:
   ]
 
 
-class PoseLandmarkerOptionsC(ctypes.Structure):
-  """The ctypes struct for PoseLandmarkerOptions."""
+class MpPoseLandmarkerOptionsC(ctypes.Structure):
+  """The ctypes struct for MpPoseLandmarkerOptions."""
 
   _fields_ = [
-      ('base_options', base_options_c_lib.BaseOptionsC),
+      ('base_options', base_options_c_lib.MpBaseOptionsC),
       ('running_mode', ctypes.c_int),
       ('num_poses', ctypes.c_int),
       ('min_pose_detection_confidence', ctypes.c_float),
@@ -209,13 +212,14 @@ class PoseLandmarkerOptionsC(ctypes.Structure):
           'result_callback',
           _C_TYPES_RESULT_CALLBACK,
       ),
+      ('result_callback_user_data', ctypes.c_void_p),
   ]
 
   @classmethod
   @doc_controls.do_not_generate_docs
   def from_c_options(
       cls,
-      base_options: base_options_c_lib.BaseOptionsC,
+      base_options: base_options_c_lib.MpBaseOptionsC,
       running_mode: _RunningMode,
       num_poses: int,
       min_pose_detection_confidence: float,
@@ -223,8 +227,8 @@ class PoseLandmarkerOptionsC(ctypes.Structure):
       min_tracking_confidence: float,
       output_segmentation_masks: bool,
       result_callback: _C_TYPES_RESULT_CALLBACK,
-  ) -> 'PoseLandmarkerOptionsC':
-    """Creates a PoseLandmarkerOptionsC object from the given options."""
+  ) -> 'MpPoseLandmarkerOptionsC':
+    """Creates a MpPoseLandmarkerOptionsC object from the given options."""
     return cls(
         base_options=base_options,
         running_mode=running_mode.ctype,
@@ -246,8 +250,8 @@ class PoseLandmarkerOptions:
     running_mode: The running mode of the task. Default to the image mode.
       PoseLandmarker has three running modes: 1) The image mode for detecting
       pose landmarks on single image inputs. 2) The video mode for detecting
-      pose landmarks on the decoded frames of a video. 3) The live stream mode
-      for detecting pose landmarks on the live stream of input data, such as
+      pose landmarks on the decoded frames of a video. 3) The livestream mode
+      for detecting pose landmarks on the livestream of input data, such as
       from camera. In this mode, the "result_callback" below must be specified
       to receive the detection results asynchronously.
     num_poses: The maximum number of poses can be detected by the
@@ -259,9 +263,9 @@ class PoseLandmarkerOptions:
     min_tracking_confidence: The minimum confidence score for the pose tracking
       to be considered successful.
     output_segmentation_masks: whether to output segmentation masks.
-    result_callback: The user-defined result callback for processing live stream
+    result_callback: The user-defined result callback for processing livestream
       data. The result callback should only be specified when the running mode
-      is set to the live stream mode.
+      is set to the livestream mode.
   """
 
   base_options: _BaseOptions
@@ -280,7 +284,7 @@ _CTYPES_SIGNATURES = (
     mediapipe_c_utils.CStatusFunction(
         'MpPoseLandmarkerCreate',
         (
-            ctypes.POINTER(PoseLandmarkerOptionsC),
+            ctypes.POINTER(MpPoseLandmarkerOptionsC),
             ctypes.POINTER(ctypes.c_void_p),
         ),
     ),
@@ -290,9 +294,9 @@ _CTYPES_SIGNATURES = (
             ctypes.c_void_p,
             ctypes.c_void_p,
             ctypes.POINTER(
-                image_processing_options_c_lib.ImageProcessingOptionsC
+                image_processing_options_c_lib.MpImageProcessingOptionsC
             ),
-            ctypes.POINTER(PoseLandmarkerResultC),
+            ctypes.POINTER(MpPoseLandmarkerResultC),
         ),
     ),
     mediapipe_c_utils.CStatusFunction(
@@ -301,10 +305,10 @@ _CTYPES_SIGNATURES = (
             ctypes.c_void_p,
             ctypes.c_void_p,
             ctypes.POINTER(
-                image_processing_options_c_lib.ImageProcessingOptionsC
+                image_processing_options_c_lib.MpImageProcessingOptionsC
             ),
             ctypes.c_int64,
-            ctypes.POINTER(PoseLandmarkerResultC),
+            ctypes.POINTER(MpPoseLandmarkerResultC),
         ),
     ),
     mediapipe_c_utils.CStatusFunction(
@@ -313,14 +317,14 @@ _CTYPES_SIGNATURES = (
             ctypes.c_void_p,
             ctypes.c_void_p,
             ctypes.POINTER(
-                image_processing_options_c_lib.ImageProcessingOptionsC
+                image_processing_options_c_lib.MpImageProcessingOptionsC
             ),
             ctypes.c_int64,
         ),
     ),
     mediapipe_c_utils.CFunction(
         'MpPoseLandmarkerCloseResult',
-        [ctypes.POINTER(PoseLandmarkerResultC)],
+        [ctypes.POINTER(MpPoseLandmarkerResultC)],
         None,
     ),
     mediapipe_c_utils.CStatusFunction(
@@ -401,13 +405,13 @@ class PoseLandmarker:
       RuntimeError: If other types of error occurred.
     """
     running_mode_lib.validate_running_mode(
-        options.running_mode, options.result_callback
+        options.running_mode, options.result_callback  # pyrefly: ignore[bad-argument-type]
     )
 
     lib = mediapipe_c_bindings_lib.load_shared_library(_CTYPES_SIGNATURES)
 
     def convert_result(
-        c_result_ptr: ctypes.POINTER(PoseLandmarkerResultC),
+        c_result_ptr: ctypes.POINTER(MpPoseLandmarkerResultC),  # pyrefly: ignore[invalid-annotation]
         image_ptr: ctypes.c_void_p,
         timestamp_ms: int,
     ) -> Tuple[PoseLandmarkerResult, image_lib.Image, int]:
@@ -421,7 +425,7 @@ class PoseLandmarker:
     c_callback = dispatcher.wrap_callback(
         options.result_callback, _C_TYPES_RESULT_CALLBACK
     )
-    ctypes_options = PoseLandmarkerOptionsC.from_c_options(
+    ctypes_options = MpPoseLandmarkerOptionsC.from_c_options(
         base_options=options.base_options.to_ctypes(),
         running_mode=options.running_mode,
         num_poses=options.num_poses,
@@ -432,7 +436,7 @@ class PoseLandmarker:
         result_callback=c_callback,
     )
     landmarker = ctypes.c_void_p()
-    lib.MpPoseLandmarkerCreate(
+    lib.MpPoseLandmarkerCreate(  # pyrefly: ignore[missing-attribute]
         ctypes.byref(ctypes_options), ctypes.byref(landmarker)
     )
 
@@ -462,14 +466,14 @@ class PoseLandmarker:
       RuntimeError: If pose landmarker detection failed to run.
     """
     c_image = image._image_ptr  # pylint: disable=protected-access
-    result_c = PoseLandmarkerResultC()
+    result_c = MpPoseLandmarkerResultC()
 
     c_image_processing_options = (
         ctypes.byref(image_processing_options.to_ctypes())
         if image_processing_options
         else None
     )
-    self._lib.MpPoseLandmarkerDetectImage(
+    self._lib.MpPoseLandmarkerDetectImage(  # pyrefly: ignore[missing-attribute]
         self._handle,
         c_image,
         c_image_processing_options,
@@ -477,7 +481,7 @@ class PoseLandmarker:
     )
 
     result = PoseLandmarkerResult.from_ctypes(result_c)
-    self._lib.MpPoseLandmarkerCloseResult(ctypes.byref(result_c))
+    self._lib.MpPoseLandmarkerCloseResult(ctypes.byref(result_c))  # pyrefly: ignore[missing-attribute]
     return result
 
   def detect_for_video(
@@ -509,14 +513,14 @@ class PoseLandmarker:
       RuntimeError: If pose landmarker detection failed to run.
     """
     c_image = image._image_ptr  # pylint: disable=protected-access
-    result_c = PoseLandmarkerResultC()
+    result_c = MpPoseLandmarkerResultC()
 
     c_image_processing_options = (
         ctypes.byref(image_processing_options.to_ctypes())
         if image_processing_options
         else None
     )
-    self._lib.MpPoseLandmarkerDetectForVideo(
+    self._lib.MpPoseLandmarkerDetectForVideo(  # pyrefly: ignore[missing-attribute]
         self._handle,
         c_image,
         c_image_processing_options,
@@ -525,7 +529,7 @@ class PoseLandmarker:
     )
 
     result = PoseLandmarkerResult.from_ctypes(result_c)
-    self._lib.MpPoseLandmarkerCloseResult(ctypes.byref(result_c))
+    self._lib.MpPoseLandmarkerCloseResult(ctypes.byref(result_c))  # pyrefly: ignore[missing-attribute]
     return result
 
   def detect_async(
@@ -538,14 +542,14 @@ class PoseLandmarker:
 
     The results will be available via the "result_callback" provided in the
     PoseLandmarkerOptions. Only use this method when the PoseLandmarker is
-    created with the live stream running mode.
+    created with the livestream running mode.
 
-    Only use this method when the PoseLandmarker is created with the live
-    stream running mode. The input timestamps should be monotonically increasing
+    Only use this method when the PoseLandmarker is created with the livestream
+    running mode. The input timestamps should be monotonically increasing
     for adjacent calls of this method. This method will return immediately after
     the input image is accepted. The results will be available via the
     `result_callback` provided in the `PoseLandmarkerOptions`. The
-    `detect_async` method is designed to process live stream data such as
+    `detect_async` method is designed to process livestream data such as
     camera input. To lower the overall latency, pose landmarker may drop the
     input images if needed. In other words, it's not guaranteed to have output
     per input image.
@@ -571,7 +575,7 @@ class PoseLandmarker:
         if image_processing_options
         else None
     )
-    self._lib.MpPoseLandmarkerDetectAsync(
+    self._lib.MpPoseLandmarkerDetectAsync(  # pyrefly: ignore[missing-attribute]
         self._handle,
         c_image,
         c_image_processing_options,
@@ -582,10 +586,15 @@ class PoseLandmarker:
     """Closes the PoseLandmarker."""
     if not self._handle:
       return
-    self._lib.MpPoseLandmarkerClose(self._handle)
-    self._handle = None
-    self._dispatcher.close()
-    self._lib.close()
+    # The C library frees the task even if it fails to close, so the handle
+    # must not be used again.
+    handle = self._handle
+    self._handle = None  # pyrefly: ignore[bad-assignment]
+    try:
+      self._lib.MpPoseLandmarkerClose(handle)  # pyrefly: ignore[missing-attribute]
+    finally:
+      self._dispatcher.close()
+      self._lib.close()
 
   def __enter__(self):
     """Returns `self` upon entering the runtime context."""

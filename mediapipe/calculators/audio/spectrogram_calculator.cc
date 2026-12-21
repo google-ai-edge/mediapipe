@@ -20,10 +20,11 @@
 #include <optional>
 #include <vector>
 
-#include "Eigen/Core"
-#include "absl/status/status.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/string_view.h"
+#include "Eigen/Core"                   // from @eigen
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/strings/str_cat.h"       // from @com_google_absl
+#include "absl/strings/string_view.h"   // from @com_google_absl
 #include "audio/dsp/spectrogram/spectrogram.h"
 #include "audio/dsp/window_functions.h"
 #include "mediapipe/calculators/audio/spectrogram_calculator.pb.h"
@@ -31,7 +32,6 @@
 #include "mediapipe/framework/formats/matrix.h"
 #include "mediapipe/framework/port/logging.h"
 #include "mediapipe/framework/port/ret_check.h"
-#include "mediapipe/framework/port/status_builder.h"
 #include "mediapipe/util/time_series_util.h"
 
 namespace mediapipe {
@@ -73,12 +73,16 @@ constexpr char kFrameOverlapTag[] = "FRAME_OVERLAP";
 // If output_layout is set to SPECTROGRAM_CHANNELS_IN_ROWS, the output will be a
 // matrix with each row being one channel of the spectrogram regardless of the
 // number of channels that need to be output.
+//
+// Input tag:
+//   RESET: (Optional) If a packet is received on this tag, the calculator's
+//          internal state is reset. This clears all internal buffers and
+//          resets cumulative counters and timestamps.
 class SpectrogramCalculator : public CalculatorBase {
  public:
   static absl::Status GetContract(CalculatorContract* cc) {
-    cc->Inputs().Index(0).Set<Matrix>(
-        // Input stream with TimeSeriesHeader.
-    );
+    cc->Inputs().Index(0).Set<Matrix>();
+    cc->Inputs().Tag("RESET").SetAny().Optional();
 
     if (cc->InputSidePackets().HasTag(kFrameDurationTag)) {
       cc->InputSidePackets()
@@ -140,6 +144,8 @@ class SpectrogramCalculator : public CalculatorBase {
   absl::Status Close(CalculatorContext* cc) override;
 
  private:
+  void Reset();
+
   Timestamp CurrentOutputTimestamp(CalculatorContext* cc) {
     if (use_local_timestamp_) {
       const Timestamp now = cc->InputTimestamp();
@@ -285,7 +291,7 @@ absl::Status SpectrogramCalculator::Open(CalculatorContext* cc) {
   }
 
   TimeSeriesHeader input_header;
-  MP_RETURN_IF_ERROR(time_series_util::FillTimeSeriesHeaderIfValid(
+  ABSL_RETURN_IF_ERROR(time_series_util::FillTimeSeriesHeaderIfValid(
       cc->Inputs().Index(0).Header(), &input_header));
 
   input_sample_rate_ = input_header.sample_rate();
@@ -389,6 +395,14 @@ absl::Status SpectrogramCalculator::Open(CalculatorContext* cc) {
 }
 
 absl::Status SpectrogramCalculator::Process(CalculatorContext* cc) {
+  if (cc->Inputs().HasTag("RESET") && !cc->Inputs().Tag("RESET").IsEmpty()) {
+    Reset();
+  }
+
+  if (cc->Inputs().Index(0).IsEmpty()) {
+    return absl::OkStatus();
+  }
+
   if (initial_input_timestamp_ == Timestamp::Unstarted()) {
     initial_input_timestamp_ = cc->InputTimestamp();
   }
@@ -401,6 +415,16 @@ absl::Status SpectrogramCalculator::Process(CalculatorContext* cc) {
   cumulative_input_samples_ += input_stream.cols();
 
   return ProcessVector(input_stream, cc);
+}
+
+void SpectrogramCalculator::Reset() {
+  for (int i = 0; i < spectrogram_generators_.size(); ++i) {
+    spectrogram_generators_[i]->ResetSampleBuffer();
+  }
+  cumulative_input_samples_ = 0;
+  cumulative_completed_frames_ = 0;
+  last_completed_frames_ = 0;
+  initial_input_timestamp_ = Timestamp::Unstarted();
 }
 
 template <class OutputMatrixType>

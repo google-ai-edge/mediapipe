@@ -19,11 +19,10 @@ limitations under the License.
 #include <cstdlib>
 #include <string>
 
-#include "absl/flags/flag.h"
-#include "absl/strings/string_view.h"
-#include "absl/synchronization/blocking_counter.h"
-#include "absl/time/clock.h"
-#include "absl/time/time.h"
+#include "absl/flags/flag.h"           // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
+#include "absl/time/clock.h"           // from @com_google_absl
+#include "absl/time/time.h"            // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/formats/classification.pb.h"
 #include "mediapipe/framework/formats/landmark.pb.h"
@@ -78,7 +77,7 @@ LandmarksDetectionResult GetLandmarksDetectionResult(
 }
 
 void ExpectHandLandmarkerResultsCorrect(
-    const HandLandmarkerResult* actual,
+    const MpHandLandmarkerResult* actual,
     const LandmarksDetectionResult& expected_proto,
     const float landmark_precision, const float score_precision) {
   ASSERT_EQ(actual->handedness_count, 1);
@@ -116,11 +115,11 @@ TEST(HandLandmarkerTest, ImageModeTest) {
   const auto image = GetImage(GetFullPath(kPointingUpImage));
 
   const std::string model_path = GetFullPath(kModelName);
-  HandLandmarkerOptions options = {
+  MpHandLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ model_path.c_str()},
-      /* running_mode= */ RunningMode::IMAGE,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_IMAGE,
       /* num_hands= */ 1,
       /* min_hand_detection_confidence= */ 0.5,
       /* min_hand_presence_confidence= */ 0.5,
@@ -133,7 +132,7 @@ TEST(HandLandmarkerTest, ImageModeTest) {
       kMpOk);
   EXPECT_NE(landmarker, nullptr);
 
-  HandLandmarkerResult result;
+  MpHandLandmarkerResult result;
   EXPECT_EQ(MpHandLandmarkerDetectImage(landmarker, image.get(),
                                         /* image_processing_options= */ nullptr,
                                         &result, /* error_msg= */ nullptr),
@@ -151,11 +150,11 @@ TEST(HandLandmarkerTest, ImageModeWithRotationTest) {
   const auto image = GetImage(GetFullPath(kPointingUpRotatedImage));
 
   const std::string model_path = GetFullPath(kModelName);
-  HandLandmarkerOptions options = {
+  MpHandLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ model_path.c_str()},
-      /* running_mode= */ RunningMode::IMAGE,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_IMAGE,
       /* num_hands= */ 1,
       /* min_hand_detection_confidence= */ 0.5,
       /* min_hand_presence_confidence= */ 0.5,
@@ -168,11 +167,11 @@ TEST(HandLandmarkerTest, ImageModeWithRotationTest) {
       kMpOk);
   EXPECT_NE(landmarker, nullptr);
 
-  ImageProcessingOptions image_processing_options;
+  MpImageProcessingOptions image_processing_options;
   image_processing_options.has_region_of_interest = 0;
   image_processing_options.rotation_degrees = -90;
 
-  HandLandmarkerResult result;
+  MpHandLandmarkerResult result;
   EXPECT_EQ(MpHandLandmarkerDetectImage(landmarker, image.get(),
                                         &image_processing_options, &result,
                                         /* error_msg= */ nullptr),
@@ -190,11 +189,11 @@ TEST(HandLandmarkerTest, VideoModeTest) {
   const auto image = GetImage(GetFullPath(kPointingUpImage));
 
   const std::string model_path = GetFullPath(kModelName);
-  HandLandmarkerOptions options = {
+  MpHandLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ model_path.c_str()},
-      /* running_mode= */ RunningMode::VIDEO,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_VIDEO,
       /* num_hands= */ 1,
       /* min_hand_detection_confidence= */ 0.5,
       /* min_hand_presence_confidence= */ 0.5,
@@ -210,7 +209,7 @@ TEST(HandLandmarkerTest, VideoModeTest) {
   LandmarksDetectionResult expected_landmarks =
       GetLandmarksDetectionResult(kPointingUpLandmarksFilename);
   for (int i = 0; i < kIterations; ++i) {
-    HandLandmarkerResult result;
+    MpHandLandmarkerResult result;
     EXPECT_EQ(
         MpHandLandmarkerDetectForVideo(landmarker, image.get(),
                                        /* image_processing_options= */ nullptr,
@@ -226,15 +225,19 @@ TEST(HandLandmarkerTest, VideoModeTest) {
 
 // A structure to support LiveStreamModeTest below. This structure holds a
 // static method `Fn` for a callback function of C API. A `static` qualifier
-// allows to take an address of the method to follow API style. Another static
-// struct member is `last_timestamp` that is used to verify that current
-// timestamp is greater than the previous one.
+// allows to take an address of the method to follow API style. An instance of
+// the structure is passed to the callback as `user_data`. Its member
+// `last_timestamp` is used to verify that current timestamp is greater than
+// the previous one.
 struct LiveStreamModeCallback {
-  static int64_t last_timestamp;
-  static absl::BlockingCounter* blocking_counter;
-  static void Fn(MpStatus status, const HandLandmarkerResult* landmarker_result,
+  int64_t last_timestamp = -1;
+  static void Fn(void* user_data, MpStatus status, const char* error_msg,
+                 const MpHandLandmarkerResult* landmarker_result,
                  MpImagePtr image, int64_t timestamp) {
+    auto* self = reinterpret_cast<LiveStreamModeCallback*>(user_data);
+    ASSERT_NE(self, nullptr);
     ASSERT_EQ(status, kMpOk);
+    EXPECT_EQ(error_msg, nullptr);
     ASSERT_NE(landmarker_result, nullptr);
     LandmarksDetectionResult expected_landmarks =
         GetLandmarksDetectionResult(kPointingUpLandmarksFilename);
@@ -242,32 +245,28 @@ struct LiveStreamModeCallback {
                                        kLandmarkPrecision, kScorePrecision);
     EXPECT_GT(MpImageGetWidth(image), 0);
     EXPECT_GT(MpImageGetHeight(image), 0);
-    EXPECT_GT(timestamp, last_timestamp);
-    ++last_timestamp;
-
-    if (blocking_counter) {
-      blocking_counter->DecrementCount();
-    }
+    EXPECT_GT(timestamp, self->last_timestamp);
+    self->last_timestamp = timestamp;
   }
 };
-int64_t LiveStreamModeCallback::last_timestamp = -1;
-absl::BlockingCounter* LiveStreamModeCallback::blocking_counter = nullptr;
 
 TEST(HandLandmarkerTest, LiveStreamModeTest) {
   const auto image = GetImage(GetFullPath(kPointingUpImage));
 
   const std::string model_path = GetFullPath(kModelName);
 
-  HandLandmarkerOptions options = {
+  LiveStreamModeCallback callback;
+  MpHandLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ model_path.c_str()},
-      /* running_mode= */ RunningMode::LIVE_STREAM,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_LIVE_STREAM,
       /* num_hands= */ 1,
       /* min_hand_detection_confidence= */ 0.5,
       /* min_hand_presence_confidence= */ 0.5,
       /* min_tracking_confidence= */ 0.5,
-      /* result_callback_fn= */ LiveStreamModeCallback::Fn,
+      /* result_callback= */ LiveStreamModeCallback::Fn,
+      /* result_callback_user_data= */ &callback,
   };
 
   MpHandLandmarkerPtr landmarker;
@@ -275,9 +274,6 @@ TEST(HandLandmarkerTest, LiveStreamModeTest) {
       MpHandLandmarkerCreate(&options, &landmarker, /* error_msg= */ nullptr),
       kMpOk);
   EXPECT_NE(landmarker, nullptr);
-
-  absl::BlockingCounter counter(kIterations);
-  LiveStreamModeCallback::blocking_counter = &counter;
 
   for (int i = 0; i < kIterations; ++i) {
     EXPECT_EQ(
@@ -289,25 +285,21 @@ TEST(HandLandmarkerTest, LiveStreamModeTest) {
     absl::SleepFor(absl::Milliseconds(kSleepBetweenFramesMilliseconds));
   }
 
-  // Wait for all callbacks to be invoked.
-  counter.Wait();
-  LiveStreamModeCallback::blocking_counter = nullptr;
-
   EXPECT_EQ(MpHandLandmarkerClose(landmarker, /* error_msg= */ nullptr), kMpOk);
 
   // Due to the flow limiter, the total of outputs might be smaller than the
   // number of iterations.
-  EXPECT_LE(LiveStreamModeCallback::last_timestamp, kIterations);
-  EXPECT_GT(LiveStreamModeCallback::last_timestamp, 0);
+  EXPECT_LE(callback.last_timestamp, kIterations);
+  EXPECT_GE(callback.last_timestamp, 0);
 }
 
 TEST(HandLandmarkerTest, InvalidArgumentHandling) {
   // It is an error to set neither the asset buffer nor the path.
-  HandLandmarkerOptions options = {
+  MpHandLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ nullptr},
-      /* running_mode= */ RunningMode::IMAGE,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_IMAGE,
       /* num_hands= */ 1,
       /* min_hand_detection_confidence= */ 0.5,
       /* min_hand_presence_confidence= */ 0.5,

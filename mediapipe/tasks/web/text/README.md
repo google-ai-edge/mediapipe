@@ -11,7 +11,7 @@ const text = await FilesetResolver.forTextTasks(
     "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-text/wasm"
 );
 const languageDetector = await LanguageDetector.createFromModelPath(text,
-    "https://storage.googleapis.com/mediapipe-models/language_detector/language_detector/float32/1/language_detector.tflite
+    "https://storage.googleapis.com/mediapipe-models/language_detector/language_detector/float32/1/language_detector.tflite"
 );
 const result = languageDetector.detect(textData);
 ```
@@ -50,3 +50,20 @@ const embeddings = textEmbedder.embed(textData);
 ```
 
 For more information, refer to the [Text Embedder](https://developers.google.com/mediapipe/solutions/text/text_embedder/web_js) documentation.
+
+### Privacy Notice
+
+Last modified: June 5, 2026
+
+When you use MediaPipe Tasks, processing of the input data (e.g. images, video,
+text) takes place on device, and MediaPipe does not send that input data to
+Google servers. As a result, you can use our MediaPipe Tasks APIs for
+processing data that should not leave the device.
+
+MediaPipe Tasks APIs send metrics about the performance and utilization of the
+APIs in your app to Google. Google uses this metrics data to measure
+performance, usage, debug, maintain and improve the MediaPipe Tasks, as further
+described in our [Privacy Policy](https://policies.google.com/privacy).
+
+**You are responsible for obtaining informed consent from your app users about
+Google's processing of MediaPipe metrics data as required by applicable law.**

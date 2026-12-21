@@ -16,6 +16,7 @@ package com.google.mediapipe.tasks.vision.holisticlandmarker;
 
 import android.content.Context;
 import android.os.ParcelFileDescriptor;
+import androidx.annotation.VisibleForTesting;
 import com.google.auto.value.AutoValue;
 import com.google.mediapipe.formats.proto.LandmarkProto.LandmarkList;
 import com.google.mediapipe.formats.proto.LandmarkProto.NormalizedLandmarkList;
@@ -48,6 +49,7 @@ import com.google.protobuf.Any;
 import java.io.File;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -107,7 +109,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
       Collections.unmodifiableList(Arrays.asList("IMAGE:" + IMAGE_IN_STREAM_NAME));
 
   static {
-    System.loadLibrary("mediapipe_tasks_vision_jni");
+    System.loadLibrary("mediapipe_tasks_jni");
   }
 
   /**
@@ -200,6 +202,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
                 getNormalizedLandmarkList(packets.get(FACE_LANDMARKS_OUT_STREAM_INDEX));
             Optional<ClassificationList> faceBlendshapeProtos =
                 landmarkerOptions.outputFaceBlendshapes()
+                        && !packets.get(faceBlendshapesOutStreamIndex[0]).isEmpty()
                     ? Optional.of(
                         PacketGetter.getProto(
                             packets.get(faceBlendshapesOutStreamIndex[0]),
@@ -211,8 +214,9 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
                 getLandmarkList(packets.get(POSE_WORLD_LANDMARKS_OUT_STREAM_INDEX));
             Optional<MPImage> segmentationMask =
                 landmarkerOptions.outputPoseSegmentationMasks()
+                        && !packets.get(poseSegmentationMasksOutStreamIndex[0]).isEmpty()
                     ? Optional.of(
-                        getSegmentationMask(packets, poseSegmentationMasksOutStreamIndex[0]))
+                        getSegmentationMask(packets.get(poseSegmentationMasksOutStreamIndex[0])))
                     : Optional.empty();
             NormalizedLandmarkList leftHandLandmarkProtos =
                 getNormalizedLandmarkList(packets.get(LEFT_HAND_LANDMARKS_OUT_STREAM_INDEX));
@@ -234,7 +238,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
                 rightHandLandmarkProtos,
                 rightHandWorldLandmarkProtos,
                 BaseVisionTaskApi.generateResultTimestampMs(
-                    landmarkerOptions.runningMode(), packets.get(FACE_LANDMARKS_OUT_STREAM_INDEX)));
+                    landmarkerOptions.runningMode(), packets.get(IMAGE_OUT_STREAM_INDEX)));
           }
 
           @Override
@@ -250,7 +254,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
         TaskRunner.create(
             context,
             TaskInfo.<HolisticLandmarkerOptions>builder()
-                .setTaskName(HolisticLandmarker.class.getSimpleName())
+                .setTaskName("HolisticLandmarker")
                 .setTaskRunningModeName(landmarkerOptions.runningMode().name())
                 .setTaskGraphName(TASK_GRAPH_NAME)
                 .setInputStreams(INPUT_STREAMS)
@@ -438,7 +442,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
        * <ul>
        *   <li>IMAGE: The mode for detecting holistic landmarks on single image inputs.
        *   <li>VIDEO: The mode for detecting holistic landmarks on the decoded frames of a video.
-       *   <li>LIVE_STREAM: The mode for for detecting holistic landmarks on a live stream of input
+       *   <li>LIVE_STREAM: The mode for detecting holistic landmarks on a livestream of input
        *       data, such as from camera. In this mode, {@code setResultListener} must be called to
        *       set up a listener to receive the detection results asynchronously.
        * </ul>
@@ -495,7 +499,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
 
       /**
        * Sets the result listener to receive the detection results asynchronously when the holistic
-       * landmarker is in the live stream mode.
+       * landmarker is in the livestream mode.
        */
       public abstract Builder setResultListener(
           ResultListener<HolisticLandmarkerResult, MPImage> value);
@@ -510,7 +514,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
        *
        * @throws IllegalArgumentException if the result listener and the running mode are not
        *     properly configured. The result listener should only be set when the holistic
-       *     landmarker is in the live stream mode.
+       *     landmarker is in the livestream mode.
        */
       public final HolisticLandmarkerOptions build() {
         HolisticLandmarkerOptions options = autoBuild();
@@ -569,7 +573,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
           .setOutputPoseSegmentationMasks(DEFAULT_OUTPUT_SEGMENTATION_MASKS);
     }
 
-    /** Converts a {@link HolisticLandmarkerOptions} to a {@link Any} protobuf message. */
+    /** Converts a {@link HolisticLandmarkerOptions} to an {@link Any} protobuf message. */
     @Override
     public Any convertToAnyProto() {
       HolisticLandmarkerGraphOptions.Builder holisticLandmarkerGraphOptions =
@@ -577,7 +581,7 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
               .setBaseOptions(
                   BaseOptionsProto.BaseOptions.newBuilder()
                       .setUseStreamMode(runningMode() != RunningMode.IMAGE)
-                      .mergeFrom(convertBaseOptionsToProto(baseOptions()))
+                      .mergeFrom(convertBaseOptionsToProto(baseOptions(), /* useLiteRt= */ true))
                       .build());
 
       HandLandmarksDetectorGraphOptions.Builder handLandmarksDetectorGraphOptions =
@@ -632,15 +636,27 @@ public final class HolisticLandmarker extends BaseVisionTaskApi {
     }
   }
 
-  private static MPImage getSegmentationMask(List<Packet> packets, int packetIndex) {
-    int width = PacketGetter.getImageWidth(packets.get(packetIndex));
-    int height = PacketGetter.getImageHeight(packets.get(packetIndex));
-    ByteBuffer buffer = ByteBuffer.allocateDirect(width * height * 4);
-
-    if (!PacketGetter.getImageData(packets.get(packetIndex), buffer)) {
+  @VisibleForTesting
+  static MPImage getSegmentationMask(Packet segmentationMaskPacket) {
+    int width = PacketGetter.getImageWidth(segmentationMaskPacket);
+    int height = PacketGetter.getImageHeight(segmentationMaskPacket);
+    int numChannels = PacketGetter.getImageNumChannels(segmentationMaskPacket);
+    if (numChannels != 1 && numChannels != 4) {
       throw new MediaPipeException(
-          MediaPipeException.StatusCode.INTERNAL.ordinal(),
+          MediaPipeException.StatusCode.INTERNAL,
+          "Unsupported segmentation mask channel count: " + numChannels);
+    }
+    int numPixels = Math.multiplyExact(width, height);
+    ByteBuffer buffer =
+        ByteBuffer.allocateDirect(Math.multiplyExact(numPixels, 4)).order(ByteOrder.nativeOrder());
+
+    if (!PacketGetter.getImageData(segmentationMaskPacket, buffer)) {
+      throw new MediaPipeException(
+          MediaPipeException.StatusCode.INTERNAL,
           "There was an error getting the sefmentation mask.");
+    }
+    if (numChannels == 4) {
+      convertRgbaMaskToFloatInPlace(buffer, numPixels);
     }
 
     ByteBufferImageBuilder builder =

@@ -16,7 +16,7 @@
 import ctypes
 
 
-class NormalizedKeypointC(ctypes.Structure):
+class MpNormalizedKeypointC(ctypes.Structure):
   """A keypoint in normalized coordinates."""
 
   _fields_ = [
@@ -24,4 +24,5 @@ class NormalizedKeypointC(ctypes.Structure):
       ('y', ctypes.c_float),
       ('label', ctypes.c_char_p),
       ('score', ctypes.c_float),
+      ('has_score', ctypes.c_bool),
   ]

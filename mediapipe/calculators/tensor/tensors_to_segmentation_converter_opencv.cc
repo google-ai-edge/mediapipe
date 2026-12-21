@@ -19,8 +19,9 @@
 #include <memory>
 #include <vector>
 
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
 #include "mediapipe/calculators/tensor/tensors_to_segmentation_calculator.pb.h"
 #include "mediapipe/calculators/tensor/tensors_to_segmentation_converter.h"
 #include "mediapipe/calculators/tensor/tensors_to_segmentation_utils.h"
@@ -31,7 +32,6 @@
 #include "mediapipe/framework/port/opencv_core_inc.h"
 #include "mediapipe/framework/port/opencv_imgproc_inc.h"
 #include "mediapipe/framework/port/ret_check.h"
-#include "mediapipe/framework/port/status_macros.h"
 
 namespace mediapipe {
 namespace {
@@ -52,7 +52,7 @@ class TensorsToSegmentationOpenCvConverter
 
  private:
   template <class T>
-  absl::Status ApplyActivation(cv::Mat& tensor_mat, cv::Mat* small_mask_mat);
+  absl::Status ApplyActivation(cv::Mat& tensor_mat, cv::Mat1f* small_mask_mat);
 
   TensorsToSegmentationCalculatorOptions options_;
 };
@@ -61,10 +61,10 @@ absl::StatusOr<std::unique_ptr<Image>>
 TensorsToSegmentationOpenCvConverter::Convert(const Tensor& input_tensor,
                                               int output_width,
                                               int output_height) {
-  MP_ASSIGN_OR_RETURN(auto hwc, GetHwcFromDims(input_tensor.shape().dims));
+  ABSL_ASSIGN_OR_RETURN(auto hwc, GetHwcFromDims(input_tensor.shape().dims));
   auto [tensor_height, tensor_width, tensor_channels] = hwc;
   // Create initial working mask.
-  cv::Mat small_mask_mat(cv::Size(tensor_width, tensor_height), CV_32FC1);
+  cv::Mat1f small_mask_mat(cv::Size(tensor_width, tensor_height));
 
   // Wrap input tensor.
   auto raw_input_tensor = &input_tensor;
@@ -76,7 +76,8 @@ TensorsToSegmentationOpenCvConverter::Convert(const Tensor& input_tensor,
 
   // Process mask tensor and apply activation function.
   if (tensor_channels == 2) {
-    MP_RETURN_IF_ERROR(ApplyActivation<cv::Vec2f>(tensor_mat, &small_mask_mat));
+    ABSL_RETURN_IF_ERROR(
+        ApplyActivation<cv::Vec2f>(tensor_mat, &small_mask_mat));
   } else if (tensor_channels == 1) {
     RET_CHECK(mediapipe::TensorsToSegmentationCalculatorOptions::SOFTMAX !=
               options_.activation());  // Requires 2 channels.
@@ -84,7 +85,7 @@ TensorsToSegmentationOpenCvConverter::Convert(const Tensor& input_tensor,
         options_.activation())  // Pass-through optimization.
       tensor_mat.copyTo(small_mask_mat);
     else
-      MP_RETURN_IF_ERROR(ApplyActivation<float>(tensor_mat, &small_mask_mat));
+      ABSL_RETURN_IF_ERROR(ApplyActivation<float>(tensor_mat, &small_mask_mat));
   } else {
     RET_CHECK_FAIL() << "Unsupported number of tensor channels "
                      << tensor_channels;
@@ -94,7 +95,7 @@ TensorsToSegmentationOpenCvConverter::Convert(const Tensor& input_tensor,
   std::shared_ptr<ImageFrame> mask_frame = std::make_shared<ImageFrame>(
       ImageFormat::VEC32F1, output_width, output_height);
   auto output_mask = std::make_unique<Image>(mask_frame);
-  auto output_mat = formats::MatView(output_mask.get());
+  auto output_mat = formats::MatView<float>(output_mask.get());
   // Upsample small mask into output.
   cv::resize(small_mask_mat, *output_mat,
              cv::Size(output_width, output_height));
@@ -103,7 +104,7 @@ TensorsToSegmentationOpenCvConverter::Convert(const Tensor& input_tensor,
 
 template <class T>
 absl::Status TensorsToSegmentationOpenCvConverter::ApplyActivation(
-    cv::Mat& tensor_mat, cv::Mat* small_mask_mat) {
+    cv::Mat& tensor_mat, cv::Mat1f* small_mask_mat) {
   // Configure activation function.
   const int output_layer_index = options_.output_layer_index();
   using Options = ::mediapipe::TensorsToSegmentationCalculatorOptions;
@@ -154,7 +155,7 @@ absl::Status TensorsToSegmentationOpenCvConverter::ApplyActivation(
 absl::StatusOr<std::unique_ptr<TensorsToSegmentationConverter>>
 CreateOpenCvConverter(const TensorsToSegmentationCalculatorOptions& options) {
   auto converter = std::make_unique<TensorsToSegmentationOpenCvConverter>();
-  MP_RETURN_IF_ERROR(converter->Init(options));
+  ABSL_RETURN_IF_ERROR(converter->Init(options));
   return converter;
 }
 

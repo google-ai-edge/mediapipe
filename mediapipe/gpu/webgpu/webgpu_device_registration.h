@@ -15,7 +15,7 @@
 #ifndef MEDIAPIPE_GPU_WEBGPU_WEBGPU_DEVICE_REGISTRATION_H_
 #define MEDIAPIPE_GPU_WEBGPU_WEBGPU_DEVICE_REGISTRATION_H_
 
-#include "mediapipe/framework/deps/no_destructor.h"
+#include "absl/base/no_destructor.h"  // from @com_google_absl
 #include "third_party/dawn/include/webgpu/webgpu_cpp.h"
 
 namespace mediapipe {
@@ -28,18 +28,21 @@ class WebGpuDeviceRegistration {
   WebGpuDeviceRegistration(const WebGpuDeviceRegistration&) = delete;
   WebGpuDeviceRegistration& operator=(const WebGpuDeviceRegistration&) = delete;
 
-  void RegisterWebGpuDevice(wgpu::Device device);
+  void RegisterWebGpuDevice(wgpu::Device device,
+                            wgpu::Instance instance = nullptr);
 
   void UnRegisterWebGpuDevice();
 
   wgpu::Device GetWebGpuDevice() const { return device_; }
+  wgpu::Instance GetWebGpuInstance() const { return instance_; }
 
  private:
-  friend class NoDestructor<WebGpuDeviceRegistration>;
+  friend class absl::NoDestructor<WebGpuDeviceRegistration>;
 
   WebGpuDeviceRegistration();
   ~WebGpuDeviceRegistration();
 
+  wgpu::Instance instance_;
   wgpu::Device device_;
 };
 

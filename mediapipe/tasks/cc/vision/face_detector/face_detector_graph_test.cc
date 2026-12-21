@@ -20,11 +20,11 @@ limitations under the License.
 #include <utility>
 #include <vector>
 
-#include "absl/log/absl_check.h"
-#include "absl/status/statusor.h"
-#include "absl/strings/match.h"
-#include "absl/strings/str_format.h"
-#include "absl/strings/string_view.h"
+#include "absl/log/absl_check.h"       // from @com_google_absl
+#include "absl/status/statusor.h"      // from @com_google_absl
+#include "absl/strings/match.h"        // from @com_google_absl
+#include "absl/strings/str_format.h"   // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
 #include "mediapipe/framework/api2/builder.h"
 #include "mediapipe/framework/api2/port.h"
 #include "mediapipe/framework/calculator_framework.h"
@@ -41,6 +41,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/core/model_resources.h"
 #include "mediapipe/tasks/cc/core/proto/base_options.pb.h"
 #include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
+#include "mediapipe/tasks/cc/core/running_mode.h"
 #include "mediapipe/tasks/cc/core/task_runner.h"
 #include "mediapipe/tasks/cc/vision/face_detector/proto/face_detector_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/utils/image_utils.h"
@@ -83,6 +84,10 @@ constexpr char kShortRangeBlazeMetadataFaceModel[] =
 constexpr char kPortraitImage[] = "portrait.jpg";
 constexpr char kPortraitExpectedDetection[] =
     "portrait_expected_detection.pbtxt";
+constexpr char kPortraitExpectedFullRangeDetection[] =
+    "portrait_expected_full_range_detection.pbtxt";
+constexpr char kPortraitExpectedFullRangeSparseDetection[] =
+    "portrait_expected_full_range_sparse_detection.pbtxt";
 
 constexpr char kImageTag[] = "IMAGE";
 constexpr char kImageName[] = "image";
@@ -117,7 +122,10 @@ absl::StatusOr<std::unique_ptr<TaskRunner>> CreateTaskRunner(
       graph[Output<std::vector<Detection>>(kDetectionsTag)];
 
   return TaskRunner::Create(
-      graph.GetConfig(), std::make_unique<core::MediaPipeBuiltinOpResolver>());
+      {.config = graph.GetConfig(),
+       .task_name = "face_detector_test",
+       .task_running_mode = core::RunningMode::kImage,
+       .op_resolver = std::make_unique<core::MediaPipeBuiltinOpResolver>()});
 }
 
 Detection GetExpectedFaceDetectionResult(absl::string_view file_name) {
@@ -176,16 +184,32 @@ INSTANTIATE_TEST_SUITE_P(
             .test_name = "ShortRange",
             .face_detection_model_name = kShortRangeBlazeFaceModel,
             .test_image_name = kPortraitImage,
-            .expected_result = {GetExpectedFaceDetectionResult(
-                kPortraitExpectedDetection)},
+            .expected_result = {
+                GetExpectedFaceDetectionResult(kPortraitExpectedDetection)},
             .graph_name =
                 "mediapipe.tasks.vision.face_detector.FaceDetectorGraph"},
         TestParams{
             .test_name = "ShortRangeWithMetadata",
             .face_detection_model_name = kShortRangeBlazeMetadataFaceModel,
             .test_image_name = kPortraitImage,
+            .expected_result = {
+                GetExpectedFaceDetectionResult(kPortraitExpectedDetection)},
+            .graph_name =
+                "mediapipe.tasks.vision.face_detector.FaceDetectorGraph"},
+        TestParams{
+            .test_name = "FullRange",
+            .face_detection_model_name = kFullRangeBlazeFaceModel,
+            .test_image_name = kPortraitImage,
             .expected_result = {GetExpectedFaceDetectionResult(
-                kPortraitExpectedDetection)},
+                kPortraitExpectedFullRangeDetection)},
+            .graph_name =
+                "mediapipe.tasks.vision.face_detector.FaceDetectorGraph"},
+        TestParams{
+            .test_name = "FullRangeSparse",
+            .face_detection_model_name = kFullRangeSparseBlazeFaceModel,
+            .test_image_name = kPortraitImage,
+            .expected_result = {GetExpectedFaceDetectionResult(
+                kPortraitExpectedFullRangeSparseDetection)},
             .graph_name =
                 "mediapipe.tasks.vision.face_detector.FaceDetectorGraph"}),
     [](const TestParamInfo<FaceDetectorGraphTest::ParamType>& info) {

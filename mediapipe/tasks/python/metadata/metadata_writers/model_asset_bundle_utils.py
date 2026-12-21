@@ -28,7 +28,8 @@ class AlignZipFile(zipfile.ZipFile):
 
   def __init__(self, *args, alignment: int, **kwargs) -> None:
     super().__init__(*args, **kwargs)
-    assert alignment > 0
+    if alignment <= 0:
+      raise ValueError(f"alignment must be positive, got {alignment}.")
     self._alignment = alignment
 
   def _writecheck(self, zinfo: zipfile.ZipInfo) -> None:
@@ -54,7 +55,9 @@ class AlignZipFile(zipfile.ZipFile):
 
 
 def create_model_asset_bundle(
-    input_models: Dict[str, bytes], output_path: str
+    input_models: Dict[str, bytes],
+    output_path: str,
+    alignment: int = _ALIGNMENT,
 ) -> None:
   """Creates the model asset bundle.
 
@@ -62,10 +65,12 @@ def create_model_asset_bundle(
     input_models: A dict of input models with key as the model file name and
       value as the model content.
     output_path: The output file path to save the model asset bundle.
+    alignment: The alignment in bytes for the uncompressed files within the zip
+      archive.
   """
   if not input_models or len(input_models) < 2:
     raise ValueError("Needs at least two input models for model asset bundle.")
 
-  with AlignZipFile(output_path, mode="w", alignment=_ALIGNMENT) as zf:
+  with AlignZipFile(output_path, mode="w", alignment=alignment) as zf:
     for file_name, file_buffer in input_models.items():
       zf.writestr(file_name, file_buffer)

@@ -1,0 +1,170 @@
+/**
+ * Copyright 2026 The MediaPipe Authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import 'jasmine';
+// Placeholder for internal dependency on trusted resource URL builder
+import {AudioTranscriber} from './audio_transcriber';
+
+const BASE_DIR = 'base/mediapipe/tasks';
+const ASR_MODEL_URL = `/base/mediapipe/models/audio/tinygemma_asr.litertlm`;
+const CHEESE_WAV =
+  'base/third_party/odml/audio/transcription/data/audio/' +
+  'what_color_is_cheese_1.4s.wav';
+
+const WASM_FILES = {
+  wasmLoaderPath: `/${BASE_DIR}/web/audio/audio_wasm_wasm_internal/audio_wasm_internal.js`,
+  wasmBinaryPath: `/${BASE_DIR}/web/audio/audio_wasm_wasm_internal/audio_wasm_internal.wasm`,
+};
+
+async function loadMono16kWav(url: string): Promise<Float32Array> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to fetch WAV ${url}: ${res.status}`);
+  }
+  const buf = await res.arrayBuffer();
+  const dv = new DataView(buf);
+  let off = 12;
+  let dataOff = 44;
+  let dataSize = buf.byteLength - 44;
+  while (off + 8 <= dv.byteLength) {
+    const chunkId = dv.getUint32(off, false);
+    const size = dv.getUint32(off + 4, true);
+    if (chunkId === 0x64617461) {
+      dataOff = off + 8;
+      dataSize = Math.min(size, dv.byteLength - off - 8);
+      break;
+    }
+    off += 8 + size + (size & 1);
+  }
+  const count = Math.floor(dataSize / 2);
+  const out = new Float32Array(count);
+  for (let i = 0; i < count; ++i) {
+    out[i] = dv.getInt16(dataOff + i * 2, true) / 32768;
+  }
+  return out;
+}
+
+function collectFinalTranscripts(
+  segments: ReadonlyArray<{isFinal: boolean; transcript: string}>,
+): string[] {
+  const finalTexts: string[] = [];
+  for (const seg of segments) {
+    if (seg.isFinal && seg.transcript.trim()) {
+      finalTexts.push(seg.transcript.toLowerCase());
+    }
+  }
+  return finalTexts;
+}
+
+async function collectStreamedTranscripts(
+  transcriber: AudioTranscriber,
+  samples: Float32Array,
+  chunkSize: number,
+): Promise<string[]> {
+  const finalTexts: string[] = [];
+  for (let offset = 0; offset < samples.length; offset += chunkSize) {
+    const chunkRes = await transcriber.transcribeStream(
+      samples.subarray(offset, offset + chunkSize),
+    );
+    finalTexts.push(...collectFinalTranscripts(chunkRes.segments));
+  }
+  return finalTexts;
+}
+
+describe('AudioTranscriber E2E (Tiny Gemma)', () => {
+  let transcriber: AudioTranscriber | undefined;
+
+  afterEach(() => {
+    if (transcriber) {
+      transcriber.close();
+      transcriber = undefined;
+    }
+  });
+
+  it('streams chunks, finalizes on VAD pause, and runs consecutive unary on Wasm CPU', async () => {
+    const samples = await loadMono16kWav(`/${CHEESE_WAV}`);
+    transcriber = await AudioTranscriber.createFromOptions(WASM_FILES, {
+      baseOptions: {
+        modelAssetPath: ASR_MODEL_URL,
+        delegate: 'CPU',
+      },
+      sampleRateHz: 16000,
+      enableInterimResults: true,
+      modelArchitecture: 'TINY_GEMMA',
+    });
+    await transcriber.prewarm();
+
+    // 1. Stream speech chunks + finishStream().
+    const chunkSize = 4000;
+    const finalTexts = await collectStreamedTranscripts(
+      transcriber,
+      samples,
+      chunkSize,
+    );
+    const finishRes = await transcriber.finishStream();
+    for (const seg of finishRes.segments) {
+      if (seg.isFinal && seg.transcript.trim()) {
+        finalTexts.push(seg.transcript.toLowerCase());
+      }
+    }
+    const streamTranscript = finalTexts.join(' ');
+    expect(streamTranscript).toContain('color');
+    expect(streamTranscript).toContain('cheese');
+
+    // 2. VAD pause finalization before finishStream() on trailing silence.
+    const paddedSamples = new Float32Array(samples.length + 16000 * 3);
+    paddedSamples.set(samples, 0);
+    const vadFinalTexts = await collectStreamedTranscripts(
+      transcriber,
+      paddedSamples,
+      chunkSize,
+    );
+    const vadPauseTranscript = vadFinalTexts.join(' ');
+    expect(vadPauseTranscript).toContain('color');
+    expect(vadPauseTranscript).toContain('cheese');
+    const vadFinishRes = await transcriber.finishStream();
+    expect(
+      vadFinishRes.segments.filter((s) => s.isFinal && s.transcript.trim()),
+    ).toEqual([]);
+
+    // 3. Consecutive unary transcription on the same instance.
+    const unaryRes = await transcriber.transcribe(samples, true);
+    expect(unaryRes.text.toLowerCase()).toContain('color');
+    expect(unaryRes.text.toLowerCase()).toContain('cheese');
+    expect(unaryRes.segments.length).toBeGreaterThan(0);
+    const unaryFromMs = unaryRes.segments[0].fromTimestampMs;
+    const unaryToMs =
+      unaryRes.segments[unaryRes.segments.length - 1].toTimestampMs;
+    expect(unaryFromMs).toBeGreaterThanOrEqual(0);
+    expect(unaryToMs - unaryFromMs).toBeGreaterThanOrEqual(0);
+    expect(unaryToMs - unaryFromMs).toBeLessThanOrEqual(1600);
+  }, 300000);
+
+  it('auto-detects Tiny Gemma with modelArchitecture AUTO on Wasm CPU', async () => {
+    const samples = await loadMono16kWav(`/${CHEESE_WAV}`);
+    transcriber = await AudioTranscriber.createFromOptions(WASM_FILES, {
+      baseOptions: {
+        modelAssetPath: ASR_MODEL_URL,
+        delegate: 'CPU',
+      },
+      sampleRateHz: 16000,
+      modelArchitecture: 'AUTO',
+    });
+    const res = await transcriber.transcribe(samples, true);
+    expect(res.text.toLowerCase()).toContain('color');
+    expect(res.text.toLowerCase()).toContain('cheese');
+  }, 300000);
+});

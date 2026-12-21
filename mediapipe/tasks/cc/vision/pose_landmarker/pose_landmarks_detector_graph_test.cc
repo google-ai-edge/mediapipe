@@ -18,10 +18,10 @@ limitations under the License.
 #include <string>
 #include <utility>
 
-#include "absl/flags/flag.h"
-#include "absl/status/statusor.h"
-#include "absl/strings/str_format.h"
-#include "absl/strings/string_view.h"
+#include "absl/flags/flag.h"           // from @com_google_absl
+#include "absl/status/statusor.h"      // from @com_google_absl
+#include "absl/strings/str_format.h"   // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
 #include "mediapipe/framework/api2/builder.h"
 #include "mediapipe/framework/api2/port.h"
 #include "mediapipe/framework/calculator_framework.h"
@@ -37,6 +37,7 @@ limitations under the License.
 #include "mediapipe/tasks/cc/core/model_resources.h"
 #include "mediapipe/tasks/cc/core/proto/base_options.pb.h"
 #include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
+#include "mediapipe/tasks/cc/core/running_mode.h"
 #include "mediapipe/tasks/cc/core/task_runner.h"
 #include "mediapipe/tasks/cc/vision/pose_landmarker/proto/pose_landmarks_detector_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/utils/image_utils.h"
@@ -55,6 +56,7 @@ using ::mediapipe::api2::Output;
 using ::mediapipe::api2::builder::Graph;
 using ::mediapipe::api2::builder::Source;
 using ::mediapipe::file::JoinPath;
+using ::mediapipe::tasks::core::RunningMode;
 using ::mediapipe::tasks::core::TaskRunner;
 using ::mediapipe::tasks::vision::DecodeImageFromFile;
 using ::mediapipe::tasks::vision::pose_landmarker::proto::
@@ -95,6 +97,8 @@ constexpr char kPresenceScoreTag[] = "PRESENCE_SCORE";
 constexpr char kPresenceScoreName[] = "presence_score";
 constexpr char kSegmentationMaskTag[] = "SEGMENTATION_MASK";
 constexpr char kSegmentationMaskName[] = "segmentation_mask";
+constexpr char kTaskName[] = "pose_landmarks_detector_test";
+constexpr RunningMode kRunningMode = RunningMode::kImage;
 
 // Expected pose landmarks positions, in text proto format.
 constexpr char kExpectedPoseLandmarksFilename[] =
@@ -142,8 +146,11 @@ absl::StatusOr<std::unique_ptr<TaskRunner>> CreateSinglePoseTaskRunner(
       graph[Output<NormalizedRect>(kPoseRectNextFrameTag)];
 
   return TaskRunner::Create(
-      graph.GetConfig(),
-      absl::make_unique<tflite::ops::builtin::BuiltinOpResolver>());
+      {.config = graph.GetConfig(),
+       .task_name = kTaskName,
+       .task_running_mode = kRunningMode,
+       .op_resolver =
+           std::make_unique<tflite::ops::builtin::BuiltinOpResolver>()});
 }
 
 // Helper function to create a Multi Pose Landmark TaskRunner.
@@ -188,8 +195,11 @@ absl::StatusOr<std::unique_ptr<TaskRunner>> CreateMultiPoseTaskRunner(
       graph[Output<std::vector<NormalizedRect>>(kPoseRectsNextFrameTag)];
 
   return TaskRunner::Create(
-      graph.GetConfig(),
-      absl::make_unique<tflite::ops::builtin::BuiltinOpResolver>());
+      {.config = graph.GetConfig(),
+       .task_name = kTaskName,
+       .task_running_mode = kRunningMode,
+       .op_resolver =
+           std::make_unique<tflite::ops::builtin::BuiltinOpResolver>()});
 }
 
 NormalizedLandmarkList GetExpectedLandmarkList(absl::string_view filename) {
@@ -356,8 +366,8 @@ INSTANTIATE_TEST_SUITE_P(
         .pose_rects = {MakePoseRect(0.49192297, 0.7013345, 0.6317167, 0.9471016,
                                     -0.029253244)},
         .expected_presences = {true},
-        .expected_landmark_lists = {GetExpectedLandmarkList(
-            kExpectedPoseLandmarksFilename)},
+        .expected_landmark_lists = {
+            GetExpectedLandmarkList(kExpectedPoseLandmarksFilename)},
         .landmarks_diff_threshold = kLiteModelFractionDiff,
     }),
     [](const TestParamInfo<MultiPoseLandmarkerTest::ParamType>& info) {

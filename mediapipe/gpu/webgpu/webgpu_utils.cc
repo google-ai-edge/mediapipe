@@ -6,11 +6,14 @@
 #include <string>
 #include <utility>
 
-#include "absl/base/no_destructor.h"
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
-#include "absl/time/time.h"
-#include "mediapipe/framework/port/status_macros.h"
+#ifndef __EMSCRIPTEN__
+#include <cstring>
+#endif  // __EMSCRIPTEN__
+
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
+#include "absl/time/time.h"             // from @com_google_absl
 #include "mediapipe/gpu/webgpu/webgpu_headers.h"
 
 #ifdef __EMSCRIPTEN__
@@ -22,14 +25,6 @@
 namespace mediapipe {
 
 namespace {
-
-static absl::NoDestructor<wgpu::Instance> kWebGpuInstance([] {
-  wgpu::InstanceDescriptor instance_desc = {};
-  static const auto kTimedWaitAny = wgpu::InstanceFeatureName::TimedWaitAny;
-  instance_desc.requiredFeatureCount = 1;
-  instance_desc.requiredFeatures = &kTimedWaitAny;
-  return wgpu::CreateInstance(&instance_desc);
-}());
 
 #ifdef __EMSCRIPTEN__
 
@@ -64,7 +59,9 @@ void PadElementDepth(uint8_t* src_buffer, uint8_t* dst_buffer, int num_elements,
 
 template <typename T>
 WebGpuAsyncFuture<T>::WebGpuAsyncFuture(WebGpuAsyncFuture<T>&& other)
-    : future_(other.future_), result_(std::move(other.result_)) {
+    : instance_(std::move(other.instance_)),
+      future_(other.future_),
+      result_(std::move(other.result_)) {
   other.future_ = std::nullopt;
 }
 
@@ -77,6 +74,7 @@ template <typename T>
 WebGpuAsyncFuture<T>& WebGpuAsyncFuture<T>::operator=(
     WebGpuAsyncFuture<T>&& other) {
   Reset();  // Free the current future if any.
+  instance_ = std::move(other.instance_);
   future_ = other.future_;
   other.future_ = std::nullopt;
   result_ = std::move(other.result_);
@@ -94,7 +92,7 @@ absl::StatusOr<T*> WebGpuAsyncFuture<T>::Get(absl::Duration timeout) {
       return absl::FailedPreconditionError("No value and no pending future.");
     }
 
-    wgpu::WaitStatus wait_status = kWebGpuInstance->WaitAny(
+    wgpu::WaitStatus wait_status = instance_.WaitAny(
         future_.value(), timeout == absl::InfiniteDuration()
                              ? UINT64_MAX
                              : absl::ToInt64Nanoseconds(timeout));
@@ -143,7 +141,7 @@ wgpu::ShaderModule CreateWgslShader(wgpu::Device device, const char* const code,
 }
 
 WebGpuAsyncFuture<wgpu::ComputePipeline> WebGpuCreateComputePipelineAsync(
-    const wgpu::Device& device,
+    const wgpu::Instance& instance, const wgpu::Device& device,
     wgpu::ComputePipelineDescriptor const* descriptor) {
   auto holder =
       std::make_unique<std::optional<absl::StatusOr<wgpu::ComputePipeline>>>();
@@ -152,7 +150,7 @@ WebGpuAsyncFuture<wgpu::ComputePipeline> WebGpuCreateComputePipelineAsync(
 #ifdef __EMSCRIPTEN__
   if (!IsJspiAvailable()) {
     *holder_ptr = device.CreateComputePipeline(descriptor);
-    return WebGpuAsyncFuture<wgpu::ComputePipeline>(std::nullopt,
+    return WebGpuAsyncFuture<wgpu::ComputePipeline>(instance, std::nullopt,
                                                     std::move(holder));
   }
 #endif  // __EMSCRIPTEN__
@@ -167,11 +165,12 @@ WebGpuAsyncFuture<wgpu::ComputePipeline> WebGpuCreateComputePipelineAsync(
         }
         *holder_ptr = pipeline;
       });
-  return WebGpuAsyncFuture<wgpu::ComputePipeline>(future, std::move(holder));
+  return WebGpuAsyncFuture<wgpu::ComputePipeline>(instance, future,
+                                                  std::move(holder));
 }
 
 WebGpuAsyncFuture<wgpu::RenderPipeline> WebGpuCreateRenderPipelineAsync(
-    const wgpu::Device& device,
+    const wgpu::Instance& instance, const wgpu::Device& device,
     wgpu::RenderPipelineDescriptor const* descriptor) {
   auto holder =
       std::make_unique<std::optional<absl::StatusOr<wgpu::RenderPipeline>>>();
@@ -180,7 +179,7 @@ WebGpuAsyncFuture<wgpu::RenderPipeline> WebGpuCreateRenderPipelineAsync(
 #ifdef __EMSCRIPTEN__
   if (!IsJspiAvailable()) {
     *holder_ptr = device.CreateRenderPipeline(descriptor);
-    return WebGpuAsyncFuture<wgpu::RenderPipeline>(std::nullopt,
+    return WebGpuAsyncFuture<wgpu::RenderPipeline>(instance, std::nullopt,
                                                    std::move(holder));
   }
 #endif  // __EMSCRIPTEN__
@@ -195,13 +194,16 @@ WebGpuAsyncFuture<wgpu::RenderPipeline> WebGpuCreateRenderPipelineAsync(
         }
         *holder_ptr = pipeline;
       });
-  return WebGpuAsyncFuture<wgpu::RenderPipeline>(future, std::move(holder));
+  return WebGpuAsyncFuture<wgpu::RenderPipeline>(instance, future,
+                                                 std::move(holder));
 }
 
 absl::StatusOr<uint32_t> WebGpuTextureFormatBytesPerPixel(
     wgpu::TextureFormat format) {
   switch (format) {
     case wgpu::TextureFormat::RGBA8Unorm:
+    case wgpu::TextureFormat::RGBA8Uint:
+    case wgpu::TextureFormat::RGBA8Sint:
       return 4;
     case wgpu::TextureFormat::R16Float:
       return 2;
@@ -228,6 +230,8 @@ absl::StatusOr<uint32_t> WebGpuTextureFormatDepth(wgpu::TextureFormat format) {
     case wgpu::TextureFormat::RG16Float:
     case wgpu::TextureFormat::RG32Float:
       return 2;
+    case wgpu::TextureFormat::RGBA8Uint:
+    case wgpu::TextureFormat::RGBA8Sint:
     case wgpu::TextureFormat::RGBA16Float:
     case wgpu::TextureFormat::RGBA32Float:
       return 4;
@@ -259,8 +263,8 @@ absl::Status WebGpuTexture2dUploadData(const wgpu::Device& device,
                                        const wgpu::Queue& queue,
                                        uint32_t bytes_per_pixel, void* data,
                                        const wgpu::Texture& texture) {
-  MP_ASSIGN_OR_RETURN(const uint32_t texture_bytes_per_pixel,
-                      WebGpuTextureFormatBytesPerPixel(format));
+  ABSL_ASSIGN_OR_RETURN(const uint32_t texture_bytes_per_pixel,
+                        WebGpuTextureFormatBytesPerPixel(format));
   const uint32_t buffer_size = width * height * texture_bytes_per_pixel;
   std::unique_ptr<uint8_t[]> temp_buffer;
   void* buffer;
@@ -296,25 +300,39 @@ absl::StatusOr<wgpu::Texture> CreateWebGpuTexture2dAndUploadData(
   // wgpu::TextureUsage::CopyDst is required for the WriteTexture call.
   wgpu::Texture texture = CreateTextureWebGpuTexture2d(
       device, width, height, format, usage | wgpu::TextureUsage::CopyDst);
-  MP_RETURN_IF_ERROR(WebGpuTexture2dUploadData(
+  ABSL_RETURN_IF_ERROR(WebGpuTexture2dUploadData(
       device, width, height, format, queue, bytes_per_pixel, data, texture));
   return texture;
 }
 
-absl::Status GetTexture2dData(const wgpu::Device& device,
+absl::Status GetTexture2dData(const wgpu::Instance& instance,
+                              const wgpu::Device& device,
                               const wgpu::Queue& queue,
                               const wgpu::Texture& texture, uint32_t width,
                               uint32_t height, uint32_t bytes_per_row,
                               uint8_t* dst) {
+  if (dst == nullptr) {
+    return absl::InvalidArgumentError("dst must not be null.");
+  }
+  if (bytes_per_row % 256 != 0) {
+    return absl::InvalidArgumentError(
+        "bytes_per_row must be a multiple of 256.");
+  }
 #ifdef __EMSCRIPTEN__
   if (!IsJspiAvailable()) {
     return absl::UnimplementedError("GetTexture2dData requires JSPI.");
   }
-  const uint32_t buffer_size = height * bytes_per_row;
+#else
+  if (!instance) {
+    return absl::InvalidArgumentError(
+        "GetTexture2dData requires a valid wgpu::Instance on native.");
+  }
+#endif  // __EMSCRIPTEN__
+  const uint64_t buffer_size = static_cast<uint64_t>(height) * bytes_per_row;
 
   wgpu::BufferDescriptor buffer_descriptor = {
       .usage = wgpu::BufferUsage::MapRead | wgpu::BufferUsage::CopyDst,
-      .size = (uint64_t)buffer_size};
+      .size = buffer_size};
   wgpu::Buffer webgpu_buffer = device.CreateBuffer(&buffer_descriptor);
 
   auto command_encoder = device.CreateCommandEncoder({});
@@ -330,14 +348,43 @@ absl::Status GetTexture2dData(const wgpu::Device& device,
   wgpu::CommandBuffer copy_command_buffer = command_encoder.Finish();
   queue.Submit(1, &copy_command_buffer);
 
+#ifdef __EMSCRIPTEN__
   mediapipe_map_buffer_jspi(webgpu_buffer.Get(), dst);
+#else
+  auto map_status = std::make_shared<absl::Status>(
+      absl::InternalError("MapAsync did not complete."));
+  auto future = webgpu_buffer.MapAsync(
+      wgpu::MapMode::Read, 0, buffer_size, wgpu::CallbackMode::WaitAnyOnly,
+      [map_status](wgpu::MapAsyncStatus status, wgpu::StringView message) {
+        if (status == wgpu::MapAsyncStatus::Success) {
+          *map_status = absl::OkStatus();
+        } else {
+          *map_status = absl::InternalError(std::string(message));
+        }
+      });
+  wgpu::WaitStatus wait_status = instance.WaitAny(future, UINT64_MAX);
+  if (wait_status != wgpu::WaitStatus::Success) {
+    webgpu_buffer.Destroy();
+    return absl::InternalError("Failed to wait for WebGPU buffer mapping.");
+  }
+  if (!map_status->ok()) {
+    webgpu_buffer.Destroy();
+    return *map_status;
+  }
+  const void* src = webgpu_buffer.GetConstMappedRange(0, buffer_size);
+  if (src == nullptr && buffer_size > 0) {
+    webgpu_buffer.Unmap();
+    webgpu_buffer.Destroy();
+    return absl::InternalError("Failed to get mapped range for WebGPU buffer.");
+  }
+  if (buffer_size > 0) {
+    std::memcpy(dst, src, buffer_size);
+  }
+  webgpu_buffer.Unmap();
+#endif  // __EMSCRIPTEN__
   webgpu_buffer.Destroy();
 
   return absl::OkStatus();
-#else
-  // TODO: Implement when not using emscripten.
-  return absl::UnimplementedError("GetTexture2dData requires __EMSCRIPTEN__.");
-#endif  // __EMSCRIPTEN__
 }
 
 }  // namespace mediapipe

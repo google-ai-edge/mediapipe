@@ -14,8 +14,9 @@
 
 #include "mediapipe/framework/tool/tag_map.h"
 
-#include "absl/log/absl_log.h"
-#include "absl/strings/str_join.h"
+#include "absl/log/absl_log.h"      // from @com_google_absl
+#include "absl/status/status.h"     // from @com_google_absl
+#include "absl/strings/str_join.h"  // from @com_google_absl
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
 #include "mediapipe/framework/port/map_util.h"
@@ -287,7 +288,7 @@ TEST(TagMapTest, SameAs) {
               count, false,
               std::vector<std::string>({"C:0:a", "A:1:b", "c", "A:2:d", "e",
                                         "B:1:f", "g", "A:h", "B:0:i", "j"})),
-      };
+  };
 
   // Create a TagMap for each entry in initialization_parameters.
   std::vector<std::shared_ptr<tool::TagMap>> tag_maps;

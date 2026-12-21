@@ -53,7 +53,7 @@ class NormalizedKeypointTest(parameterized.TestCase):
   def test_create_from_ctypes_succeeds(
       self, x: float, y: float, label: str | None, score: float
   ):
-    c_keypoint = keypoint_c_lib.NormalizedKeypointC(
+    c_keypoint = keypoint_c_lib.MpNormalizedKeypointC(
         x=x, y=y, label=label.encode('utf-8') if label else None, score=score
     )
     actual_keypoint = keypoint_lib.NormalizedKeypoint.from_ctypes(c_keypoint)
@@ -65,6 +65,52 @@ class NormalizedKeypointTest(parameterized.TestCase):
         'score': score,
     }
     self._expect_keypoint_equal(actual_keypoint, expected_keypoint_values)
+
+  def test_to_ctypes_with_optional_fields_succeeds(self):
+    keypoint = keypoint_lib.NormalizedKeypoint(
+        x=0.25, y=0.5, label='test_label', score=0.75
+    )
+
+    c_keypoint = keypoint.to_ctypes()
+
+    self.assertEqual(c_keypoint.x, 0.25)
+    self.assertEqual(c_keypoint.y, 0.5)
+    self.assertEqual(c_keypoint.label, b'test_label')
+    self.assertEqual(c_keypoint.score, 0.75)
+    self.assertTrue(c_keypoint.has_score)
+
+  def test_to_ctypes_without_optional_fields_succeeds(self):
+    keypoint = keypoint_lib.NormalizedKeypoint(x=0.25, y=0.5)
+
+    c_keypoint = keypoint.to_ctypes()
+
+    self.assertEqual(c_keypoint.x, 0.25)
+    self.assertEqual(c_keypoint.y, 0.5)
+    self.assertIsNone(c_keypoint.label)
+    self.assertEqual(c_keypoint.score, 0.0)
+    self.assertFalse(c_keypoint.has_score)
+
+  def test_to_ctypes_round_trips_through_from_ctypes(self):
+    keypoint = keypoint_lib.NormalizedKeypoint(
+        x=0.25, y=0.5, label='test_label', score=0.75
+    )
+
+    self.assertEqual(
+        keypoint_lib.NormalizedKeypoint.from_ctypes(keypoint.to_ctypes()),
+        keypoint,
+    )
+
+  @parameterized.named_parameters(
+      dict(testcase_name='without_x', x=None, y=0.5),
+      dict(testcase_name='without_y', x=0.25, y=None),
+  )
+  def test_to_ctypes_without_coordinate_raises(
+      self, x: float | None, y: float | None
+  ):
+    keypoint = keypoint_lib.NormalizedKeypoint(x=x, y=y)
+
+    with self.assertRaisesRegex(ValueError, 'x and y must not be None'):
+      keypoint.to_ctypes()
 
 
 if __name__ == '__main__':

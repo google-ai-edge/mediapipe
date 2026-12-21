@@ -26,7 +26,7 @@ from mediapipe.tasks.python.components.containers import audio_data_c as audio_d
 from mediapipe.tasks.python.test import test_utils
 
 _AudioData = audio_data_lib.AudioData
-_AudioDataC = audio_data_c_lib.AudioDataC
+_AudioDataC = audio_data_c_lib.MpAudioDataC
 _AudioDataFormat = audio_data_lib.AudioDataFormat
 
 _TEST_DATA_DIR = 'mediapipe/tasks/testdata/audio'
@@ -93,6 +93,133 @@ class AudioDataTest(parameterized.TestCase):
     self._assert_matches_file_properties(
         audio_data_py, expected_buffer=audio_data.buffer
     )
+
+  def test_load_from_array_partial_from_longer_source_2d(self):
+    audio_data = _AudioData(
+        buffer_length=10, audio_format=_AudioDataFormat(num_channels=2)
+    )
+    src = np.arange(40, dtype=np.float32).reshape(20, 2)
+
+    audio_data.load_from_array(src, offset=0, size=5)
+    expected = np.vstack([np.zeros((5, 2), dtype=np.float32), src[:5]])
+    np.testing.assert_array_equal(audio_data.buffer, expected)
+
+    audio_data.load_from_array(src, offset=5, size=3)
+    expected = np.vstack([np.zeros((2, 2), dtype=np.float32), src[:8]])
+    np.testing.assert_array_equal(audio_data.buffer, expected)
+
+  def test_load_from_array_partial_from_longer_source_1d_mono(self):
+    audio_data = _AudioData(buffer_length=10)
+    src = np.arange(20, dtype=np.float32)
+
+    audio_data.load_from_array(src, offset=0, size=5)
+    expected = np.concatenate(
+        [np.zeros(5, dtype=np.float32), src[:5]]
+    )[:, np.newaxis]
+    np.testing.assert_array_equal(audio_data.buffer, expected)
+
+  def test_load_from_array_full_1d_then_partial_loads(self):
+    audio_data = _AudioData(buffer_length=5)
+    src_1d = np.arange(10, dtype=np.float32)
+    src_2d = np.arange(10, 15, dtype=np.float32).reshape(5, 1)
+
+    audio_data.load_from_array(src_1d, offset=0, size=5)
+    np.testing.assert_array_equal(audio_data.buffer, src_1d[:5])
+
+    audio_data.load_from_array(src_1d, offset=5, size=2)
+    np.testing.assert_array_equal(audio_data.buffer, src_1d[2:7])
+
+    audio_data.load_from_array(src_2d, offset=1, size=2)
+    expected = np.array([4, 5, 6, 11, 12], dtype=np.float32)
+    np.testing.assert_array_equal(audio_data.buffer, expected)
+
+  def test_load_from_array_offset_with_default_size(self):
+    audio_data = _AudioData(buffer_length=10)
+    src = np.arange(20, dtype=np.float32).reshape(20, 1)
+
+    audio_data.load_from_array(src, offset=15, size=-1)
+    expected = np.vstack([np.zeros((5, 1), dtype=np.float32), src[15:20]])
+    np.testing.assert_array_equal(audio_data.buffer, expected)
+
+  def test_load_from_array_size_larger_than_buffer(self):
+    audio_data = _AudioData(buffer_length=10)
+    src = np.arange(20, dtype=np.float32).reshape(20, 1)
+
+    audio_data.load_from_array(src, offset=2, size=15)
+    np.testing.assert_array_equal(audio_data.buffer, src[7:17])
+
+  def test_load_from_array_size_equals_buffer(self):
+    audio_data = _AudioData(buffer_length=10)
+    src = np.arange(20, dtype=np.float32).reshape(20, 1)
+
+    audio_data.load_from_array(src, offset=4, size=10)
+    np.testing.assert_array_equal(audio_data.buffer, src[4:14])
+
+  def test_load_from_array_size_zero_is_noop(self):
+    audio_data = _AudioData(buffer_length=5)
+    initial = np.arange(5, dtype=np.float32).reshape(5, 1)
+    audio_data.load_from_array(initial)
+
+    src = np.arange(10, 20, dtype=np.float32).reshape(10, 1)
+    audio_data.load_from_array(src, offset=0, size=0)
+    np.testing.assert_array_equal(audio_data.buffer, initial)
+
+    audio_data.load_from_array(src, offset=len(src), size=-1)
+    np.testing.assert_array_equal(audio_data.buffer, initial)
+
+  def test_load_from_array_empty_src(self):
+    audio_data = _AudioData(buffer_length=5)
+    initial = np.arange(5, dtype=np.float32).reshape(5, 1)
+    audio_data.load_from_array(initial)
+
+    empty_src = np.zeros((0, 1), dtype=np.float32)
+    audio_data.load_from_array(empty_src, offset=0, size=-1)
+    np.testing.assert_array_equal(audio_data.buffer, initial)
+
+    with self.assertRaises(ValueError):
+      audio_data.load_from_array(empty_src, offset=0, size=1)
+
+  def test_load_from_array_zero_length_buffer(self):
+    audio_data = _AudioData(buffer_length=0)
+    src = np.arange(10, dtype=np.float32).reshape(10, 1)
+
+    audio_data.load_from_array(src, offset=0, size=5)
+    self.assertEqual(audio_data.buffer.shape, (0, 1))
+
+  @parameterized.named_parameters(
+      ('negative_offset', -1, 5),
+      ('offset_exceeds_len_with_default_size', 21, -1),
+      ('offset_exceeds_len_with_zero_size', 21, 0),
+      ('offset_plus_size_exceeds_len', 15, 10),
+  )
+  def test_load_from_array_invalid_range_raises(self, offset: int, size: int):
+    audio_data = _AudioData(buffer_length=10)
+    src = np.arange(20, dtype=np.float32).reshape(20, 1)
+
+    with self.assertRaises(ValueError):
+      audio_data.load_from_array(src, offset=offset, size=size)
+
+  def test_load_from_array_preserves_float32_and_c_contiguous(self):
+    audio_data = _AudioData(
+        buffer_length=5,
+        audio_format=_AudioDataFormat(
+            num_channels=2, sample_rate=_SAMPLE_RATE
+        ),
+    )
+    # Non-float32, Fortran-ordered (non-C-contiguous) source array.
+    src = np.asfortranarray(np.arange(20, dtype=np.int16).reshape(10, 2))
+
+    audio_data.load_from_array(src, offset=2, size=6)
+    self.assertEqual(audio_data.buffer.dtype, np.float32)
+    self.assertTrue(audio_data.buffer.flags['C_CONTIGUOUS'])
+    np.testing.assert_array_equal(
+        audio_data.buffer, src[3:8].astype(np.float32)
+    )
+
+    audio_data_c = audio_data.to_ctypes()
+    self.assertEqual(audio_data_c.audio_data_size, 10)
+    raw = np.ctypeslib.as_array(audio_data_c.audio_data, shape=(5, 2))
+    np.testing.assert_array_equal(raw, src[3:8].astype(np.float32))
 
 
 if __name__ == '__main__':
