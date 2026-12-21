@@ -288,7 +288,10 @@ describe('MaskTracker', () => {
   // The loader scripts that the tracker ran.
   let loadedScripts: string[];
   // The file locator that the tracker passed to the Emscripten module factory.
-  let fileLocator: {locateFile(file: string): string};
+  let fileLocator: {
+    locateFile(file: string): string;
+    crossOriginStorage?: unknown;
+  };
   const savedGlobals = new Map<string, unknown>();
 
   beforeAll(() => {
@@ -363,6 +366,43 @@ describe('MaskTracker', () => {
         'fake_mask_tracker_wasm_internal.wasm',
       );
       expect(fileLocator.locateFile('other.data')).toBe('other.data');
+      expect(fileLocator.crossOriginStorage).toBeUndefined();
+    });
+
+    it('forwards crossOriginStorage from the fileset to fileLocator', async () => {
+      await MaskTracker.createFromOptions(
+        {...FILESET, crossOriginStorage: '*'},
+        {
+          baseOptions: {
+            modelAssetBuffer: new Uint8Array([1, 2, 3]),
+            delegate: 'CPU',
+          },
+        },
+      );
+
+      expect(fileLocator.crossOriginStorage).toBe('*');
+    });
+
+    it('defaults to FilesetResolver.forMaskTracker() when fileset is omitted in createFromOptions()', async () => {
+      await MaskTracker.createFromOptions({
+        baseOptions: {
+          modelAssetBuffer: new Uint8Array([1, 2, 3]),
+          delegate: 'CPU',
+        },
+      });
+
+      expect(loadedScripts.length).toBe(1);
+      expect(loadedScripts[0]).toMatch(
+        /^(\/|https:\/\/www\.gstatic\.com\/mediapipe\/tasks-vision\/\d+\.\d+\.\d+\/)mask_tracker_wasm_internal\.js$/,
+      );
+      expect(fileLocator.locateFile('mask_tracker_wasm_internal.wasm')).toBe(
+        loadedScripts[0].replace(/\.js$/, '.wasm'),
+      );
+      expect(fileLocator.crossOriginStorage).toBe(
+        loadedScripts[0].startsWith('https://www.gstatic.com/')
+          ? '*'
+          : undefined,
+      );
     });
 
     it('reads the model from a stream', async () => {
@@ -495,6 +535,54 @@ describe('MaskTracker', () => {
 
       expect(wasm.modelBytes).toEqual([4, 5, 6]);
       expect(wasm.callsOf('mask_tracker_create')[0].args[2]).toBe(0);
+    });
+
+    it('creates a tracker via createFromModelBuffer() without fileset', async () => {
+      await MaskTracker.createFromModelBuffer(new Uint8Array([4, 5, 6]), 'CPU');
+
+      expect(wasm.modelBytes).toEqual([4, 5, 6]);
+      expect(wasm.callsOf('mask_tracker_create')[0].args[2]).toBe(0);
+      expect(loadedScripts[0]).toMatch(/mask_tracker_wasm_internal\.js$/);
+    });
+
+    it('creates a tracker via createFromModelPath() without fileset', async () => {
+      const originalFetch = globals['fetch'];
+      globals['fetch'] = jasmine
+        .createSpy<typeof fetch>('fetch')
+        .and.resolveTo(new Response(new Uint8Array([9, 8, 7])));
+      try {
+        await MaskTracker.createFromModelPath(
+          `https://example.com/model.task`,
+          'CPU',
+        );
+
+        expect(wasm.modelBytes).toEqual([9, 8, 7]);
+        expect(wasm.callsOf('mask_tracker_create')[0].args[2]).toBe(0);
+        expect(loadedScripts[0]).toMatch(/mask_tracker_wasm_internal\.js$/);
+      } finally {
+        if (originalFetch === undefined) {
+          delete globals['fetch'];
+        } else {
+          globals['fetch'] = originalFetch;
+        }
+      }
+    });
+
+    it('rejects missing or invalid arguments in createFromModelPath() and createFromModelBuffer()', async () => {
+      await expectAsync(
+        (
+          MaskTracker.createFromModelPath as unknown as (
+            fileset: WasmFileset,
+          ) => Promise<MaskTracker>
+        )(FILESET),
+      ).toBeRejectedWithError(/Missing required argument after WasmFileset\./);
+      await expectAsync(
+        (
+          MaskTracker.createFromModelBuffer as unknown as (
+            fileset: WasmFileset,
+          ) => Promise<MaskTracker>
+        )(FILESET),
+      ).toBeRejectedWithError(/Missing required argument after WasmFileset\./);
     });
 
     it('destroys and clears an owned WebGPU device on close without clobbering another task', async () => {

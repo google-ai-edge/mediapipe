@@ -637,6 +637,35 @@ describe('TaskRunner', () => {
       );
     });
 
+    it('resolves default FilesetResolver.forMaskTracker paths under tasks-vision when basePath is omitted', async () => {
+      const fileset = await FilesetResolver.forMaskTracker();
+
+      const loaderPath = fileset.wasmLoaderPath.toString();
+      const binaryPath = fileset.wasmBinaryPath.toString();
+      expect(loaderPath).not.toContain('__MEDIAPIPE_VERSION__');
+      expect(loaderPath).toMatch(
+        /^(\/|https:\/\/www\.gstatic\.com\/mediapipe\/tasks-vision\/\d+\.\d+\.\d+\/)mask_tracker_wasm_internal\.js$/,
+      );
+      expect(binaryPath).toEqual(loaderPath.replace(/\.js$/, '.wasm'));
+      expect(fileset.crossOriginStorage).toEqual(
+        loaderPath.startsWith('https://www.gstatic.com/') ? '*' : undefined,
+      );
+    });
+
+    it('leaves FilesetResolver.forMaskTracker without crossOriginStorage when basePath is provided', async () => {
+      const fileset = await FilesetResolver.forMaskTracker(
+        `https://example.com/wasm`,
+      );
+
+      expect(fileset.wasmLoaderPath.toString()).toEqual(
+        'https://example.com/wasm/mask_tracker_wasm_internal.js',
+      );
+      expect(fileset.wasmBinaryPath.toString()).toEqual(
+        'https://example.com/wasm/mask_tracker_wasm_internal.wasm',
+      );
+      expect(fileset.crossOriginStorage).toBeUndefined();
+    });
+
     it('leaves omitted manual WasmFileset crossOriginStorage unset on fileLocator', async () => {
       const manualFileset: WasmFileset = {
         wasmLoaderPath: `wasm.js`,

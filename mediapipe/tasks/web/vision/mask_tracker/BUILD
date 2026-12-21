@@ -38,6 +38,8 @@ ts_library(
         ":mask_tracker_types",
         "//mediapipe/tasks/web/core",
         "//mediapipe/tasks/web/core:async_mutex",
+        "//mediapipe/tasks/web/core:fileset_resolver",
+        "//mediapipe/tasks/web/core:fileset_utils",
         "//mediapipe/tasks/web/core:task_logger",
         "//mediapipe/tasks/web/core:task_logger_factory",
         "//mediapipe/tasks/web/core:webgpu_device",

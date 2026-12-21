@@ -15,6 +15,11 @@
  */
 
 import {AsyncMutex} from '../../../../tasks/web/core/async_mutex';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {
+  isWasmFileset,
+  resolveOptionalFileset,
+} from '../../../../tasks/web/core/fileset_utils';
 import {TaskLogger} from '../../../../tasks/web/core/task_logger';
 import {createTasksLogger} from '../../../../tasks/web/core/task_logger_factory';
 import {BaseOptions} from '../../../../tasks/web/core/task_runner_options';
@@ -279,20 +284,39 @@ export class MaskTracker {
   }
 
   /**
-   * Creates a MaskTracker from the provided options. With the GPU delegate
-   * and no `gpuOptions.device`, the tracker creates a WebGPU device on a
-   * hardware GPU and destroys it in `close()`.
+   * Creates a MaskTracker using the default MaskTracker fileset and the
+   * provided options. With the GPU delegate and no `gpuOptions.device`, the
+   * tracker creates a WebGPU device on a hardware GPU and destroys it in
+   * `close()`.
    *
    * Like other MediaPipe Web tasks using `createMediaPipeLib()`, avoid calling
    * `createFromOptions()` concurrently with another MediaPipe task's creation
    * because the Emscripten loader exchanges its factory via global `Module`.
-   *
-   * @export
    */
-  static async createFromOptions(
+  static createFromOptions(options: MaskTrackerOptions): Promise<MaskTracker>;
+  /**
+   * Creates a MaskTracker from the provided fileset and options. With the GPU
+   * delegate and no `gpuOptions.device`, the tracker creates a WebGPU device on
+   * a hardware GPU and destroys it in `close()`.
+   *
+   * Like other MediaPipe Web tasks using `createMediaPipeLib()`, avoid calling
+   * `createFromOptions()` concurrently with another MediaPipe task's creation
+   * because the Emscripten loader exchanges its factory via global `Module`.
+   */
+  static createFromOptions(
     fileset: WasmFileset,
     options: MaskTrackerOptions,
+  ): Promise<MaskTracker>;
+  /** @export */
+  static async createFromOptions(
+    filesetOrOptions: WasmFileset | MaskTrackerOptions,
+    maybeOptions?: MaskTrackerOptions,
   ): Promise<MaskTracker> {
+    const {fileset, value: options} = await resolveOptionalFileset(
+      filesetOrOptions,
+      maybeOptions,
+      () => FilesetResolver.forMaskTracker(),
+    );
     const baseOptions = options.baseOptions ?? {};
     const delegate = resolveDelegate(baseOptions.delegate);
     const device = options.gpuOptions?.device;
@@ -313,6 +337,9 @@ export class MaskTracker {
           ? fileset.wasmBinaryPath.toString()
           : file;
       },
+      ...(fileset.crossOriginStorage !== undefined
+        ? {crossOriginStorage: fileset.crossOriginStorage}
+        : {}),
     };
     // Loads the Wasm loader script and instantiates the Wasm module, as the
     // other MediaPipe Web tasks do.
@@ -405,30 +432,107 @@ export class MaskTracker {
   }
 
   /**
-   * Creates a MaskTracker from a model URL.
-   * @export
+   * Creates a MaskTracker using the default MaskTracker fileset from a model
+   * URL.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+    delegate?: 'CPU' | 'GPU',
+  ): Promise<MaskTracker>;
+  /**
+   * Creates a MaskTracker from the provided fileset and a model URL.
    */
   static createFromModelPath(
     fileset: WasmFileset,
     modelAssetPath: string,
-    delegate: 'CPU' | 'GPU' = 'GPU',
+    delegate?: 'CPU' | 'GPU',
+  ): Promise<MaskTracker>;
+  /** @export */
+  static async createFromModelPath(
+    filesetOrPath: WasmFileset | string,
+    modelAssetPathOrDelegate?: string | 'CPU' | 'GPU',
+    maybeDelegate?: 'CPU' | 'GPU',
   ): Promise<MaskTracker> {
-    return MaskTracker.createFromOptions(fileset, {
-      baseOptions: {modelAssetPath, delegate},
+    if (isWasmFileset(filesetOrPath)) {
+      if (
+        modelAssetPathOrDelegate === undefined ||
+        modelAssetPathOrDelegate === 'CPU' ||
+        modelAssetPathOrDelegate === 'GPU'
+      ) {
+        throw new Error('Missing required argument after WasmFileset.');
+      }
+      return MaskTracker.createFromOptions(filesetOrPath, {
+        baseOptions: {
+          modelAssetPath: modelAssetPathOrDelegate,
+          delegate: maybeDelegate ?? 'GPU',
+        },
+      });
+    }
+    if (
+      modelAssetPathOrDelegate !== undefined &&
+      modelAssetPathOrDelegate !== 'CPU' &&
+      modelAssetPathOrDelegate !== 'GPU'
+    ) {
+      throw new Error('Expected delegate to be "CPU" or "GPU".');
+    }
+    const delegate = modelAssetPathOrDelegate ?? 'GPU';
+    return MaskTracker.createFromOptions({
+      baseOptions: {modelAssetPath: filesetOrPath, delegate},
     });
   }
 
   /**
-   * Creates a MaskTracker from a model asset buffer or stream.
-   * @export
+   * Creates a MaskTracker using the default MaskTracker fileset from a model
+   * asset buffer or stream.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+    delegate?: 'CPU' | 'GPU',
+  ): Promise<MaskTracker>;
+  /**
+   * Creates a MaskTracker from the provided fileset and a model asset buffer or
+   * stream.
    */
   static createFromModelBuffer(
     fileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
-    delegate: 'CPU' | 'GPU' = 'GPU',
+    delegate?: 'CPU' | 'GPU',
+  ): Promise<MaskTracker>;
+  /** @export */
+  static async createFromModelBuffer(
+    filesetOrBuffer: WasmFileset | Uint8Array | ReadableStreamDefaultReader,
+    modelAssetBufferOrDelegate?:
+      | Uint8Array
+      | ReadableStreamDefaultReader
+      | 'CPU'
+      | 'GPU',
+    maybeDelegate?: 'CPU' | 'GPU',
   ): Promise<MaskTracker> {
-    return MaskTracker.createFromOptions(fileset, {
-      baseOptions: {modelAssetBuffer, delegate},
+    if (isWasmFileset(filesetOrBuffer)) {
+      if (
+        modelAssetBufferOrDelegate === undefined ||
+        modelAssetBufferOrDelegate === 'CPU' ||
+        modelAssetBufferOrDelegate === 'GPU'
+      ) {
+        throw new Error('Missing required argument after WasmFileset.');
+      }
+      return MaskTracker.createFromOptions(filesetOrBuffer, {
+        baseOptions: {
+          modelAssetBuffer: modelAssetBufferOrDelegate,
+          delegate: maybeDelegate ?? 'GPU',
+        },
+      });
+    }
+    if (
+      modelAssetBufferOrDelegate !== undefined &&
+      modelAssetBufferOrDelegate !== 'CPU' &&
+      modelAssetBufferOrDelegate !== 'GPU'
+    ) {
+      throw new Error('Expected delegate to be "CPU" or "GPU".');
+    }
+    const delegate = modelAssetBufferOrDelegate ?? 'GPU';
+    return MaskTracker.createFromOptions({
+      baseOptions: {modelAssetBuffer: filesetOrBuffer, delegate},
     });
   }
 
