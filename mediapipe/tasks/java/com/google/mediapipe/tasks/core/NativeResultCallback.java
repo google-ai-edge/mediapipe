@@ -30,6 +30,8 @@ import androidx.annotation.Keep;
  * #onError} are logged and cleared in native code and are not propagated to Java callers.
  *
  * <p>Native code looks the two methods up by name and signature, so they must not be renamed.
+ *
+ * @hide
  */
 @Keep
 public interface NativeResultCallback {
