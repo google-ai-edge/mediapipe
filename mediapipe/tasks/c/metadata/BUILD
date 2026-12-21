@@ -23,6 +23,7 @@ cc_library(
     srcs = ["flatbuffer_api.cc"],
     hdrs = ["flatbuffer_api.h"],
     deps = [
+        "//mediapipe/tasks/c/core:common",
         "//mediapipe/tasks/c/core:mp_status",
         "//mediapipe/tasks/c/core:mp_status_converter",
         "@com_google_absl//absl/status",

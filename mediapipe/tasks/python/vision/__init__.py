@@ -26,6 +26,7 @@ import mediapipe.tasks.python.vision.image_classifier
 import mediapipe.tasks.python.vision.image_embedder
 import mediapipe.tasks.python.vision.image_segmenter
 import mediapipe.tasks.python.vision.interactive_segmenter
+import mediapipe.tasks.python.vision.mask_tracker
 import mediapipe.tasks.python.vision.object_detector
 import mediapipe.tasks.python.vision.pose_landmarker
 
@@ -59,7 +60,17 @@ ImageSegmenterOptions = image_segmenter.ImageSegmenterOptions
 ImageProcessingOptions = core.image_processing_options.ImageProcessingOptions
 InteractiveSegmenter = interactive_segmenter.InteractiveSegmenter
 InteractiveSegmenterOptions = interactive_segmenter.InteractiveSegmenterOptions
-InteractiveSegmenterRegionOfInterest = interactive_segmenter.RegionOfInterest
+InteractiveSegmenterBrushMode = interactive_segmenter.BrushMode
+InteractiveSegmenterStrokePoint = interactive_segmenter.StrokePoint
+InteractiveSegmenterStroke = interactive_segmenter.Stroke
+MaskTracker = mask_tracker.MaskTracker
+MaskTrackerMaskType = mask_tracker.MaskTrackerMaskType
+MaskTrackerObjectSelection = mask_tracker.ObjectSelection
+MaskTrackerOptions = mask_tracker.MaskTrackerOptions
+MaskTrackerResult = mask_tracker.MaskTrackerResult
+MaskTrackerStroke = mask_tracker.Stroke
+MaskTrackerStrokeSelection = mask_tracker.StrokeSelection
+MaskTrackerTrackedObject = mask_tracker.TrackedObject
 ObjectDetector = object_detector.ObjectDetector
 ObjectDetectorOptions = object_detector.ObjectDetectorOptions
 ObjectDetectorResult = object_detector.ObjectDetectorResult
@@ -82,6 +93,63 @@ del image_classifier
 del image_embedder
 del image_segmenter
 del interactive_segmenter
+del mask_tracker
 del object_detector
 del pose_landmarker
 del mediapipe
+
+# Explicitly list public exports so side-effect submodules (such as
+# `gesture_recognizer_result`) are excluded from API docs without removing
+# runtime attributes. Keep in sync with the public exports above.
+__all__ = [
+    "FaceDetector",
+    "FaceDetectorOptions",
+    "FaceDetectorResult",
+    "FaceLandmarker",
+    "FaceLandmarkerOptions",
+    "FaceLandmarkerResult",
+    "FaceLandmarksConnections",
+    "GestureRecognizer",
+    "GestureRecognizerOptions",
+    "GestureRecognizerResult",
+    "HandLandmarker",
+    "HandLandmarkerOptions",
+    "HandLandmarkerResult",
+    "HandLandmarksConnections",
+    "HolisticLandmarker",
+    "HolisticLandmarkerOptions",
+    "HolisticLandmarkerResult",
+    "ImageClassifier",
+    "ImageClassifierOptions",
+    "ImageClassifierResult",
+    "ImageEmbedder",
+    "ImageEmbedderOptions",
+    "ImageEmbedderResult",
+    "ImageProcessingOptions",
+    "ImageSegmenter",
+    "ImageSegmenterOptions",
+    "InteractiveSegmenter",
+    "InteractiveSegmenterBrushMode",
+    "InteractiveSegmenterOptions",
+    "InteractiveSegmenterStroke",
+    "InteractiveSegmenterStrokePoint",
+    "MaskTracker",
+    "MaskTrackerMaskType",
+    "MaskTrackerObjectSelection",
+    "MaskTrackerOptions",
+    "MaskTrackerResult",
+    "MaskTrackerStroke",
+    "MaskTrackerStrokeSelection",
+    "MaskTrackerTrackedObject",
+    "ObjectDetector",
+    "ObjectDetectorOptions",
+    "ObjectDetectorResult",
+    "PoseLandmark",
+    "PoseLandmarker",
+    "PoseLandmarkerOptions",
+    "PoseLandmarkerResult",
+    "PoseLandmarksConnections",
+    "RunningMode",
+    "drawing_styles",
+    "drawing_utils",
+]

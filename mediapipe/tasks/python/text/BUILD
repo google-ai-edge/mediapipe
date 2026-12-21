@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Placeholder for internal Python strict library and test compatibility macro.
+# Placeholder: load py_library
 
 package(default_visibility = ["//visibility:public"])
 
@@ -64,6 +64,34 @@ py_library(
         "//mediapipe/tasks/python/components/containers:classification_result",
         "//mediapipe/tasks/python/components/processors:classifier_options",
         "//mediapipe/tasks/python/components/processors:classifier_options_c",
+        "//mediapipe/tasks/python/core:base_options",
+        "//mediapipe/tasks/python/core:base_options_c",
+        "//mediapipe/tasks/python/core:mediapipe_c_bindings",
+        "//mediapipe/tasks/python/core:mediapipe_c_utils",
+        "//mediapipe/tasks/python/core:serial_dispatcher",
+    ],
+)
+
+py_library(
+    name = "text_summarizer",
+    srcs = [
+        "text_summarizer.py",
+    ],
+    deps = [
+        "//mediapipe/tasks/python/core:base_options",
+        "//mediapipe/tasks/python/core:base_options_c",
+        "//mediapipe/tasks/python/core:mediapipe_c_bindings",
+        "//mediapipe/tasks/python/core:mediapipe_c_utils",
+        "//mediapipe/tasks/python/core:serial_dispatcher",
+    ],
+)
+
+py_library(
+    name = "text_proofreader",
+    srcs = [
+        "text_proofreader.py",
+    ],
+    deps = [
         "//mediapipe/tasks/python/core:base_options",
         "//mediapipe/tasks/python/core:base_options_c",
         "//mediapipe/tasks/python/core:mediapipe_c_bindings",

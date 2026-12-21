@@ -4,10 +4,11 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <utility>
 
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
-#include "absl/time/time.h"
+#include "absl/status/status.h"    // from @com_google_absl
+#include "absl/status/statusor.h"  // from @com_google_absl
+#include "absl/time/time.h"        // from @com_google_absl
 #include "mediapipe/gpu/webgpu/webgpu_headers.h"
 
 namespace mediapipe {
@@ -19,9 +20,11 @@ class WebGpuAsyncFuture {
   WebGpuAsyncFuture<T>(WebGpuAsyncFuture<T>&& other);
   ~WebGpuAsyncFuture();
   inline explicit WebGpuAsyncFuture(
-      std::optional<wgpu::Future> future,
+      wgpu::Instance instance, std::optional<wgpu::Future> future,
       std::unique_ptr<std::optional<absl::StatusOr<T>>> result)
-      : future_(future), result_(std::move(result)) {}
+      : instance_(std::move(instance)),
+        future_(future),
+        result_(std::move(result)) {}
 
   WebGpuAsyncFuture<T>& operator=(WebGpuAsyncFuture<T>&& other);
 
@@ -29,6 +32,7 @@ class WebGpuAsyncFuture {
   void Reset();
 
  private:
+  wgpu::Instance instance_;
   std::optional<wgpu::Future> future_;
   std::unique_ptr<std::optional<absl::StatusOr<T>>> result_;
 };
@@ -36,10 +40,10 @@ class WebGpuAsyncFuture {
 wgpu::ShaderModule CreateWgslShader(wgpu::Device device, const char* code,
                                     const char* label);
 WebGpuAsyncFuture<wgpu::ComputePipeline> WebGpuCreateComputePipelineAsync(
-    const wgpu::Device& device,
+    const wgpu::Instance& instance, const wgpu::Device& device,
     wgpu::ComputePipelineDescriptor const* descriptor);
 WebGpuAsyncFuture<wgpu::RenderPipeline> WebGpuCreateRenderPipelineAsync(
-    const wgpu::Device& device,
+    const wgpu::Instance& instance, const wgpu::Device& device,
     wgpu::RenderPipelineDescriptor const* descriptor);
 
 absl::StatusOr<uint32_t> WebGpuTextureFormatBytesPerPixel(
@@ -63,7 +67,15 @@ absl::StatusOr<wgpu::Texture> CreateWebGpuTexture2dAndUploadData(
     wgpu::TextureFormat format, wgpu::TextureUsage usage,
     const wgpu::Queue& queue, uint32_t bytes_per_pixel, void* data);
 
-absl::Status GetTexture2dData(const wgpu::Device& device,
+// Reads back data from a 2D WebGPU texture into `dst`.
+// Preconditions:
+// - `bytes_per_row` must be a multiple of 256.
+// - `dst` must point to at least `height * bytes_per_row` writable bytes.
+// - `instance` must be non-null with `wgpu::InstanceFeatureName::TimedWaitAny`
+//   enabled on native.
+// - JSPI is required on Emscripten.
+absl::Status GetTexture2dData(const wgpu::Instance& instance,
+                              const wgpu::Device& device,
                               const wgpu::Queue& queue,
                               const wgpu::Texture& texture, uint32_t width,
                               uint32_t height, uint32_t bytes_per_row,

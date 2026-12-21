@@ -14,11 +14,16 @@
 
 #include "mediapipe/framework/tool/sink.h"
 
+#include <map>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
-#include "absl/functional/bind_front.h"
-#include "absl/strings/string_view.h"
+#include "absl/functional/bind_front.h"  // from @com_google_absl
+#include "absl/log/log.h"                // from @com_google_absl
+#include "absl/status/status.h"          // from @com_google_absl
+#include "absl/strings/string_view.h"    // from @com_google_absl
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/calculator_runner.h"
 #include "mediapipe/framework/port/gmock.h"
@@ -126,6 +131,48 @@ TEST(CallbackTest, TestAddMultiStreamCallback) {
 
   CalculatorGraph graph(graph_config);
   MP_ASSERT_OK(graph.StartRun({cb_packet}));
+
+  MP_ASSERT_OK(graph.AddPacketToInputStream(
+      "foo", MakePacket<int>(10).At(Timestamp(1))));
+  MP_ASSERT_OK(
+      graph.AddPacketToInputStream("bar", MakePacket<int>(5).At(Timestamp(1))));
+
+  MP_ASSERT_OK(
+      graph.AddPacketToInputStream("foo", MakePacket<int>(7).At(Timestamp(2))));
+  // no bar input at 2
+
+  MP_ASSERT_OK(
+      graph.AddPacketToInputStream("foo", MakePacket<int>(4).At(Timestamp(3))));
+  MP_ASSERT_OK(
+      graph.AddPacketToInputStream("bar", MakePacket<int>(5).At(Timestamp(3))));
+
+  MP_ASSERT_OK(graph.CloseAllInputStreams());
+  MP_ASSERT_OK(graph.WaitUntilDone());
+
+  EXPECT_THAT(sums, testing::ElementsAre(15, 7, 9));
+}
+
+TEST(CallbackTest, TestAddMultiStreamCallbackWithPacketMap) {
+  CalculatorGraphConfig graph_config;
+  graph_config.add_input_stream("foo");
+  graph_config.add_input_stream("bar");
+
+  std::vector<int> sums;
+
+  std::map<std::string, Packet> side_packets;
+  tool::AddMultiStreamCallback(
+      {"foo", "bar"},
+      [&sums](mediapipe::tool::PacketMap packet_map) {
+        Packet foo_p = packet_map.at("foo");
+        Packet bar_p = packet_map.at("bar");
+        int foo = foo_p.IsEmpty() ? 0 : foo_p.Get<int>();
+        int bar = bar_p.IsEmpty() ? 0 : bar_p.Get<int>();
+        sums.push_back(foo + bar);
+      },
+      &graph_config, &side_packets);
+
+  CalculatorGraph graph(graph_config);
+  MP_ASSERT_OK(graph.StartRun(std::move(side_packets)));
 
   MP_ASSERT_OK(graph.AddPacketToInputStream(
       "foo", MakePacket<int>(10).At(Timestamp(1))));

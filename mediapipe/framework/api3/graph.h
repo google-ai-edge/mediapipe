@@ -20,10 +20,10 @@
 #include <utility>
 #include <vector>
 
-#include "absl/container/flat_hash_map.h"
-#include "absl/log/absl_log.h"
-#include "absl/status/statusor.h"
-#include "absl/strings/string_view.h"
+#include "absl/container/flat_hash_map.h"  // from @com_google_absl
+#include "absl/log/absl_log.h"             // from @com_google_absl
+#include "absl/status/statusor.h"          // from @com_google_absl
+#include "absl/strings/string_view.h"      // from @com_google_absl
 #include "mediapipe/framework/api3/contract.h"
 #include "mediapipe/framework/api3/internal/contract_fields.h"
 #include "mediapipe/framework/api3/internal/contract_to_tuple.h"
@@ -319,6 +319,11 @@ class GenericGraph {
   // To access `builder_` in order to add inputs/outputs to a generic graph.
   template <typename BuildGraphFnT>
   friend class FunctionRunnerBuilder;
+
+  // To access `builder_` to initialize ports and options.
+  template <typename NodeT>
+  friend class SubgraphContext;
+
   // To access `builder_` in order to add input side packets to a generic graph.
   // Used in conjunction with FunctionRunnerBuilder.
   friend class FunctionGraphBuilder;

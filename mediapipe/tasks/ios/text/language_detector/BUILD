@@ -12,54 +12,6 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-load("@rules_cc//cc:objc_library.bzl", "objc_library")
-
 package(default_visibility = ["//mediapipe/tasks:internal"])
 
 licenses(["notice"])
-
-objc_library(
-    name = "MPPLanguageDetectorOptions",
-    srcs = ["sources/MPPLanguageDetectorOptions.m"],
-    hdrs = ["sources/MPPLanguageDetectorOptions.h"],
-    deps = [
-        "//mediapipe/tasks/ios/core:MPPTaskOptions",
-        "//third_party/apple_frameworks:Foundation",
-    ],
-)
-
-objc_library(
-    name = "MPPLanguageDetectorResult",
-    srcs = ["sources/MPPLanguageDetectorResult.m"],
-    hdrs = ["sources/MPPLanguageDetectorResult.h"],
-    deps = [
-        "//mediapipe/tasks/ios/core:MPPTaskResult",
-    ],
-)
-
-objc_library(
-    name = "MPPLanguageDetector",
-    srcs = ["sources/MPPLanguageDetector.mm"],
-    hdrs = ["sources/MPPLanguageDetector.h"],
-    copts = [
-        "-ObjC++",
-        "-std=c++20",
-        "-Xclang=-fno-cxx-modules",
-        "-x objective-c++",
-    ],
-    module_name = "MPPLanguageDetector",
-    deps = [
-        ":MPPLanguageDetectorOptions",
-        ":MPPLanguageDetectorResult",
-        "//mediapipe/tasks/cc/text/text_classifier:text_classifier_graph",
-        "//mediapipe/tasks/ios/common/utils:MPPCommonUtils",
-        "//mediapipe/tasks/ios/common/utils:NSStringHelpers",
-        "//mediapipe/tasks/ios/core:MPPTaskInfo",
-        "//mediapipe/tasks/ios/core:MPPTaskOptions",
-        "//mediapipe/tasks/ios/core:MPPTextPacketCreator",
-        "//mediapipe/tasks/ios/text/core:MPPTextTaskRunner",
-        "//mediapipe/tasks/ios/text/language_detector/utils:MPPLanguageDetectorOptionsHelpers",
-        "//mediapipe/tasks/ios/text/language_detector/utils:MPPLanguageDetectorResultHelpers",
-        "//third_party/apple_frameworks:Foundation",
-    ],
-)

@@ -47,11 +47,16 @@ import {
 } from '../../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource url
 
-import {HandLandmarkerOptions} from './hand_landmarker_options';
-import {HandLandmarkerResult} from './hand_landmarker_result';
+import type {HandLandmarkerOptions} from './hand_landmarker_options';
+import type {HandLandmarkerResult} from './hand_landmarker_result';
 
-export * from './hand_landmarker_options';
-export * from './hand_landmarker_result';
+export type {HandLandmarkerOptions} from './hand_landmarker_options';
+export type {
+  Category,
+  HandLandmarkerResult,
+  Landmark,
+  NormalizedLandmark,
+} from './hand_landmarker_result';
 export {type ImageSource};
 
 // The OSS JS API does not support the builder pattern.
@@ -88,9 +93,18 @@ export class HandLandmarker extends VisionTaskRunner {
   static HAND_CONNECTIONS = HAND_CONNECTIONS;
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `HandLandmarker` from the provided options.
+   * @param handLandmarkerOptions The options for the HandLandmarker.
+   *     Note that either a path to the model asset or a model buffer needs to
+   *     be provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    handLandmarkerOptions: HandLandmarkerOptions,
+  ): Promise<HandLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `HandLandmarker` from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param handLandmarkerOptions The options for the HandLandmarker.
@@ -100,18 +114,31 @@ export class HandLandmarker extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     handLandmarkerOptions: HandLandmarkerOptions,
+  ): Promise<HandLandmarker>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | HandLandmarkerOptions,
+    handLandmarkerOptions?: HandLandmarkerOptions,
   ): Promise<HandLandmarker> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       HandLandmarker,
-      wasmFileset,
+      wasmFilesetOrOptions,
       handLandmarkerOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `HandLandmarker` based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<HandLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `HandLandmarker` based on
    * the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -120,16 +147,33 @@ export class HandLandmarker extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<HandLandmarker>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<HandLandmarker> {
-    return VisionTaskRunner.createVisionInstance(HandLandmarker, wasmFileset, {
-      baseOptions: {modelAssetBuffer},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
+      HandLandmarker,
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `HandLandmarker` based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<HandLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `HandLandmarker` based on
    * the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -137,10 +181,17 @@ export class HandLandmarker extends VisionTaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<HandLandmarker>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<HandLandmarker> {
-    return VisionTaskRunner.createVisionInstance(HandLandmarker, wasmFileset, {
-      baseOptions: {modelAssetPath},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
+      HandLandmarker,
+      wasmFilesetOrPath,
+      modelAssetPath,
+    );
   }
 
   /** @hideconstructor */
@@ -166,6 +217,10 @@ export class HandLandmarker extends VisionTaskRunner {
     this.options.setHandDetectorGraphOptions(this.handDetectorGraphOptions);
 
     this.initDefaults();
+  }
+
+  protected override getTaskName(): string {
+    return 'HandLandmarker';
   }
 
   protected override get baseOptions(): BaseOptionsProto {

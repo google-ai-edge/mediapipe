@@ -50,8 +50,17 @@ export class AudioClassifier extends AudioTaskRunner<AudioClassifierResult[]> {
 
   /**
    * Initializes the Wasm runtime and creates a new audio classifier from the
+   * provided options, using the default Wasm fileset.
+   * @param audioClassifierOptions The options for the audio classifier. Note
+   *     that either a path to the model asset or a model buffer needs to be
+   *     provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    audioClassifierOptions: AudioClassifierOptions,
+  ): Promise<AudioClassifier>;
+  /**
+   * Initializes the Wasm runtime and creates a new audio classifier from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param audioClassifierOptions The options for the audio classifier. Note
@@ -61,18 +70,31 @@ export class AudioClassifier extends AudioTaskRunner<AudioClassifierResult[]> {
   static createFromOptions(
     wasmFileset: WasmFileset,
     audioClassifierOptions: AudioClassifierOptions,
+  ): Promise<AudioClassifier>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | AudioClassifierOptions,
+    audioClassifierOptions?: AudioClassifierOptions,
   ): Promise<AudioClassifier> {
-    return AudioTaskRunner.createAudioInstance(
+    return AudioTaskRunner.createAudioInstanceFromOptions(
       AudioClassifier,
-      wasmFileset,
+      wasmFilesetOrOptions,
       audioClassifierOptions,
     );
   }
 
   /**
    * Initializes the Wasm runtime and creates a new audio classifier based on
+   * the provided model asset buffer, using the default Wasm fileset.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<AudioClassifier>;
+  /**
+   * Initializes the Wasm runtime and creates a new audio classifier based on
    * the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -81,16 +103,30 @@ export class AudioClassifier extends AudioTaskRunner<AudioClassifierResult[]> {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<AudioClassifier>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer: WasmFileset | Uint8Array | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<AudioClassifier> {
-    return AudioTaskRunner.createAudioInstance(AudioClassifier, wasmFileset, {
-      baseOptions: {modelAssetBuffer},
-    });
+    return AudioTaskRunner.createAudioInstanceFromModelBuffer(
+      AudioClassifier,
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
   }
 
   /**
    * Initializes the Wasm runtime and creates a new audio classifier based on
+   * the path to the model asset, using the default Wasm fileset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<AudioClassifier>;
+  /**
+   * Initializes the Wasm runtime and creates a new audio classifier based on
    * the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -98,12 +134,16 @@ export class AudioClassifier extends AudioTaskRunner<AudioClassifierResult[]> {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<AudioClassifier>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<AudioClassifier> {
-    return AudioTaskRunner.createInstance(
+    return AudioTaskRunner.createAudioInstanceFromModelPath(
       AudioClassifier,
-      /* canvas= */ null,
-      wasmFileset,
-      {baseOptions: {modelAssetPath}},
+      wasmFilesetOrPath,
+      modelAssetPath,
     );
   }
 
@@ -114,6 +154,10 @@ export class AudioClassifier extends AudioTaskRunner<AudioClassifierResult[]> {
   ) {
     super(new CachedGraphRunner(wasmModule, glCanvas));
     this.options.setBaseOptions(new BaseOptionsProto());
+  }
+
+  protected override getTaskName(): string {
+    return 'AudioClassifier';
   }
 
   protected override get baseOptions(): BaseOptionsProto {
@@ -171,6 +215,7 @@ export class AudioClassifier extends AudioTaskRunner<AudioClassifierResult[]> {
     sampleRate: number,
     timestampMs: number,
   ): AudioClassifierResult[] {
+    this.startProcessing(timestampMs);
     this.graphRunner.addDoubleToStream(
       sampleRate,
       SAMPLE_RATE_STREAM,
@@ -185,7 +230,7 @@ export class AudioClassifier extends AudioTaskRunner<AudioClassifierResult[]> {
     );
 
     this.classificationResults = [];
-    this.finishProcessing();
+    this.finishProcessing(timestampMs);
     return [...this.classificationResults];
   }
 

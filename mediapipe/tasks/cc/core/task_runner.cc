@@ -26,20 +26,24 @@ limitations under the License.
 #include <utility>
 #include <vector>
 
-#include "absl/memory/memory.h"
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/substitute.h"
-#include "absl/synchronization/mutex.h"
+#include "absl/memory/memory.h"          // from @com_google_absl
+#include "absl/status/status.h"          // from @com_google_absl
+#include "absl/status/status_macros.h"   // from @com_google_absl
+#include "absl/status/statusor.h"        // from @com_google_absl
+#include "absl/strings/str_cat.h"        // from @com_google_absl
+#include "absl/strings/substitute.h"     // from @com_google_absl
+#include "absl/synchronization/mutex.h"  // from @com_google_absl
 #include "mediapipe/framework/calculator.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/executor.h"
-#include "mediapipe/framework/port/status_macros.h"
+#include "mediapipe/framework/memory_manager.h"
+#include "mediapipe/framework/memory_manager_service.h"
 #include "mediapipe/framework/tool/name_util.h"
 #include "mediapipe/tasks/cc/common.h"
+#include "mediapipe/tasks/cc/core/logging/factory/logging_factory.h"
+#include "mediapipe/tasks/cc/core/logging/tasks_logger.h"
 #include "mediapipe/tasks/cc/core/model_resources_cache.h"
-#include "tensorflow/lite/core/api/op_resolver.h"
+#include "tflite/core/api/op_resolver.h"  // from @litert
 
 #if !MEDIAPIPE_DISABLE_GPU
 #include "mediapipe/gpu/gpu_shared_data_internal.h"
@@ -94,38 +98,34 @@ absl::StatusOr<PacketMap> GenerateOutputPacketMap(
 }  // namespace
 
 /* static */
-#if !MEDIAPIPE_DISABLE_GPU
 absl::StatusOr<std::unique_ptr<TaskRunner>> TaskRunner::Create(
-    CalculatorGraphConfig config,
-    std::unique_ptr<tflite::OpResolver> op_resolver,
-    PacketsCallback packets_callback,
-    std::shared_ptr<Executor> default_executor,
-    std::optional<PacketMap> input_side_packets,
-    std::shared_ptr<::mediapipe::GpuResources> resources,
-    std::optional<ErrorFn> error_fn, bool disable_default_service) {
-#else
-absl::StatusOr<std::unique_ptr<TaskRunner>> TaskRunner::Create(
-    CalculatorGraphConfig config,
-    std::unique_ptr<tflite::OpResolver> op_resolver,
-    PacketsCallback packets_callback,
-    std::shared_ptr<Executor> default_executor,
-    std::optional<PacketMap> input_side_packets,
-    std::optional<ErrorFn> error_fn, bool disable_default_service) {
-#endif  // !MEDIAPIPE_DISABLE_GPU
-  auto task_runner = absl::WrapUnique(new TaskRunner(packets_callback));
-  MP_RETURN_IF_ERROR(task_runner->Initialize(
-      std::move(config), std::move(op_resolver), std::move(default_executor),
-      std::move(input_side_packets), std::move(error_fn),
-      disable_default_service));
+    TaskRunnerOptions options) {
+  std::unique_ptr<logging::TasksLogger> tasks_logger =
+      logging::CreateTasksLogger(
+          {.task_name = options.task_name,
+           .task_running_mode = options.task_running_mode,
+           .host_environment = options.host_environment,
+           .host_system = options.host_system,
+           .host_version = options.host_version,
+           .app_id = options.app_id,
+           .app_version = options.app_version,
+           .ca_bundle_path = options.ca_bundle_path});
+  auto task_runner = absl::WrapUnique(
+      new TaskRunner(options.packets_callback, std::move(tasks_logger)));
+  ABSL_RETURN_IF_ERROR(task_runner->Initialize(
+      std::move(options.config), std::move(options.op_resolver),
+      std::move(options.default_executor),
+      std::move(options.input_side_packets), std::move(options.error_fn),
+      options.disable_default_service, std::move(options.memory_manager)));
 
 #if !MEDIAPIPE_DISABLE_GPU
-  if (resources) {
-    MP_RETURN_IF_ERROR(
-        task_runner->graph_.SetGpuResources(std::move(resources)));
+  if (options.resources) {
+    ABSL_RETURN_IF_ERROR(
+        task_runner->graph_.SetGpuResources(std::move(options.resources)));
   }
 #endif  // !MEDIAPIPE_DISABLE_GPU
 
-  MP_RETURN_IF_ERROR(task_runner->Start());
+  ABSL_RETURN_IF_ERROR(task_runner->Start());
   return task_runner;
 }
 
@@ -134,7 +134,8 @@ absl::Status TaskRunner::Initialize(
     std::unique_ptr<tflite::OpResolver> op_resolver,
     std::shared_ptr<Executor> default_executor,
     std::optional<PacketMap> input_side_packets,
-    std::optional<ErrorFn> error_fn, bool disable_default_service) {
+    std::optional<ErrorFn> error_fn, bool disable_default_service,
+    std::shared_ptr<::mediapipe::MemoryManager> memory_manager) {
   if (initialized_) {
     return CreateStatusWithPayload(
         absl::StatusCode::kInvalidArgument,
@@ -167,6 +168,7 @@ absl::Status TaskRunner::Initialize(
         [this](const std::vector<Packet>& packets) {
           packets_callback_(
               GenerateOutputPacketMap(packets, output_stream_names_));
+          tasks_logger_->RecordInvocationEnd(packets.back().Timestamp());
           return;
         },
         &config, &input_side_packets.value(),
@@ -177,6 +179,7 @@ absl::Status TaskRunner::Initialize(
         [this](const std::vector<Packet>& packets) {
           status_or_output_packets_ =
               GenerateOutputPacketMap(packets, output_stream_names_);
+          tasks_logger_->RecordInvocationEnd(packets.back().Timestamp());
           return;
         },
         &config, &input_side_packets.value(),
@@ -184,22 +187,29 @@ absl::Status TaskRunner::Initialize(
   }
 
   if (default_executor) {
-    MP_RETURN_IF_ERROR(graph_.SetExecutor("", std::move(default_executor)));
+    ABSL_RETURN_IF_ERROR(graph_.SetExecutor("", std::move(default_executor)));
   }
 
-  if (error_fn) MP_RETURN_IF_ERROR(graph_.SetErrorCallback(*error_fn));
+  if (error_fn) ABSL_RETURN_IF_ERROR(graph_.SetErrorCallback(*error_fn));
 
   if (disable_default_service) {
-    MP_RETURN_IF_ERROR(graph_.DisallowServiceDefaultInitialization());
+    ABSL_RETURN_IF_ERROR(graph_.DisallowServiceDefaultInitialization());
   }
   auto model_resources_cache =
       std::make_shared<ModelResourcesCache>(std::move(op_resolver));
-  MP_RETURN_IF_ERROR(
+  ABSL_RETURN_IF_ERROR(
       AddPayload(graph_.SetServiceObject(kModelResourcesCacheService,
                                          model_resources_cache),
                  "ModelResourcesCacheService is not set up successfully.",
                  MediaPipeTasksStatus::kRunnerModelResourcesCacheServiceError));
-  MP_RETURN_IF_ERROR(
+  if (memory_manager) {
+    ABSL_RETURN_IF_ERROR(
+        AddPayload(graph_.SetServiceObject(kMemoryManagerService,
+                                           std::move(memory_manager)),
+                   "MemoryManagerService is not set up successfully.",
+                   MediaPipeTasksStatus::kRunnerInitializationError));
+  }
+  ABSL_RETURN_IF_ERROR(
       AddPayload(graph_.Initialize(std::move(config), *input_side_packets),
                  "MediaPipe CalculatorGraph is not successfully initialized.",
                  MediaPipeTasksStatus::kRunnerInitializationError));
@@ -219,20 +229,21 @@ absl::Status TaskRunner::Start() {
         MediaPipeTasksStatus::kRunnerFailsToStartError);
   }
   {
-    absl::MutexLock lock(&mutex_);
+    absl::MutexLock lock(mutex_);
     last_seen_ = Timestamp::Unset();
   }
-  MP_RETURN_IF_ERROR(
+  ABSL_RETURN_IF_ERROR(
       AddPayload(graph_.StartRun({}),
                  "MediaPipe CalculatorGraph is not successfully started.",
                  MediaPipeTasksStatus::kRunnerFailsToStartError));
   // Waits until the graph becomes idle to ensure that all calculators are
   // successfully opened.
-  MP_RETURN_IF_ERROR(
+  ABSL_RETURN_IF_ERROR(
       AddPayload(graph_.WaitUntilIdle(),
                  "MediaPipe CalculatorGraph is not successfully started.",
                  MediaPipeTasksStatus::kRunnerFailsToStartError));
   is_running_ = true;
+  tasks_logger_->LogSessionStart();
   return absl::OkStatus();
 }
 
@@ -250,8 +261,8 @@ absl::StatusOr<PacketMap> TaskRunner::Process(PacketMap inputs) {
         "callback is provided.",
         MediaPipeTasksStatus::kRunnerApiCalledInWrongModeError);
   }
-  MP_ASSIGN_OR_RETURN(auto input_timestamp,
-                      ValidateAndGetPacketTimestamp(inputs));
+  ABSL_ASSIGN_OR_RETURN(auto input_timestamp,
+                        ValidateAndGetPacketTimestamp(inputs));
   // MediaPipe reports runtime errors through CalculatorGraph::WaitUntilIdle or
   // WaitUntilDone without indicating the exact packet timestamp.
   // To ensure that the TaskRunner::Process reports errors per invocation,
@@ -259,7 +270,7 @@ absl::StatusOr<PacketMap> TaskRunner::Process(PacketMap inputs) {
   // invocation can be processed in the graph concurrently.
   // TODO: Switches back to the original high performance implementation
   // when the MediaPipe CalculatorGraph can report errors in output streams.
-  absl::MutexLock lock(&mutex_);
+  absl::MutexLock lock(mutex_);
   // Assigns an internal synthetic timestamp when the input packets has no
   // assigned timestamp (packets are with the default Timestamp::Unset()).
   // Using Timestamp increment one second is to avoid interfering with the other
@@ -275,8 +286,10 @@ absl::StatusOr<PacketMap> TaskRunner::Process(PacketMap inputs) {
         "Input timestamp must be monotonically increasing.",
         MediaPipeTasksStatus::kRunnerInvalidTimestampError);
   }
+  // TODO: b/483040083 - Support recording GPU input arrival.
+  tasks_logger_->RecordCpuInputArrival(input_timestamp);
   for (auto& [stream_name, packet] : inputs) {
-    MP_RETURN_IF_ERROR(AddPayload(
+    ABSL_RETURN_IF_ERROR(AddPayload(
         graph_.AddPacketToInputStream(stream_name,
                                       std::move(packet).At(input_timestamp)),
         absl::StrCat("Failed to add packet to the graph input stream: ",
@@ -313,8 +326,8 @@ absl::Status TaskRunner::Send(PacketMap inputs) {
         "callback is not provided.",
         MediaPipeTasksStatus::kRunnerApiCalledInWrongModeError);
   }
-  MP_ASSIGN_OR_RETURN(auto input_timestamp,
-                      ValidateAndGetPacketTimestamp(inputs));
+  ABSL_ASSIGN_OR_RETURN(auto input_timestamp,
+                        ValidateAndGetPacketTimestamp(inputs));
   if (!input_timestamp.IsAllowedInStream()) {
     return CreateStatusWithPayload(
         absl::StatusCode::kInvalidArgument,
@@ -322,15 +335,16 @@ absl::Status TaskRunner::Send(PacketMap inputs) {
         "timestamp.",
         MediaPipeTasksStatus::kRunnerInvalidTimestampError);
   }
-  absl::MutexLock lock(&mutex_);
+  absl::MutexLock lock(mutex_);
   if (input_timestamp <= last_seen_) {
     return CreateStatusWithPayload(
         absl::StatusCode::kInvalidArgument,
         "Input timestamp must be monotonically increasing.",
         MediaPipeTasksStatus::kRunnerInvalidTimestampError);
   }
+  tasks_logger_->RecordCpuInputArrival(input_timestamp);
   for (auto& [stream_name, packet] : inputs) {
-    MP_RETURN_IF_ERROR(AddPayload(
+    ABSL_RETURN_IF_ERROR(AddPayload(
         graph_.AddPacketToInputStream(stream_name,
                                       std::move(packet).At(input_timestamp)),
         absl::Substitute("Failed to add packet to the graph input stream: $0 "
@@ -349,18 +363,19 @@ absl::Status TaskRunner::Close() {
         "Task runner is currently not running.",
         MediaPipeTasksStatus::kRunnerFailsToCloseError);
   }
+  tasks_logger_->LogSessionEnd();
   is_running_ = false;
-  MP_RETURN_IF_ERROR(
+  ABSL_RETURN_IF_ERROR(
       AddPayload(graph_.CloseAllInputStreams(), "Fail to close input streams",
                  MediaPipeTasksStatus::kRunnerFailsToCloseError));
-  MP_RETURN_IF_ERROR(AddPayload(
+  ABSL_RETURN_IF_ERROR(AddPayload(
       graph_.WaitUntilDone(), "Fail to shutdown the MediaPipe graph.",
       MediaPipeTasksStatus::kRunnerFailsToCloseError));
   return absl::OkStatus();
 }
 
 absl::Status TaskRunner::Restart() {
-  MP_RETURN_IF_ERROR(Close());
+  ABSL_RETURN_IF_ERROR(Close());
   return Start();
 }
 

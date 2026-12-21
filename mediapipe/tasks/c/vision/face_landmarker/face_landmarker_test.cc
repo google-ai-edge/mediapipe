@@ -21,11 +21,10 @@ limitations under the License.
 #include <memory>
 #include <string>
 
-#include "absl/flags/flag.h"
-#include "absl/strings/string_view.h"
-#include "absl/synchronization/blocking_counter.h"
-#include "absl/time/clock.h"
-#include "absl/time/time.h"
+#include "absl/flags/flag.h"           // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
+#include "absl/time/clock.h"           // from @com_google_absl
+#include "absl/time/time.h"            // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
@@ -58,7 +57,7 @@ std::string GetFullPath(absl::string_view file_name) {
   return JoinPath("./", kTestDataDirectory, file_name);
 }
 
-void AssertFaceLandmarkerResult(const FaceLandmarkerResult* result,
+void AssertFaceLandmarkerResult(const MpFaceLandmarkerResult* result,
                                 const float blendshapes_precision,
                                 const float landmark_precision,
                                 const float matrix_precison) {
@@ -93,7 +92,7 @@ void AssertFaceLandmarkerResult(const FaceLandmarkerResult* result,
   }
 }
 
-void AssertRotatedFaceLandmarkerResult(const FaceLandmarkerResult* result,
+void AssertRotatedFaceLandmarkerResult(const MpFaceLandmarkerResult* result,
                                        const float blendshapes_precision,
                                        const float landmark_precision,
                                        const float matrix_precison) {
@@ -132,11 +131,11 @@ TEST(FaceLandmarkerTest, ImageModeTest) {
   const auto image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
-  FaceLandmarkerOptions options = {
+  MpFaceLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ model_path.c_str()},
-      /* running_mode= */ RunningMode::IMAGE,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_IMAGE,
       /* num_faces= */ 1,
       /* min_face_detection_confidence= */ 0.5,
       /* min_face_presence_confidence= */ 0.5,
@@ -151,7 +150,7 @@ TEST(FaceLandmarkerTest, ImageModeTest) {
       kMpOk);
   EXPECT_NE(landmarker, nullptr);
 
-  FaceLandmarkerResult result;
+  MpFaceLandmarkerResult result;
   ASSERT_EQ(MpFaceLandmarkerDetectImage(landmarker, image.get(),
                                         /* image_processing_options= */ nullptr,
                                         &result,
@@ -168,11 +167,11 @@ TEST(FaceLandmarkerTest, ImageModeWithRotationTest) {
   const auto image = GetImage(GetFullPath(kImageRotatedFile));
 
   const std::string model_path = GetFullPath(kModelName);
-  FaceLandmarkerOptions options = {
+  MpFaceLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ model_path.c_str()},
-      /* running_mode= */ RunningMode::IMAGE,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_IMAGE,
       /* num_faces= */ 1,
       /* min_face_detection_confidence= */ 0.5,
       /* min_face_presence_confidence= */ 0.5,
@@ -187,11 +186,11 @@ TEST(FaceLandmarkerTest, ImageModeWithRotationTest) {
       kMpOk);
   EXPECT_NE(landmarker, nullptr);
 
-  ImageProcessingOptions image_processing_options;
+  MpImageProcessingOptions image_processing_options;
   image_processing_options.has_region_of_interest = 0;
   image_processing_options.rotation_degrees = -90;
 
-  FaceLandmarkerResult result;
+  MpFaceLandmarkerResult result;
   ASSERT_EQ(MpFaceLandmarkerDetectImage(landmarker, image.get(),
                                         &image_processing_options, &result,
                                         /* error_msg= */ nullptr),
@@ -207,11 +206,11 @@ TEST(FaceLandmarkerTest, VideoModeTest) {
   const auto image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
-  FaceLandmarkerOptions options = {
+  MpFaceLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ model_path.c_str()},
-      /* running_mode= */ RunningMode::VIDEO,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_VIDEO,
       /* num_faces= */ 1,
       /* min_face_detection_confidence= */ 0.5,
       /* min_face_presence_confidence= */ 0.5,
@@ -227,7 +226,7 @@ TEST(FaceLandmarkerTest, VideoModeTest) {
   EXPECT_NE(landmarker, nullptr);
 
   for (int i = 0; i < kIterations; ++i) {
-    FaceLandmarkerResult result;
+    MpFaceLandmarkerResult result;
     ASSERT_EQ(
         MpFaceLandmarkerDetectForVideo(landmarker, image.get(),
                                        /* image_processing_options= */ nullptr,
@@ -244,42 +243,41 @@ TEST(FaceLandmarkerTest, VideoModeTest) {
 
 // A structure to support LiveStreamModeTest below. This structure holds a
 // static method `Fn` for a callback function of C API. A `static` qualifier
-// allows to take an address of the method to follow API style. Another static
-// struct member is `last_timestamp` that is used to verify that current
-// timestamp is greater than the previous one.
+// allows to take an address of the method to follow API style. An instance of
+// the structure is passed to the callback as `user_data`. Its member
+// `last_timestamp` is used to verify that current timestamp is greater than
+// the previous one.
 struct LiveStreamModeCallback {
-  static int64_t last_timestamp;
-  static absl::BlockingCounter* blocking_counter;
-  static void Fn(MpStatus status, const FaceLandmarkerResult* landmarker_result,
+  int64_t last_timestamp = -1;
+  static void Fn(void* user_data, MpStatus status, const char* error_msg,
+                 const MpFaceLandmarkerResult* landmarker_result,
                  MpImagePtr image, int64_t timestamp) {
+    auto* self = reinterpret_cast<LiveStreamModeCallback*>(user_data);
+    ASSERT_NE(self, nullptr);
     ASSERT_EQ(status, kMpOk);
+    EXPECT_EQ(error_msg, nullptr);
     ASSERT_NE(landmarker_result, nullptr);
     AssertFaceLandmarkerResult(landmarker_result, kBlendshapesPrecision,
                                kLandmarksPrecision,
                                kFacialTransformationMatrixPrecision);
     EXPECT_GT(MpImageGetWidth(image), 0);
     EXPECT_GT(MpImageGetHeight(image), 0);
-    EXPECT_GT(timestamp, last_timestamp);
-    ++last_timestamp;
-
-    if (blocking_counter) {
-      blocking_counter->DecrementCount();
-    }
+    EXPECT_GT(timestamp, self->last_timestamp);
+    self->last_timestamp = timestamp;
   }
 };
-int64_t LiveStreamModeCallback::last_timestamp = -1;
-absl::BlockingCounter* LiveStreamModeCallback::blocking_counter = nullptr;
 
 TEST(FaceLandmarkerTest, LiveStreamModeTest) {
   const auto image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
 
-  FaceLandmarkerOptions options = {
+  LiveStreamModeCallback callback;
+  MpFaceLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ model_path.c_str()},
-      /* running_mode= */ RunningMode::LIVE_STREAM,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_LIVE_STREAM,
       /* num_faces= */ 1,
       /* min_face_detection_confidence= */ 0.5,
       /* min_face_presence_confidence= */ 0.5,
@@ -287,6 +285,7 @@ TEST(FaceLandmarkerTest, LiveStreamModeTest) {
       /* output_face_blendshapes = */ true,
       /* output_facial_transformation_matrixes = */ true,
       /* result_callback= */ LiveStreamModeCallback::Fn,
+      /* result_callback_user_data= */ &callback,
   };
 
   MpFaceLandmarkerPtr landmarker;
@@ -294,9 +293,6 @@ TEST(FaceLandmarkerTest, LiveStreamModeTest) {
       MpFaceLandmarkerCreate(&options, &landmarker, /* error_msg= */ nullptr),
       kMpOk);
   EXPECT_NE(landmarker, nullptr);
-
-  absl::BlockingCounter counter(kIterations);
-  LiveStreamModeCallback::blocking_counter = &counter;
 
   for (int i = 0; i < kIterations; ++i) {
     ASSERT_EQ(
@@ -308,25 +304,21 @@ TEST(FaceLandmarkerTest, LiveStreamModeTest) {
     absl::SleepFor(absl::Milliseconds(kSleepBetweenFramesMilliseconds));
   }
 
-  // Wait for all callbacks to be invoked.
-  counter.Wait();
-  LiveStreamModeCallback::blocking_counter = nullptr;
-
   EXPECT_EQ(MpFaceLandmarkerClose(landmarker, /* error_msg= */ nullptr), kMpOk);
 
   // Due to the flow limiter, the total of outputs might be smaller than the
   // number of iterations.
-  EXPECT_LE(LiveStreamModeCallback::last_timestamp, kIterations);
-  EXPECT_GT(LiveStreamModeCallback::last_timestamp, 0);
+  EXPECT_LE(callback.last_timestamp, kIterations);
+  EXPECT_GE(callback.last_timestamp, 0);
 }
 
 TEST(FaceLandmarkerTest, InvalidArgumentHandling) {
   // It is an error to set neither the asset buffer nor the path.
-  FaceLandmarkerOptions options = {
+  MpFaceLandmarkerOptions options = {
       /* base_options= */ {/* model_asset_buffer= */ nullptr,
                            /* model_asset_buffer_count= */ 0,
                            /* model_asset_path= */ nullptr},
-      /* running_mode= */ RunningMode::IMAGE,
+      /* running_mode= */ MpRunningMode::MP_RUNNING_MODE_IMAGE,
       /* num_faces= */ 1,
       /* min_face_detection_confidence= */ 0.5,
       /* min_face_presence_confidence= */ 0.5,

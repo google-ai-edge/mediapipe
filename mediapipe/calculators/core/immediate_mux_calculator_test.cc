@@ -22,10 +22,10 @@
 #include <utility>
 #include <vector>
 
-#include "absl/status/status.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/substitute.h"
-#include "absl/synchronization/mutex.h"
+#include "absl/status/status.h"          // from @com_google_absl
+#include "absl/strings/str_cat.h"        // from @com_google_absl
+#include "absl/strings/substitute.h"     // from @com_google_absl
+#include "absl/synchronization/mutex.h"  // from @com_google_absl
 #include "google/protobuf/text_format.h"
 #include "mediapipe/framework/calculator.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
@@ -442,12 +442,12 @@ TEST_F(ImmediateMuxCalculatorTest, Demux) {
   std::vector<Packet> out_packets;
   absl::Mutex out_mutex;
   auto out_cb = [&](const Packet& p) {
-    absl::MutexLock lock(&out_mutex);
+    absl::MutexLock lock(out_mutex);
     out_packets.push_back(p);
     return absl::OkStatus();
   };
   auto wait_for = [&](std::function<bool()> cond) {
-    absl::MutexLock lock(&out_mutex);
+    absl::MutexLock lock(out_mutex);
     out_mutex.Await(absl::Condition(&cond));
   };
   SetUpDemuxGraph();

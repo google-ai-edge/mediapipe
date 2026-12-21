@@ -12,18 +12,26 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "absl/status/status.h"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <memory>
+#include <utility>
+
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
 #include "mediapipe/calculators/image/image_transformation_calculator.pb.h"
 #include "mediapipe/calculators/image/rotation_mode.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/formats/image_frame.h"
-#include "mediapipe/framework/formats/image_frame_opencv.h"
 #include "mediapipe/framework/formats/video_stream_header.h"
 #include "mediapipe/framework/packet.h"
+#if !MEDIAPIPE_DISABLE_OPENCV
+#include "mediapipe/framework/formats/image_frame_opencv.h"
 #include "mediapipe/framework/port/opencv_core_inc.h"
 #include "mediapipe/framework/port/opencv_imgproc_inc.h"
+#endif  // !MEDIAPIPE_DISABLE_OPENCV
 #include "mediapipe/framework/port/ret_check.h"
-#include "mediapipe/framework/port/status.h"
 #include "mediapipe/framework/timestamp.h"
 #include "mediapipe/gpu/scale_mode.pb.h"
 
@@ -209,7 +217,7 @@ class ImageTransformationCalculator : public CalculatorBase {
   bool flip_vertically_ = false;
 
   bool use_gpu_ = false;
-  cv::Scalar padding_color_;
+  std::array<int, 3> padding_color_ = {0, 0, 0};
   ImageTransformationCalculatorOptions::InterpolationMode interpolation_mode_;
 
 #if !MEDIAPIPE_DISABLE_GPU
@@ -292,7 +300,7 @@ absl::Status ImageTransformationCalculator::GetContract(
 
   if (use_gpu) {
 #if !MEDIAPIPE_DISABLE_GPU
-    MP_RETURN_IF_ERROR(GlCalculatorHelper::UpdateContract(cc));
+    ABSL_RETURN_IF_ERROR(GlCalculatorHelper::UpdateContract(cc));
 #endif  // !MEDIAPIPE_DISABLE_GPU
   }
 
@@ -343,9 +351,9 @@ absl::Status ImageTransformationCalculator::Open(CalculatorContext* cc) {
   }
 
   scale_mode_ = ParseScaleMode(options_.scale_mode(), DEFAULT_SCALE_MODE);
-  padding_color_ = cv::Scalar(options_.padding_color().red(),
-                              options_.padding_color().green(),
-                              options_.padding_color().blue());
+  padding_color_ = {options_.padding_color().red(),
+                    options_.padding_color().green(),
+                    options_.padding_color().blue()};
 
   interpolation_mode_ = options_.interpolation_mode();
   if (options_.interpolation_mode() ==
@@ -355,11 +363,17 @@ absl::Status ImageTransformationCalculator::Open(CalculatorContext* cc) {
   if (use_gpu_) {
 #if !MEDIAPIPE_DISABLE_GPU
     // Let the helper access the GL context information.
-    MP_RETURN_IF_ERROR(gpu_helper_.Open(cc));
+    ABSL_RETURN_IF_ERROR(gpu_helper_.Open(cc));
 #else
     RET_CHECK_FAIL() << "GPU processing not enabled.";
 #endif  // !MEDIAPIPE_DISABLE_GPU
   }
+#if MEDIAPIPE_DISABLE_OPENCV
+  if (!use_gpu_) {
+    return absl::UnimplementedError(
+        "CPU image transformation requires OpenCV, which is disabled.");
+  }
+#endif  // MEDIAPIPE_DISABLE_OPENCV
 
   return absl::OkStatus();
 }
@@ -452,6 +466,7 @@ absl::Status ImageTransformationCalculator::Close(CalculatorContext* cc) {
 }
 
 absl::Status ImageTransformationCalculator::RenderCpu(CalculatorContext* cc) {
+#if !MEDIAPIPE_DISABLE_OPENCV
   cv::Mat input_mat;
   mediapipe::ImageFormat::Format format;
 
@@ -516,7 +531,8 @@ absl::Status ImageTransformationCalculator::RenderCpu(CalculatorContext* cc) {
                            right,
                            options_.constant_padding() ? cv::BORDER_CONSTANT
                                                        : cv::BORDER_REPLICATE,
-                           padding_color_);
+                           cv::Scalar(padding_color_[0], padding_color_[1],
+                                      padding_color_[2]));
       } else {
         cv::resize(input_mat, scaled_mat, cv::Size(target_width, target_height),
                    0, 0, opencv_interpolation_mode);
@@ -528,7 +544,7 @@ absl::Status ImageTransformationCalculator::RenderCpu(CalculatorContext* cc) {
   }
 
   if (cc->Outputs().HasTag("LETTERBOX_PADDING")) {
-    auto padding = absl::make_unique<std::array<float, 4>>();
+    auto padding = std::make_unique<std::array<float, 4>>();
     ComputeOutputLetterboxPadding(input_width, input_height, output_width,
                                   output_height, padding.get());
     cc->Outputs()
@@ -579,6 +595,10 @@ absl::Status ImageTransformationCalculator::RenderCpu(CalculatorContext* cc) {
       .Add(output_frame.release(), cc->InputTimestamp());
 
   return absl::OkStatus();
+#else
+  return absl::UnimplementedError(
+      "CPU image transformation requires OpenCV, which is disabled.");
+#endif  // !MEDIAPIPE_DISABLE_OPENCV
 }
 
 absl::Status ImageTransformationCalculator::RenderGpu(CalculatorContext* cc) {
@@ -601,7 +621,7 @@ absl::Status ImageTransformationCalculator::RenderGpu(CalculatorContext* cc) {
   }
 
   if (cc->Outputs().HasTag("LETTERBOX_PADDING")) {
-    auto padding = absl::make_unique<std::array<float, 4>>();
+    auto padding = std::make_unique<std::array<float, 4>>();
     ComputeOutputLetterboxPadding(input_width, input_height, output_width,
                                   output_height, padding.get());
     cc->Outputs()
@@ -617,7 +637,7 @@ absl::Status ImageTransformationCalculator::RenderGpu(CalculatorContext* cc) {
       input.format() == GpuBufferFormat::kBiPlanar420YpCbCr8FullRange) {
     if (!yuv_renderer_) {
       yuv_renderer_ = absl::make_unique<QuadRenderer>();
-      MP_RETURN_IF_ERROR(
+      ABSL_RETURN_IF_ERROR(
           yuv_renderer_->GlSetup(::mediapipe::kYUV2TexToRGBFragmentShader,
                                  {"video_frame_y", "video_frame_uv"}));
     }
@@ -631,7 +651,7 @@ absl::Status ImageTransformationCalculator::RenderGpu(CalculatorContext* cc) {
     if (src1.target() == GL_TEXTURE_EXTERNAL_OES) {
       if (!ext_rgb_renderer_) {
         ext_rgb_renderer_ = absl::make_unique<QuadRenderer>();
-        MP_RETURN_IF_ERROR(ext_rgb_renderer_->GlSetup(
+        ABSL_RETURN_IF_ERROR(ext_rgb_renderer_->GlSetup(
             ::mediapipe::kBasicTexturedFragmentShaderOES, {"video_frame"}));
       }
       renderer = ext_rgb_renderer_.get();
@@ -639,8 +659,8 @@ absl::Status ImageTransformationCalculator::RenderGpu(CalculatorContext* cc) {
 #endif      // TEXTURE_EXTERNAL_OES
     {
       if (!rgb_renderer_) {
-        rgb_renderer_ = absl::make_unique<QuadRenderer>();
-        MP_RETURN_IF_ERROR(rgb_renderer_->GlSetup());
+        rgb_renderer_ = std::make_unique<QuadRenderer>();
+        ABSL_RETURN_IF_ERROR(rgb_renderer_->GlSetup());
       }
       renderer = rgb_renderer_.get();
     }
@@ -674,7 +694,7 @@ absl::Status ImageTransformationCalculator::RenderGpu(CalculatorContext* cc) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
   }
 
-  MP_RETURN_IF_ERROR(renderer->GlRender(
+  ABSL_RETURN_IF_ERROR(renderer->GlRender(
       src1.width(), src1.height(), dst.width(), dst.height(), scale_mode,
       rotation, flip_horizontally_, flip_vertically_,
       /*flip_texture=*/false));

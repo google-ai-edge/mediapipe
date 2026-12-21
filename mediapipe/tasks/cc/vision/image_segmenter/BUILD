@@ -21,8 +21,13 @@ licenses(["notice"])
 
 cc_library(
     name = "image_segmenter_result",
+    srcs = ["image_segmenter_result.cc"],
     hdrs = ["image_segmenter_result.h"],
-    deps = ["//mediapipe/framework/formats:image"],
+    deps = [
+        "//mediapipe/framework/formats:image",
+        "//mediapipe/framework/formats:image_format_cc_proto",
+        "//mediapipe/framework/formats:image_frame",
+    ],
 )
 
 # Docs for Mediapipe Tasks Image Segmenter
@@ -38,7 +43,6 @@ cc_library(
         "//mediapipe/framework/api2:builder",
         "//mediapipe/framework/formats:image",
         "//mediapipe/framework/formats:rect_cc_proto",
-        "//mediapipe/framework/port:status",
         "//mediapipe/tasks/cc/core:base_options",
         "//mediapipe/tasks/cc/core:utils",
         "//mediapipe/tasks/cc/vision/core:base_vision_task_api",
@@ -50,9 +54,11 @@ cc_library(
         "//mediapipe/tasks/cc/vision/image_segmenter/proto:segmenter_options_cc_proto",
         "//mediapipe/util:label_map_cc_proto",
         "@com_google_absl//absl/memory",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings:str_format",
-        "@org_tensorflow//tensorflow/lite/kernels:builtin_ops",
+        "@litert//tflite/kernels:builtin_ops",
     ],
 )
 
@@ -60,6 +66,12 @@ cc_library(
     name = "image_segmenter_graph",
     srcs = ["image_segmenter_graph.cc"],
     deps = [
+        "@com_google_absl//absl/log:absl_log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings:str_format",
+        "@com_google_absl//absl/strings:string_view",
         "//mediapipe/calculators/core:merge_to_vector_calculator",
         "//mediapipe/calculators/image:image_clone_calculator_cc_proto",
         "//mediapipe/calculators/image:image_properties_calculator",
@@ -69,22 +81,29 @@ cc_library(
         "//mediapipe/calculators/image:set_alpha_calculator_cc_proto",
         "//mediapipe/calculators/tensor:image_to_tensor_calculator",
         "//mediapipe/calculators/tensor:inference_calculator",
+        # Registers InferenceCalculatorLiteRt, which this graph runs inference
+        # on. Without it InferenceCalculatorSelectorImpl silently falls back to
+        # the GL/CPU implementations.
+        "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
         "//mediapipe/calculators/tensor:tensor_converter_calculator",
         "//mediapipe/calculators/tensor:tensor_converter_calculator_cc_proto",
         "//mediapipe/calculators/tensor:tensors_dequantization_calculator",
         "//mediapipe/calculators/util:from_image_calculator",
+        "//mediapipe/framework:calculator_cc_proto",
+        "//mediapipe/framework:calculator_framework",
+        "//mediapipe/framework:subgraph",
         "//mediapipe/framework/api2:builder",
+        "//mediapipe/framework/api2:packet",
         "//mediapipe/framework/api2:port",
         "//mediapipe/framework/formats:image",
         "//mediapipe/framework/formats:rect_cc_proto",
         "//mediapipe/framework/formats:tensor",
-        "//mediapipe/framework/port:status",
+        "//mediapipe/framework/port:ret_check",
         "//mediapipe/tasks/cc:common",
         "//mediapipe/tasks/cc/components/processors:image_preprocessing_graph",
         "//mediapipe/tasks/cc/components/processors/proto:image_preprocessing_graph_options_cc_proto",
         "//mediapipe/tasks/cc/core:model_resources",
         "//mediapipe/tasks/cc/core:model_task_graph",
-        "//mediapipe/tasks/cc/core/proto:inference_subgraph_cc_proto",
         "//mediapipe/tasks/cc/metadata:metadata_extractor",
         "//mediapipe/tasks/cc/vision/image_segmenter/calculators:tensors_to_segmentation_calculator",
         "//mediapipe/tasks/cc/vision/image_segmenter/calculators:tensors_to_segmentation_calculator_cc_proto",
@@ -96,13 +115,21 @@ cc_library(
         "//mediapipe/util:graph_builder_utils",
         "//mediapipe/util:label_map_cc_proto",
         "//mediapipe/util:label_map_util",
-        "@com_google_absl//absl/log:absl_log",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings:str_format",
-        "@org_tensorflow//tensorflow/lite/schema:schema_fbs",
+        "@litert//tflite/schema:schema_fbs",
     ],
     alwayslink = 1,
+)
+
+cc_test(
+    name = "image_segmenter_result_test",
+    srcs = ["image_segmenter_result_test.cc"],
+    deps = [
+        ":image_segmenter_result",
+        "//mediapipe/framework/formats:image",
+        "//mediapipe/framework/formats:image_format_cc_proto",
+        "//mediapipe/framework/formats:image_frame",
+        "//mediapipe/framework/port:gtest_main",
+    ],
 )
 
 # TODO: This test fails in OSS

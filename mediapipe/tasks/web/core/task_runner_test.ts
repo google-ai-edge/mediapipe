@@ -28,8 +28,9 @@ import * as graphRunner from '../../../web/graph_runner/graph_runner';
 import {ErrorListener} from '../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource URL builder
 
+import {FilesetResolver} from './fileset_resolver';
 import {CachedGraphRunner, createTaskRunner} from './task_runner';
-import {TaskRunnerOptions} from './task_runner_options';
+import type {TaskRunnerOptions} from './task_runner_options';
 import {WasmFileset} from './wasm_fileset';
 
 type Writeable<T> = {
@@ -54,6 +55,8 @@ class TaskRunnerFake extends TaskRunner {
         'finishProcessing',
         'registerModelResourcesGraphService',
         'attachErrorListener',
+        'getMediapipeApiKey',
+        'addBoolToStream',
       ]),
     );
     const graphRunner = this.graphRunner as jasmine.SpyObj<
@@ -80,8 +83,28 @@ class TaskRunnerFake extends TaskRunner {
     this.errors.push(message);
   }
 
-  override finishProcessing(): void {
-    super.finishProcessing();
+  override finishProcessing(timestamp: number): void {
+    super.finishProcessing(timestamp);
+  }
+
+  override setLatestOutputTimestamp(timestamp: number): void {
+    super.setLatestOutputTimestamp(timestamp);
+  }
+
+  override getSyntheticTimestamp(): number {
+    return super.getSyntheticTimestamp();
+  }
+
+  override freeKeepaliveStreams(): void {
+    super.freeKeepaliveStreams();
+  }
+
+  get fakeGraphRunner(): jasmine.SpyObj<Writeable<CachedGraphRunner>> {
+    return this.graphRunner as jasmine.SpyObj<Writeable<CachedGraphRunner>>;
+  }
+
+  override getTaskName(): string {
+    return 'TaskRunnerFake';
   }
 
   override refreshGraph(): void {}
@@ -93,8 +116,13 @@ class TaskRunnerFake extends TaskRunner {
     ).toHaveBeenCalled();
   }
 
-  setOptions(options: TaskRunnerOptions): Promise<void> {
-    return this.applyOptions(options);
+  setOptions(options: TaskRunnerOptions, useLitert = false): Promise<void> {
+    return this.applyOptions(
+      options,
+      /* loadTfliteModel= */ true,
+      /* isLiteRtLmModel= */ false,
+      useLitert,
+    );
   }
 
   private throwErrors(): void {
@@ -119,6 +147,7 @@ describe('TaskRunner', () => {
     acceleration: {
       xnnpack: undefined,
       gpu: undefined,
+      litert: undefined,
       tflite: {},
       nnapi: undefined,
     },
@@ -141,7 +170,9 @@ describe('TaskRunner', () => {
         usage:
           InferenceCalculatorOptions.Delegate.Gpu.InferenceUsage
             .SUSTAINED_SPEED,
+        webnn: undefined,
       },
+      litert: undefined,
       tflite: undefined,
       nnapi: undefined,
     },
@@ -157,6 +188,7 @@ describe('TaskRunner', () => {
     acceleration: {
       xnnpack: undefined,
       gpu: undefined,
+      litert: undefined,
       tflite: {},
       nnapi: undefined,
     },
@@ -179,7 +211,7 @@ describe('TaskRunner', () => {
         status: fetchStatus,
       } as unknown as Response;
     });
-    global.fetch = fetchSpy;
+    globalThis.fetch = fetchSpy;
 
     // Monkeypatch an exported static method for testing!
     oldCreate = graphRunner.createMediaPipeLib;
@@ -261,7 +293,7 @@ describe('TaskRunner', () => {
     taskRunner.enqueueError('Test error');
 
     expect(() => {
-      taskRunner.finishProcessing();
+      taskRunner.finishProcessing(0);
     }).toThrowError('Test error');
   });
 
@@ -284,6 +316,22 @@ describe('TaskRunner', () => {
     expect(() => {
       taskRunner.setGraph(new Uint8Array(0), /* isBinary= */ true);
     }).not.toThrow();
+  });
+
+  it('resets latestOutputTimestamp when graph is replaced', () => {
+    taskRunner.setGraph(new Uint8Array(0), /* isBinary= */ true);
+    taskRunner.setLatestOutputTimestamp(10000);
+
+    taskRunner.setGraph(new Uint8Array(0), /* isBinary= */ true);
+    taskRunner.setLatestOutputTimestamp(33);
+    taskRunner.freeKeepaliveStreams();
+
+    expect(taskRunner.getSyntheticTimestamp()).toBe(34);
+    expect(taskRunner.fakeGraphRunner.addBoolToStream).toHaveBeenCalledOnceWith(
+      true,
+      'free_memory',
+      33,
+    );
   });
 
   it('verifies that at least one model asset option is provided', () => {
@@ -322,7 +370,14 @@ describe('TaskRunner', () => {
     });
 
     expect(fetchSpy).toHaveBeenCalled();
-    expect(taskRunner.wasmModule.FS_createDataFile).toHaveBeenCalled();
+    expect(taskRunner.wasmModule.FS_createDataFile).toHaveBeenCalledOnceWith(
+      '/',
+      'model.dat',
+      mockBytes,
+      /* canRead= */ true,
+      /* canWrite= */ false,
+      /* canOwn= */ true,
+    );
     expect(taskRunner.baseOptions.toObject()).toEqual(mockFileResult);
   });
 
@@ -333,6 +388,66 @@ describe('TaskRunner', () => {
 
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(taskRunner.baseOptions.toObject()).toEqual(mockBytesResult);
+  });
+
+  describe('LiteRT delegate migration', () => {
+    function optionsWith(delegate?: 'CPU' | 'GPU') {
+      return {
+        baseOptions: {
+          modelAssetBuffer: new Uint8Array(mockBytes),
+          ...(delegate ? {delegate} : {}),
+        },
+      };
+    }
+
+    it('stays on the TFLite delegate by default', async () => {
+      await taskRunner.setOptions(optionsWith());
+
+      const acceleration = taskRunner.baseOptions.getAcceleration()!;
+      expect(acceleration.hasTflite()).toBe(true);
+      expect(acceleration.hasLitert()).toBe(false);
+    });
+
+    it('routes the default CPU path to LiteRT when useLitert is set', async () => {
+      await taskRunner.setOptions(optionsWith(), /* useLitert= */ true);
+
+      const acceleration = taskRunner.baseOptions.getAcceleration()!;
+      // `delegate` is a oneof, so selecting LiteRT must clear TFLite.
+      expect(acceleration.hasTflite()).toBe(false);
+      expect(acceleration.hasLitert()).toBe(true);
+      expect(acceleration.getLitert()!.hasCpu()).toBe(true);
+      expect(acceleration.getLitert()!.hasGpu()).toBe(false);
+    });
+
+    it('routes GPU to LiteRT without a CPU fallback', async () => {
+      await taskRunner.setOptions(optionsWith('GPU'), /* useLitert= */ true);
+
+      const acceleration = taskRunner.baseOptions.getAcceleration()!;
+      expect(acceleration.hasGpu()).toBe(false);
+      expect(acceleration.hasLitert()).toBe(true);
+      expect(acceleration.getLitert()!.hasGpu()).toBe(true);
+      // A GPU request must be GPU-only: LiteRT treats the accelerator set as
+      // the backends it is allowed to use, so permitting CPU would let the
+      // model silently run on CPU instead of failing.
+      expect(acceleration.getLitert()!.hasCpu()).toBe(false);
+    });
+
+    it('keeps the GPU selection when later options omit the delegate', async () => {
+      await taskRunner.setOptions(optionsWith('GPU'), /* useLitert= */ true);
+      await taskRunner.setOptions(optionsWith(), /* useLitert= */ true);
+
+      const litert = taskRunner.baseOptions.getAcceleration()!.getLitert()!;
+      expect(litert.hasGpu()).toBe(true);
+    });
+
+    it('downgrades to CPU when the delegate is explicitly changed to CPU', async () => {
+      await taskRunner.setOptions(optionsWith('GPU'), /* useLitert= */ true);
+      await taskRunner.setOptions(optionsWith('CPU'), /* useLitert= */ true);
+
+      const litert = taskRunner.baseOptions.getAcceleration()!.getLitert()!;
+      expect(litert.hasGpu()).toBe(false);
+      expect(litert.hasCpu()).toBe(true);
+    });
   });
 
   it('can read from ReadableStreamDefaultReader (with empty data)', async () => {
@@ -454,5 +569,221 @@ describe('TaskRunner', () => {
     expect(taskRunner.baseOptions.toObject()).toEqual(
       mockBytesResultWithGpuDelegate,
     );
+  });
+
+  describe('Cross-Origin Storage', () => {
+    const validSha256 = 'a'.repeat(64);
+    let originalNavigatorDescriptor: PropertyDescriptor | undefined;
+
+    beforeEach(() => {
+      originalNavigatorDescriptor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        'navigator',
+      );
+    });
+
+    afterEach(() => {
+      if (originalNavigatorDescriptor) {
+        Object.defineProperty(
+          globalThis,
+          'navigator',
+          originalNavigatorDescriptor,
+        );
+      } else {
+        Reflect.deleteProperty(globalThis, 'navigator');
+      }
+    });
+
+    it('leaves FilesetResolver filesets without crossOriginStorage by default', async () => {
+      const fileset = await FilesetResolver.forVisionTasks(
+        `https://example.com/wasm`,
+      );
+
+      expect(fileset.wasmLoaderPath.toString()).toEqual(
+        'https://example.com/wasm/vision_wasm_internal.js',
+      );
+      expect(fileset.wasmBinaryPath.toString()).toEqual(
+        'https://example.com/wasm/vision_wasm_internal.wasm',
+      );
+      expect(fileset.crossOriginStorage).toBeUndefined();
+    });
+
+    it('forwards FilesetResolver crossOriginStorage override to fileLocator', async () => {
+      const fileset = await FilesetResolver.forVisionTasks(
+        `https://example.com/wasm`,
+      );
+      fileset.crossOriginStorage = '*';
+
+      const runner = await createTaskRunner(TaskRunnerFake, null, fileset, {
+        baseOptions: {modelAssetBuffer: new Uint8Array(mockBytes)},
+      });
+
+      expect(runner).toBeDefined();
+      expect(locator?.crossOriginStorage).toEqual('*');
+    });
+
+    it('resolves default FilesetResolver paths when basePath is omitted', async () => {
+      const fileset = await FilesetResolver.forVisionTasks();
+
+      const loaderPath = fileset.wasmLoaderPath.toString();
+      const binaryPath = fileset.wasmBinaryPath.toString();
+      expect(loaderPath).not.toContain('__MEDIAPIPE_VERSION__');
+      expect(loaderPath).toMatch(
+        /^(\/|https:\/\/www\.gstatic\.com\/mediapipe\/tasks-vision\/\d+\.\d+\.\d+\/)vision_wasm_internal\.js$/,
+      );
+      expect(binaryPath).toEqual(loaderPath.replace(/\.js$/, '.wasm'));
+      expect(fileset.crossOriginStorage).toEqual(
+        loaderPath.startsWith('https://www.gstatic.com/') ? '*' : undefined,
+      );
+    });
+
+    it('leaves omitted manual WasmFileset crossOriginStorage unset on fileLocator', async () => {
+      const manualFileset: WasmFileset = {
+        wasmLoaderPath: `wasm.js`,
+        wasmBinaryPath: `a/b/c/wasm.wasm`,
+      };
+
+      const runner = await createTaskRunner(
+        TaskRunnerFake,
+        null,
+        manualFileset,
+        {baseOptions: {modelAssetBuffer: new Uint8Array(mockBytes)}},
+      );
+
+      expect(runner).toBeDefined();
+      expect(locator?.crossOriginStorage).toBeUndefined();
+    });
+
+    it('forwards explicit manual WasmFileset crossOriginStorage to fileLocator', async () => {
+      const fileset: WasmFileset = {
+        wasmLoaderPath: `wasm.js`,
+        wasmBinaryPath: `a/b/c/wasm.wasm`,
+        crossOriginStorage: false,
+      };
+
+      const runner = await createTaskRunner(TaskRunnerFake, null, fileset, {
+        baseOptions: {modelAssetBuffer: new Uint8Array(mockBytes)},
+      });
+
+      expect(runner).toBeDefined();
+      expect(locator?.crossOriginStorage).toBeFalse();
+    });
+
+    it('rejects crossOriginStorage without modelAssetSha256', () => {
+      expect(() => {
+        taskRunner.setOptions({
+          baseOptions: {
+            modelAssetPath: `model.tflite`,
+            crossOriginStorage: '*',
+          },
+        });
+      }).toThrowError(/requires baseOptions\.modelAssetSha256/);
+    });
+
+    it('rejects crossOriginStorage on a later setOptions call without modelAssetPath', async () => {
+      await taskRunner.setOptions({
+        baseOptions: {modelAssetBuffer: new Uint8Array(mockBytes)},
+      });
+      expect(() => {
+        taskRunner.setOptions({
+          baseOptions: {crossOriginStorage: 'same-site'},
+        });
+      }).toThrowError(
+        /requires baseOptions\.modelAssetPath and baseOptions\.modelAssetSha256/,
+      );
+    });
+
+    it('loads modelAssetPath from COS hit without calling fetch', async () => {
+      const copy = new Uint8Array(mockBytes);
+      Object.defineProperty(globalThis, 'navigator', {
+        value: {
+          crossOriginStorage: {
+            getFileHandle: jasmine
+              .createSpy<
+                () => Promise<{
+                  getFile: () => Promise<{
+                    arrayBuffer: () => Promise<ArrayBuffer>;
+                  }>;
+                }>
+              >('getFileHandle')
+              .and.resolveTo({
+                getFile: async () => ({arrayBuffer: async () => copy.buffer}),
+              }),
+          },
+        },
+        configurable: true,
+        writable: true,
+      });
+
+      await taskRunner.setOptions({
+        baseOptions: {
+          modelAssetPath: `https://example.com/model.task`,
+          modelAssetSha256: validSha256,
+          crossOriginStorage: '*',
+        },
+      });
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(taskRunner.wasmModule.FS_createDataFile).toHaveBeenCalledOnceWith(
+        '/',
+        'model.dat',
+        mockBytes,
+        /* canRead= */ true,
+        /* canWrite= */ false,
+        /* canOwn= */ true,
+      );
+    });
+
+    it('rejects on SHA-256 mismatch when COS is available', async () => {
+      const notFound = new Error('Not found');
+      notFound.name = 'NotFoundError';
+      const dataError = new Error('Hash mismatch');
+      dataError.name = 'DataError';
+      Object.defineProperty(globalThis, 'navigator', {
+        value: {
+          crossOriginStorage: {
+            getFileHandle: jasmine
+              .createSpy<
+                (
+                  hash: unknown,
+                  opts?: {create?: boolean},
+                ) => Promise<{
+                  createWritable: () => Promise<{
+                    write: () => Promise<void>;
+                    close: () => Promise<void>;
+                  }>;
+                }>
+              >('getFileHandle')
+              .and.callFake(
+                async (_hash: unknown, opts?: {create?: boolean}) => {
+                  if (!opts?.create) {
+                    throw notFound;
+                  }
+                  return {
+                    createWritable: async () => ({
+                      write: async () => {},
+                      close: async () => {
+                        throw dataError;
+                      },
+                    }),
+                  };
+                },
+              ),
+          },
+        },
+        configurable: true,
+        writable: true,
+      });
+
+      await expectAsync(
+        taskRunner.setOptions({
+          baseOptions: {
+            modelAssetPath: `https://example.com/bad.task`,
+            modelAssetSha256: validSha256,
+            crossOriginStorage: '*',
+          },
+        }),
+      ).toBeRejectedWithError(/SHA-256 mismatch.*bad\.task/);
+    });
   });
 });

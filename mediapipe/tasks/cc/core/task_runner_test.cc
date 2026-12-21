@@ -21,23 +21,33 @@ limitations under the License.
 #include <memory>
 #include <string>
 #include <thread>
-#include <utility>
 
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
-#include "absl/strings/substitute.h"
+#include "absl/status/status.h"       // from @com_google_absl
+#include "absl/status/statusor.h"     // from @com_google_absl
+#include "absl/strings/substitute.h"  // from @com_google_absl
+#include "mediapipe/framework/calculator_framework.h"
+#include "mediapipe/framework/memory_manager.h"
+#include "mediapipe/framework/memory_manager_service.h"
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
 #include "mediapipe/framework/port/parse_text_proto.h"
 #include "mediapipe/framework/port/status_matchers.h"
+#include "mediapipe/tasks/cc/core/host_environment.h"
+#include "mediapipe/tasks/cc/core/logging/tasks_logger.h"
 #include "mediapipe/tasks/cc/core/model_resources.h"
 #include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
-#include "tensorflow/lite/test_util.h"
+#include "mediapipe/tasks/cc/core/running_mode.h"
+#include "mediapipe/tasks/cc/core/task_runner_test_peer.h"
+#include "tflite/test_util.h"  // from @litert
 
 namespace mediapipe {
 namespace tasks {
 namespace core {
+
 namespace {
+
+constexpr char kTaskName[] = "test_task";
+constexpr RunningMode kRunningMode = RunningMode::kUnspecified;
 
 CalculatorGraphConfig GetPassThroughGraphConfig() {
   return ParseTextProtoOrDie<CalculatorGraphConfig>(
@@ -73,6 +83,50 @@ CalculatorGraphConfig GetErrorCalculatorGraphConfig() {
         output_stream: "out"
         node {
           calculator: "ErrorCalculator"
+          input_stream: "in"
+          output_stream: "out"
+        })pb");
+}
+
+// Outputs the MemoryManager* observed from kMemoryManagerService (or nullptr
+// when the service is unavailable).
+class MemoryManagerCheckCalculator : public CalculatorBase {
+ public:
+  static absl::Status GetContract(CalculatorContract* cc) {
+    cc->Inputs().Index(0).SetAny();
+    cc->Outputs().Index(0).Set<const MemoryManager*>();
+    cc->UseService(kMemoryManagerService).Optional();
+    return absl::OkStatus();
+  }
+
+  absl::Status Open(CalculatorContext* cc) final {
+    if (cc->Service(kMemoryManagerService).IsAvailable()) {
+      memory_manager_ = &cc->Service(kMemoryManagerService).GetObject();
+    } else {
+      memory_manager_ = nullptr;
+    }
+    return absl::OkStatus();
+  }
+
+  absl::Status Process(CalculatorContext* cc) final {
+    cc->Outputs().Index(0).AddPacket(
+        MakePacket<const MemoryManager*>(memory_manager_)
+            .At(cc->InputTimestamp()));
+    return absl::OkStatus();
+  }
+
+ private:
+  const MemoryManager* memory_manager_ = nullptr;
+};
+REGISTER_CALCULATOR(MemoryManagerCheckCalculator);
+
+CalculatorGraphConfig GetMemoryManagerCheckGraphConfig() {
+  return ParseTextProtoOrDie<CalculatorGraphConfig>(
+      R"pb(
+        input_stream: "in"
+        output_stream: "out"
+        node {
+          calculator: "MemoryManagerCheckCalculator"
           input_stream: "in"
           output_stream: "out"
         })pb");
@@ -122,15 +176,20 @@ TEST_F(TaskRunnerTest, ConfigWithNoOutputStream) {
       input_stream: 'INPUT:in'
       output_stream: 'OUTPUT:output'
     })pb");
-  auto status_or_runner = TaskRunner::Create(proto);
+  auto status_or_runner =
+      TaskRunner::Create({.config = proto,
+                          .task_name = kTaskName,
+                          .task_running_mode = kRunningMode});
   ASSERT_FALSE(status_or_runner.ok());
   ASSERT_THAT(status_or_runner.status().message(),
               testing::HasSubstr("no valid output streams"));
 }
 
 TEST_F(TaskRunnerTest, RunnerIsNotRunning) {
-  MP_ASSERT_OK_AND_ASSIGN(auto runner,
-                          TaskRunner::Create(GetPassThroughGraphConfig()));
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto runner, TaskRunner::Create({.config = GetPassThroughGraphConfig(),
+                                       .task_name = kTaskName,
+                                       .task_running_mode = kRunningMode}));
 
   MP_ASSERT_OK(runner->Close());
   // Sends input data to runner after it gets closed.
@@ -140,8 +199,10 @@ TEST_F(TaskRunnerTest, RunnerIsNotRunning) {
 }
 
 TEST_F(TaskRunnerTest, WrongProcessingMode) {
-  MP_ASSERT_OK_AND_ASSIGN(auto runner,
-                          TaskRunner::Create(GetPassThroughGraphConfig()));
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto runner, TaskRunner::Create({.config = GetPassThroughGraphConfig(),
+                                       .task_name = kTaskName,
+                                       .task_running_mode = kRunningMode}));
   auto status = runner->Send({{"in", MakePacket<int>(0)}});
   ASSERT_FALSE(status.ok());
   ASSERT_THAT(status.message(),
@@ -150,9 +211,12 @@ TEST_F(TaskRunnerTest, WrongProcessingMode) {
 
   MP_ASSERT_OK_AND_ASSIGN(
       auto runner2,
-      TaskRunner::Create(GetPassThroughGraphConfig(),
-                         /*model_resources=*/nullptr,
-                         [](absl::StatusOr<PacketMap> status_or_packets) {}));
+      TaskRunner::Create(
+          {.config = GetPassThroughGraphConfig(),
+           .task_name = kTaskName,
+           .task_running_mode = kRunningMode,
+           .packets_callback = [](absl::StatusOr<PacketMap> status_or_packets) {
+           }}));
   auto status_or_result = runner2->Process({{"in", MakePacket<int>(0)}});
   ASSERT_FALSE(status_or_result.ok());
   ASSERT_THAT(status_or_result.status().message(),
@@ -161,10 +225,12 @@ TEST_F(TaskRunnerTest, WrongProcessingMode) {
 }
 
 TEST_F(TaskRunnerTest, WrongTimestampOrderInSyncCalls) {
-  MP_ASSERT_OK_AND_ASSIGN(auto runner,
-                          TaskRunner::Create(GetPassThroughGraphConfig()));
   MP_ASSERT_OK_AND_ASSIGN(
-      auto results,
+      auto runner, TaskRunner::Create({.config = GetPassThroughGraphConfig(),
+                                       .task_name = kTaskName,
+                                       .task_running_mode = kRunningMode}));
+  MP_ASSERT_OK_AND_ASSIGN(
+      [[maybe_unused]] auto results,
       runner->Process({{"in", MakePacket<int>(1).At(Timestamp(1))}}));
   // Sends a packet with an earlier timestamp, which is not allowed.
   auto status_or_results =
@@ -193,8 +259,10 @@ TEST_F(TaskRunnerTest, WrongTimestampOrderInAsyncCalls) {
         EXPECT_EQ(out_packet.Timestamp().Value(), out_packet.Get<int>());
       });
   MP_ASSERT_OK_AND_ASSIGN(
-      auto runner, TaskRunner::Create(GetPassThroughGraphConfig(),
-                                      /*model_resources=*/nullptr, callback));
+      auto runner, TaskRunner::Create({.config = GetPassThroughGraphConfig(),
+                                       .task_name = kTaskName,
+                                       .task_running_mode = kRunningMode,
+                                       .packets_callback = callback}));
   MP_ASSERT_OK(runner->Send({{"in", MakePacket<int>(1).At(Timestamp(1))}}));
   // Sends a packet with an earlier timestamp, which is not allowed.
   auto status = runner->Send({{"in", MakePacket<int>(0).At(Timestamp(0))}});
@@ -211,8 +279,10 @@ TEST_F(TaskRunnerTest, WrongTimestampOrderInAsyncCalls) {
 }
 
 TEST_F(TaskRunnerTest, OneThreadSyncAPICalls) {
-  MP_ASSERT_OK_AND_ASSIGN(auto runner,
-                          TaskRunner::Create(GetPassThroughGraphConfig()));
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto runner, TaskRunner::Create({.config = GetPassThroughGraphConfig(),
+                                       .task_name = kTaskName,
+                                       .task_running_mode = kRunningMode}));
   // Calls Process() 100 times from the same thread.
   for (int i = 0; i < 100; ++i) {
     auto status_or_result = runner->Process({{"in", MakePacket<int>(i)}});
@@ -229,8 +299,10 @@ TEST_F(TaskRunnerTest, OneThreadSyncAPICalls) {
 }
 
 TEST_F(TaskRunnerTest, MultiThreadSyncAPICallsWithoutTimestamp) {
-  MP_ASSERT_OK_AND_ASSIGN(auto runner,
-                          TaskRunner::Create(GetPassThroughGraphConfig()));
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto runner, TaskRunner::Create({.config = GetPassThroughGraphConfig(),
+                                       .task_name = kTaskName,
+                                       .task_running_mode = kRunningMode}));
 
   constexpr int kNumThreads = 10;
   std::atomic<int> active_worker_threads = 0;
@@ -263,8 +335,10 @@ TEST_F(TaskRunnerTest, AsyncAPICalls) {
         EXPECT_EQ(out_packet.Timestamp().Value(), out_packet.Get<int>());
       });
   MP_ASSERT_OK_AND_ASSIGN(
-      auto runner, TaskRunner::Create(GetPassThroughGraphConfig(),
-                                      /*model_resources=*/nullptr, callback));
+      auto runner, TaskRunner::Create({.config = GetPassThroughGraphConfig(),
+                                       .task_name = kTaskName,
+                                       .task_running_mode = kRunningMode,
+                                       .packets_callback = callback}));
   for (int i = 0; i < 100; ++i) {
     MP_ASSERT_OK(runner->Send({{"in", MakePacket<int>(i).At(Timestamp(i))}}));
   }
@@ -276,8 +350,11 @@ TEST_F(TaskRunnerTest, AsyncAPICalls) {
 }
 
 TEST_F(TaskRunnerTest, ReportErrorInSyncAPICall) {
-  MP_ASSERT_OK_AND_ASSIGN(auto runner,
-                          TaskRunner::Create(GetErrorCalculatorGraphConfig()));
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto runner,
+      TaskRunner::Create({.config = GetErrorCalculatorGraphConfig(),
+                          .task_name = kTaskName,
+                          .task_running_mode = kRunningMode}));
   auto status_or_result = runner->Process({{"in", MakePacket<int>(0)}});
   ASSERT_FALSE(status_or_result.ok());
   ASSERT_THAT(status_or_result.status().message(),
@@ -293,13 +370,99 @@ TEST_F(TaskRunnerTest, ReportErrorInAsyncAPICall) {
         EXPECT_EQ(out_packet.Timestamp().Value(), out_packet.Get<int>());
       });
   MP_ASSERT_OK_AND_ASSIGN(
-      auto runner, TaskRunner::Create(GetErrorCalculatorGraphConfig(),
-                                      /*model_resources=*/nullptr, callback));
+      auto runner,
+      TaskRunner::Create({.config = GetErrorCalculatorGraphConfig(),
+                          .task_name = kTaskName,
+                          .task_running_mode = kRunningMode,
+                          .packets_callback = callback}));
   MP_ASSERT_OK(runner->Send({{"in", MakePacket<int>(0).At(Timestamp(0))}}));
   auto status = runner->Close();
   ASSERT_FALSE(status.ok());
   ASSERT_THAT(status.message(),
               testing::HasSubstr("An intended error for testing"));
+}
+
+TEST_F(TaskRunnerTest, MemoryManagerServiceUnavailableByDefault) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto runner,
+      TaskRunner::Create({.config = GetMemoryManagerCheckGraphConfig(),
+                          .task_name = kTaskName,
+                          .task_running_mode = kRunningMode}));
+  EXPECT_EQ(
+      TaskRunnerTestPeer::GetServiceObject(*runner, kMemoryManagerService),
+      nullptr);
+  MP_ASSERT_OK_AND_ASSIGN(auto result,
+                          runner->Process({{"in", MakePacket<int>(0)}}));
+  EXPECT_EQ(result["out"].Get<const MemoryManager*>(), nullptr);
+  MP_ASSERT_OK(runner->Close());
+}
+
+TEST_F(TaskRunnerTest, MemoryManagerServiceRegisteredWhenConfigured) {
+  auto memory_manager = std::make_shared<MemoryManager>();
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto runner,
+      TaskRunner::Create({.config = GetMemoryManagerCheckGraphConfig(),
+                          .task_name = kTaskName,
+                          .task_running_mode = kRunningMode,
+                          .memory_manager = memory_manager}));
+  EXPECT_EQ(
+      TaskRunnerTestPeer::GetServiceObject(*runner, kMemoryManagerService),
+      memory_manager);
+  MP_ASSERT_OK_AND_ASSIGN(auto result,
+                          runner->Process({{"in", MakePacket<int>(0)}}));
+  EXPECT_EQ(result["out"].Get<const MemoryManager*>(), memory_manager.get());
+
+  MP_ASSERT_OK(runner->Restart());
+  MP_ASSERT_OK_AND_ASSIGN(auto result_after_restart,
+                          runner->Process({{"in", MakePacket<int>(1)}}));
+  EXPECT_EQ(result_after_restart["out"].Get<const MemoryManager*>(),
+            memory_manager.get());
+  MP_ASSERT_OK(runner->Close());
+}
+
+TEST_F(TaskRunnerTest,
+       MemoryManagerServiceAvailableWhenDefaultServicesDisabled) {
+  auto memory_manager = std::make_shared<MemoryManager>();
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto runner,
+      TaskRunner::Create({.config = GetMemoryManagerCheckGraphConfig(),
+                          .task_name = kTaskName,
+                          .task_running_mode = kRunningMode,
+                          .memory_manager = memory_manager,
+                          .disable_default_service = true}));
+  MP_ASSERT_OK_AND_ASSIGN(auto result,
+                          runner->Process({{"in", MakePacket<int>(0)}}));
+  EXPECT_EQ(result["out"].Get<const MemoryManager*>(), memory_manager.get());
+  MP_ASSERT_OK(runner->Close());
+}
+
+TEST_F(TaskRunnerTest, ForwardsLoggingOptionsToTasksLogger) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto runner,
+      TaskRunner::Create(
+          {.config = GetPassThroughGraphConfig(),
+           .task_name = "TaskRunnerTestTask",
+           .task_running_mode = RunningMode::kImage,
+           .host_environment = HostEnvironment::HOST_ENVIRONMENT_IOS,
+           .host_system = HostSystem::HOST_SYSTEM_IOS,
+           .host_version = "17.4.1",
+           .app_id = "com.example.app",
+           .app_version = "1.2.3",
+           .ca_bundle_path = "/etc/ssl/certs/ca-certificates.crt"}));
+  const logging::LoggingOptions* logging_options =
+      TaskRunnerTestPeer::GetLoggingOptions(*runner);
+  ASSERT_NE(logging_options, nullptr);
+  EXPECT_EQ(logging_options->task_name, "TaskRunnerTestTask");
+  EXPECT_EQ(logging_options->task_running_mode, RunningMode::kImage);
+  EXPECT_EQ(logging_options->host_environment,
+            HostEnvironment::HOST_ENVIRONMENT_IOS);
+  EXPECT_EQ(logging_options->host_system, HostSystem::HOST_SYSTEM_IOS);
+  EXPECT_EQ(logging_options->host_version, "17.4.1");
+  EXPECT_EQ(logging_options->app_id, "com.example.app");
+  EXPECT_EQ(logging_options->app_version, "1.2.3");
+  EXPECT_EQ(logging_options->ca_bundle_path,
+            "/etc/ssl/certs/ca-certificates.crt");
+  MP_ASSERT_OK(runner->Close());
 }
 
 }  // namespace core

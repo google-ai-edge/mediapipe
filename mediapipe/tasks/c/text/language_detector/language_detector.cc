@@ -18,8 +18,8 @@ limitations under the License.
 #include <memory>
 #include <utility>
 
-#include "absl/log/absl_check.h"
-#include "absl/status/status.h"
+#include "absl/log/absl_check.h"  // from @com_google_absl
+#include "absl/status/status.h"   // from @com_google_absl
 #include "mediapipe/tasks/c/components/processors/classifier_options_converter.h"
 #include "mediapipe/tasks/c/core/base_options_converter.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
@@ -54,7 +54,7 @@ LanguageDetector* GetCppDetector(MpLanguageDetectorPtr wrapper) {
 
 }  // namespace
 
-absl::Status CppLanguageDetectorCreate(const LanguageDetectorOptions& options,
+absl::Status CppLanguageDetectorCreate(const MpLanguageDetectorOptions& options,
                                        MpLanguageDetectorPtr* detector) {
   auto cpp_options = std::make_unique<
       ::mediapipe::tasks::text::language_detector::LanguageDetectorOptions>();
@@ -74,7 +74,7 @@ absl::Status CppLanguageDetectorCreate(const LanguageDetectorOptions& options,
 
 absl::Status CppLanguageDetectorDetect(MpLanguageDetectorPtr detector,
                                        const char* utf8_str,
-                                       LanguageDetectorResult* result) {
+                                       MpLanguageDetectorResult* result) {
   auto* cpp_detector = GetCppDetector(detector);
   auto cpp_result = cpp_detector->Detect(utf8_str);
   if (!cpp_result.ok()) {
@@ -85,18 +85,17 @@ absl::Status CppLanguageDetectorDetect(MpLanguageDetectorPtr detector,
   return absl::OkStatus();
 }
 
-void CppLanguageDetectorCloseResult(LanguageDetectorResult* result) {
+void CppLanguageDetectorCloseResult(MpLanguageDetectorResult* result) {
   CppCloseLanguageDetectorResult(result);
 }
 
 absl::Status CppLanguageDetectorClose(MpLanguageDetectorPtr detector) {
   auto* cpp_detector = GetCppDetector(detector);
-  auto result = cpp_detector->Close();
-  if (!result.ok()) {
-    return result;
-  }
+  absl::Status status = cpp_detector->Close();
+  // The detector is freed even if it fails to close. It cannot be closed a
+  // second time, so it would be leaked otherwise.
   delete detector;
-  return absl::OkStatus();
+  return status;
 }
 
 }  // namespace mediapipe::tasks::c::text::language_detector
@@ -104,7 +103,7 @@ absl::Status CppLanguageDetectorClose(MpLanguageDetectorPtr detector) {
 extern "C" {
 
 MP_EXPORT MpStatus
-MpLanguageDetectorCreate(struct LanguageDetectorOptions* options,
+MpLanguageDetectorCreate(struct MpLanguageDetectorOptions* options,
                          MpLanguageDetectorPtr* detector, char** error_msg) {
   absl::Status status =
       mediapipe::tasks::c::text::language_detector::CppLanguageDetectorCreate(
@@ -114,7 +113,7 @@ MpLanguageDetectorCreate(struct LanguageDetectorOptions* options,
 
 MP_EXPORT MpStatus MpLanguageDetectorDetect(MpLanguageDetectorPtr detector,
                                             const char* utf8_str,
-                                            LanguageDetectorResult* result,
+                                            MpLanguageDetectorResult* result,
                                             char** error_msg) {
   absl::Status status =
       mediapipe::tasks::c::text::language_detector::CppLanguageDetectorDetect(
@@ -122,7 +121,7 @@ MP_EXPORT MpStatus MpLanguageDetectorDetect(MpLanguageDetectorPtr detector,
   return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
 }
 
-MP_EXPORT void MpLanguageDetectorCloseResult(LanguageDetectorResult* result) {
+MP_EXPORT void MpLanguageDetectorCloseResult(MpLanguageDetectorResult* result) {
   mediapipe::tasks::c::text::language_detector::CppLanguageDetectorCloseResult(
       result);
 }

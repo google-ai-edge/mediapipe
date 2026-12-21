@@ -29,19 +29,20 @@ cc_library(
         ":text_classifier_graph",
         "//mediapipe/framework:packet",
         "//mediapipe/framework/api2:builder",
-        "//mediapipe/tasks/cc/components/containers:category",
         "//mediapipe/tasks/cc/components/containers:classification_result",
         "//mediapipe/tasks/cc/components/containers/proto:classifications_cc_proto",
         "//mediapipe/tasks/cc/components/processors:classifier_options",
         "//mediapipe/tasks/cc/components/processors/proto:classifier_options_cc_proto",
         "//mediapipe/tasks/cc/core:base_options",
         "//mediapipe/tasks/cc/core:base_task_api",
+        "//mediapipe/tasks/cc/core:running_mode",
         "//mediapipe/tasks/cc/core:task_api_factory",
+        "//mediapipe/tasks/cc/core:task_runner",
         "//mediapipe/tasks/cc/text/text_classifier/proto:text_classifier_graph_options_cc_proto",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
-        "@org_tensorflow//tensorflow/lite/core/api:op_resolver",
     ],
 )
 
@@ -49,7 +50,13 @@ cc_library(
     name = "text_classifier_graph",
     srcs = ["text_classifier_graph.cc"],
     deps = [
-        "//mediapipe/calculators/tensor:inference_calculator_cpu",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        # Registers InferenceCalculatorLiteRt (non-Web, for TextClassifier) and
+        # InferenceCalculatorCpu (temporary fallback for LanguageDetector custom
+        # ops until migrated to ABI-stable TfLiteOperator).
+        "//mediapipe/calculators/tensor:inference_calculator_cpu",  # buildcleaner: keep
         "//mediapipe/framework:calculator_cc_proto",
         "//mediapipe/framework:calculator_framework",
         "//mediapipe/framework/api2:builder",
@@ -60,13 +67,14 @@ cc_library(
         "//mediapipe/tasks/cc/components/processors/proto:classification_postprocessing_graph_options_cc_proto",
         "//mediapipe/tasks/cc/components/processors/proto:text_preprocessing_graph_options_cc_proto",
         "//mediapipe/tasks/cc/core:model_resources",
-        "//mediapipe/tasks/cc/core:model_resources_calculator",
         "//mediapipe/tasks/cc/core:model_task_graph",
-        "//mediapipe/tasks/cc/core/proto:model_resources_calculator_cc_proto",
         "//mediapipe/tasks/cc/text/text_classifier/proto:text_classifier_graph_options_cc_proto",
-        "@com_google_absl//absl/status",
-        "@com_google_absl//absl/status:statusor",
-    ],
+    ] + select({
+        "@platforms//os:emscripten": [],
+        "//conditions:default": [
+            "//mediapipe/calculators/tensor:inference_calculator_litert",  # buildcleaner: keep
+        ],
+    }),
     alwayslink = 1,
 )
 
@@ -86,12 +94,16 @@ cc_test(
         "//mediapipe/tasks/cc:common",
         "//mediapipe/tasks/cc/components/containers:category",
         "//mediapipe/tasks/cc/components/containers:classification_result",
+        "//mediapipe/tasks/cc/core:host_environment",
+        "//mediapipe/tasks/cc/core:running_mode",
+        "//mediapipe/tasks/cc/core:task_runner_test_peer",
+        "//mediapipe/tasks/cc/core/logging:tasks_logger",
         "@com_google_absl//absl/flags:flag",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:cord",
         "@com_google_sentencepiece//:sentencepiece_processor",  # fixdeps: keep
-        "@org_tensorflow//tensorflow/lite:test_util",
     ],
 )
 
@@ -101,16 +113,16 @@ cc_library(
     hdrs = ["text_classifier_test_utils.h"],
     visibility = ["//visibility:private"],
     deps = [
-        "//mediapipe/framework/port:status",
         "//mediapipe/tasks/cc:common",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
-        "@org_tensorflow//tensorflow/lite:mutable_op_resolver",
-        "@org_tensorflow//tensorflow/lite:string_util",
-        "@org_tensorflow//tensorflow/lite:type_to_tflitetype",
-        "@org_tensorflow//tensorflow/lite/c:common",
-        "@org_tensorflow//tensorflow/lite/kernels:kernel_util",
+        "@litert//tflite:mutable_op_resolver",
+        "@litert//tflite:string_util",
+        "@litert//tflite:type_to_tflitetype",
+        "@litert//tflite/c:common",
+        "@litert//tflite/kernels:kernel_util",
     ],
 )

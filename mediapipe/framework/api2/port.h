@@ -20,9 +20,11 @@
 #include <type_traits>
 #include <utility>
 
-#include "absl/log/absl_check.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/string_view.h"
+#include "absl/log/absl_check.h"        // from @com_google_absl
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/strings/str_cat.h"       // from @com_google_absl
+#include "absl/strings/string_view.h"   // from @com_google_absl
 #include "mediapipe/framework/api2/const_str.h"
 #include "mediapipe/framework/api2/packet.h"
 #include "mediapipe/framework/calculator_context.h"
@@ -451,8 +453,8 @@ class SideFallbackT : public Base {
 
  protected:
   absl::Status AddToContract(CalculatorContract* cc) const {
-    stream_port.AddToContract(cc);
-    side_port.AddToContract(cc);
+    ABSL_RETURN_IF_ERROR(stream_port.AddToContract(cc));
+    ABSL_RETURN_IF_ERROR(side_port.AddToContract(cc));
     int connected_count =
         stream_port(cc).IsConnected() + side_port(cc).IsConnected();
     if (connected_count > 1)

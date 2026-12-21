@@ -31,7 +31,10 @@ cc_library(
         "-framework CoreGraphics",
         "-framework CoreVideo",
     ],
-    visibility = ["//mediapipe/framework:mediapipe_internal"],
+    visibility = [
+        "//googlemac/iPhone/Shared/MediaEngine/Compositor/Tests:__pkg__",
+        "//mediapipe/framework:mediapipe_internal",
+    ],
     deps = [
         ":CFHolder",
         "//mediapipe/framework:packet",
@@ -44,6 +47,8 @@ cc_library(
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/memory",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
     ],
 )
 
@@ -72,7 +77,6 @@ cc_library(
     copts = [
         "-x objective-c++",
         "-fobjc-arc",  # enable reference-counting
-        "-Wno-shorten-64-to-32",
     ],
     # This build rule is public to allow external customers to build their own iOS apps.
     visibility = ["//visibility:public"],
@@ -86,7 +90,6 @@ cc_library(
         "//mediapipe/framework/port:ret_check",
         "//mediapipe/framework/port:source_location",
         "//mediapipe/framework/port:status",
-        "//mediapipe/framework/port:statusor",
         "//mediapipe/framework/port:threadpool",
         "//mediapipe/gpu:gl_base",
         "//mediapipe/gpu:gpu_buffer",
@@ -100,6 +103,7 @@ cc_library(
         "//third_party/apple_frameworks:CoreMedia",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/memory",
+        "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/synchronization",
         "@google_toolbox_for_mac//:GTM_Defines",
@@ -148,9 +152,6 @@ objc_library(
     hdrs = [
         "MPPGLViewRenderer.h",
     ],
-    copts = [
-        "-Wno-shorten-64-to-32",
-    ],
     visibility = ["//mediapipe/framework:mediapipe_internal"],
     deps = [
         ":mediapipe_framework_ios",
@@ -169,9 +170,6 @@ objc_library(
     ],
     hdrs = [
         "MPPLayerRenderer.h",
-    ],
-    copts = [
-        "-Wno-shorten-64-to-32",
     ],
     # This build rule is public to allow external customers to build their own iOS apps.
     visibility = ["//visibility:public"],
@@ -192,14 +190,12 @@ objc_library(
     hdrs = [
         "CGImageRefUtils.h",
     ],
-    copts = [
-        "-Wno-shorten-64-to-32",
-    ],
     visibility = ["//mediapipe/framework:mediapipe_internal"],
     deps = [
         ":mediapipe_framework_ios",
         "//third_party/apple_frameworks:CoreVideo",
         "//third_party/apple_frameworks:Foundation",
+        "@com_google_absl//absl/status",
         "@com_google_absl//absl/strings",
     ],
 )
@@ -211,10 +207,10 @@ objc_library(
     visibility = ["//visibility:public"],
     deps = [
         "//mediapipe/framework/formats:matrix",
-        "//mediapipe/framework/port:statusor",
         "//third_party/apple_frameworks:AVFoundation",
         "//third_party/apple_frameworks:CoreAudio",
         "//third_party/apple_frameworks:CoreMedia",
+        "@com_google_absl//absl/status:statusor",
         "@eigen//:eigen3",
     ],
 )
@@ -227,9 +223,6 @@ objc_library(
     ],
     hdrs = [
         "MPPGraphTestBase.h",
-    ],
-    copts = [
-        "-Wno-shorten-64-to-32",
     ],
     visibility = ["//mediapipe/framework:mediapipe_internal"],
     deps = [
@@ -246,6 +239,7 @@ objc_library(
         "//third_party/apple_frameworks:OpenGLES",
         "//third_party/apple_frameworks:QuartzCore",
         "//third_party/apple_frameworks:UIKit",
+        "//third_party/apple_frameworks:XCTest",
     ],
 )
 
@@ -256,13 +250,12 @@ objc_library(
         "CFHolderTests.mm",
         "MPPDisplayLinkWeakTargetTests.mm",
         "MPPGraphTests.mm",
+        "MPPPlayerInputSourceTests.mm",
         "MediaPipeAudioUtilTests.mm",
-    ],
-    copts = [
-        "-Wno-shorten-64-to-32",
     ],
     data = [
         "testdata/googlelogo_color_272x92dp.png",
+        "//mediapipe/calculators/video:test_videos",
     ],
     visibility = ["//mediapipe/framework:mediapipe_internal"],
     deps = [

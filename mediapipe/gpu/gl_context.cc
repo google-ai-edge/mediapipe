@@ -27,28 +27,28 @@
 #include <memory>
 #include <utility>
 
-#include "absl/base/attributes.h"
-#include "absl/base/dynamic_annotations.h"
-#include "absl/base/thread_annotations.h"
-#include "absl/log/absl_check.h"
-#include "absl/log/absl_log.h"
-#include "absl/memory/memory.h"
-#include "absl/status/status.h"
-#include "absl/strings/numbers.h"
-#include "absl/strings/str_format.h"
-#include "absl/strings/str_split.h"
-#include "absl/strings/string_view.h"
-#include "absl/synchronization/mutex.h"
-#include "mediapipe/framework/port.h"  // IWYU pragma: keep
+#include "absl/base/attributes.h"           // from @com_google_absl
+#include "absl/base/dynamic_annotations.h"  // from @com_google_absl
+#include "absl/base/thread_annotations.h"   // from @com_google_absl
+#include "absl/log/absl_check.h"            // from @com_google_absl
+#include "absl/log/absl_log.h"              // from @com_google_absl
+#include "absl/memory/memory.h"             // from @com_google_absl
+#include "absl/status/status.h"             // from @com_google_absl
+#include "absl/status/status_macros.h"      // from @com_google_absl
+#include "absl/strings/match.h"             // from @com_google_absl
+#include "absl/strings/numbers.h"           // from @com_google_absl
+#include "absl/strings/str_format.h"        // from @com_google_absl
+#include "absl/strings/str_split.h"         // from @com_google_absl
+#include "absl/strings/string_view.h"       // from @com_google_absl
+#include "absl/synchronization/mutex.h"     // from @com_google_absl
+#include "mediapipe/framework/port.h"       // IWYU pragma: keep
 #include "mediapipe/framework/port/ret_check.h"
-#include "mediapipe/framework/port/status_builder.h"
-#include "mediapipe/framework/port/status_macros.h"
 #include "mediapipe/gpu/gl_base.h"
 #include "mediapipe/gpu/gl_context_internal.h"
 #include "mediapipe/gpu/gpu_buffer_format.h"
 
 #ifndef __EMSCRIPTEN__
-#include "absl/debugging/leak_check.h"
+#include "absl/debugging/leak_check.h"  // from @com_google_absl
 #include "mediapipe/gpu/gl_thread_collector.h"
 #endif
 
@@ -116,7 +116,7 @@ void GlContext::DedicatedThread::SelfDestruct() {
 }
 
 GlContext::DedicatedThread::Job GlContext::DedicatedThread::GetJob() {
-  absl::MutexLock lock(&mutex_);
+  absl::MutexLock lock(mutex_);
   while (jobs_.empty()) {
     has_jobs_cv_.Wait(&mutex_);
   }
@@ -126,7 +126,7 @@ GlContext::DedicatedThread::Job GlContext::DedicatedThread::GetJob() {
 }
 
 void GlContext::DedicatedThread::PutJob(Job job) {
-  absl::MutexLock lock(&mutex_);
+  absl::MutexLock lock(mutex_);
   jobs_.push_back(std::move(job));
   has_jobs_cv_.SignalAll();
 }
@@ -179,7 +179,7 @@ absl::Status GlContext::DedicatedThread::Run(GlStatusFunction gl_func) {
   PutJob(
       util::functional::WithCurrentContext([this, gl_func, &done, &status]() {
         status = gl_func();
-        absl::MutexLock lock(&mutex_);
+        absl::MutexLock lock(mutex_);
         done = true;
         gl_job_done_cv_.SignalAll();
         ENDO_EVENT("Done signal");
@@ -193,7 +193,7 @@ absl::Status GlContext::DedicatedThread::Run(GlStatusFunction gl_func) {
   });
 #endif
 
-  absl::MutexLock lock(&mutex_);
+  absl::MutexLock lock(mutex_);
   while (!done) {
     gl_job_done_cv_.Wait(&mutex_);
   }
@@ -318,12 +318,13 @@ absl::Status GlContext::GetGlExtensionsCompat() {
 
 absl::Status GlContext::FinishInitialization(bool create_thread) {
   if (create_thread) {
-    thread_ = absl::make_unique<GlContext::DedicatedThread>();
+    thread_ = std::make_unique<GlContext::DedicatedThread>();
 #ifdef MEDIAPIPE_HAS_GOOGLE_THREAD
-    MP_RETURN_IF_ERROR(thread_->Run(util::functional::WithCurrentContext(
+    ABSL_RETURN_IF_ERROR(thread_->Run(util::functional::WithCurrentContext(
         [this] { return EnterContext(nullptr); })));
 #else
-    MP_RETURN_IF_ERROR(thread_->Run([this] { return EnterContext(nullptr); }));
+    ABSL_RETURN_IF_ERROR(
+        thread_->Run([this] { return EnterContext(nullptr); }));
 #endif
   }
 
@@ -391,7 +392,7 @@ absl::Status GlContext::FinishInitialization(bool create_thread) {
       if (!status.ok()) {
         status = GetGlExtensionsCompat();
       }
-      MP_RETURN_IF_ERROR(status);
+      ABSL_RETURN_IF_ERROR(status);
     }
 
 #if GL_ES_VERSION_2_0  // This actually means "is GLES available".
@@ -422,8 +423,9 @@ GlContext::~GlContext() {
 
   auto clear_attachments = [this] {
     attachments_.clear();
-    if (profiling_helper_) {
-      profiling_helper_->LogAllTimestamps();
+    auto* profiling_helper = profiling_helper_owner_.Get();
+    if (profiling_helper) {
+      profiling_helper->LogAllTimestamps();
     }
   };
 
@@ -460,31 +462,32 @@ GlContext::~GlContext() {
 
 void GlContext::SetProfilingContext(
     std::shared_ptr<mediapipe::ProfilingContext> profiling_context) {
-  // Create the GlProfilingHelper if it is uninitialized.
-  if (!profiling_helper_ && profiling_context) {
-    profiling_helper_ = profiling_context->CreateGlProfilingHelper();
+  if (profiling_context) {
+    profiling_helper_owner_.CreateIfUnset(std::move(profiling_context));
   }
 }
 
 absl::Status GlContext::SwitchContextAndRun(GlStatusFunction gl_func) {
   ContextBinding saved_context;
-  MP_RETURN_IF_ERROR(EnterContext(&saved_context)) << " (entering GL context)";
+  ABSL_RETURN_IF_ERROR(EnterContext(&saved_context))
+      << " (entering GL context)";
   auto status = gl_func();
   LogUncheckedGlErrors(CheckForGlErrors());
-  MP_RETURN_IF_ERROR(ExitContext(&saved_context)) << " (exiting GL context)";
+  ABSL_RETURN_IF_ERROR(ExitContext(&saved_context)) << " (exiting GL context)";
   return status;
 }
 
 absl::Status GlContext::Run(GlStatusFunction gl_func, int node_id,
                             Timestamp input_timestamp) {
   absl::Status status;
-  if (profiling_helper_) {
+  auto* profiling_helper = profiling_helper_owner_.Get();
+  if (profiling_helper) {
     gl_func = [=] {
-      profiling_helper_->MarkTimestamp(node_id, input_timestamp,
-                                       /*is_finish=*/false);
+      profiling_helper->MarkTimestamp(node_id, input_timestamp,
+                                      /*is_finish=*/false);
       auto status = gl_func();
-      profiling_helper_->MarkTimestamp(node_id, input_timestamp,
-                                       /*is_finish=*/true);
+      profiling_helper->MarkTimestamp(node_id, input_timestamp,
+                                      /*is_finish=*/true);
       return status;
     };
   }
@@ -575,18 +578,18 @@ absl::Status GlContext::SwitchContext(ContextBinding* saved_context,
     // old one (we may be deliberately trying to exit it).
     // 2. We need to unset the old context before we unlock the old mutex,
     // Therefore, we first unset the old one before setting the new one.
-    MP_RETURN_IF_ERROR(SetCurrentContextBinding({}));
-    old_context_obj->context_use_mutex_.Unlock();
+    ABSL_RETURN_IF_ERROR(SetCurrentContextBinding({}));
+    old_context_obj->context_use_mutex_.unlock();
     CurrentContext().reset();
   }
 
   if (new_context_obj) {
-    new_context_obj->context_use_mutex_.Lock();
+    new_context_obj->context_use_mutex_.lock();
     auto status = SetCurrentContextBinding(new_context);
     if (status.ok()) {
       CurrentContext() = new_context_obj;
     } else {
-      new_context_obj->context_use_mutex_.Unlock();
+      new_context_obj->context_use_mutex_.unlock();
     }
     return status;
   } else {
@@ -620,7 +623,7 @@ std::shared_ptr<GlContext> GlContext::GetCurrent() {
 }
 
 void GlContext::GlFinishCalled() {
-  absl::MutexLock lock(&mutex_);
+  absl::MutexLock lock(mutex_);
   ++gl_finish_count_;
   wait_for_gl_finish_cv_.SignalAll();
 }
@@ -997,7 +1000,7 @@ void GlContext::WaitForGlFinishCountPast(int64_t count_to_pass) {
   // If we've been asked to do a glFinish, note the count we need to reach and
   // signal the context our thread may currently be blocked on.
   {
-    absl::MutexLock lock(&mutex_);
+    absl::MutexLock lock(mutex_);
     assign_larger_value(&gl_finish_count_target_, count_to_pass + 1);
     wait_for_gl_finish_cv_.SignalAll();
     if (context_waiting_on_) {
@@ -1030,7 +1033,7 @@ void GlContext::WaitForGlFinishCountPast(int64_t count_to_pass) {
     // If another context is current, make a note that it is blocked on us, so
     // it can signal the right condition variable if it is asked to do a
     // glFinish.
-    absl::MutexLock other_lock(&other->mutex_);
+    absl::MutexLock other_lock(other->mutex_);
     ABSL_DCHECK(!other->context_waiting_on_);
     other->context_waiting_on_ = this;
   }
@@ -1039,7 +1042,7 @@ void GlContext::WaitForGlFinishCountPast(int64_t count_to_pass) {
   // sooner, we are done.
   RunWithoutWaiting(std::move(finish_task));
   {
-    absl::MutexLock lock(&mutex_);
+    absl::MutexLock lock(mutex_);
     while (gl_finish_count_ <= count_to_pass) {
       if (other && other->gl_finish_count_ < other->gl_finish_count_target_) {
         // If another context's dedicated thread is current, it is blocked
@@ -1052,12 +1055,12 @@ void GlContext::WaitForGlFinishCountPast(int64_t count_to_pass) {
         //
         // We unlock this context's mutex to avoid holding both at the same
         // time.
-        mutex_.Unlock();
+        mutex_.unlock();
         {
           glFinish();
           other->GlFinishCalled();
         }
-        mutex_.Lock();
+        mutex_.lock();
         // Because we temporarily unlocked mutex_, we cannot wait on the
         // condition variable wait away; we need to go back to re-checking the
         // condition. Otherwise we might miss a signal.
@@ -1069,7 +1072,7 @@ void GlContext::WaitForGlFinishCountPast(int64_t count_to_pass) {
 
   if (other) {
     // The other context is no longer waiting on us.
-    absl::MutexLock other_lock(&other->mutex_);
+    absl::MutexLock other_lock(other->mutex_);
     other->context_waiting_on_ = nullptr;
   }
 }
@@ -1167,7 +1170,22 @@ void GlContext::SetStandardTextureParams(GLenum target, GLint internal_format) {
   glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 
-const GlContext::Attachment<GLuint> kUtilityFramebuffer(
+void GlContext::ProfilingHelperOwner::CreateIfUnset(
+    std::shared_ptr<mediapipe::ProfilingContext> profiling_context) {
+  if (profiling_context && !is_set_) {
+    absl::MutexLock lock(mutex_);
+    if (!is_set_) {
+      profiling_helper_ = profiling_context->CreateGlProfilingHelper();
+      is_set_ = profiling_helper_ != nullptr;
+    }
+  }
+}
+
+mediapipe::GlProfilingHelper* GlContext::ProfilingHelperOwner::Get() const {
+  return is_set_ ? profiling_helper_.get() : nullptr;
+}
+
+ABSL_CONST_INIT const GlContext::Attachment<GLuint> kUtilityFramebuffer(
     [](GlContext&) -> GlContext::Attachment<GLuint>::Ptr {
       GLuint framebuffer;
       glGenFramebuffers(1, &framebuffer);

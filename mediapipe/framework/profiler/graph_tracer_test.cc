@@ -22,9 +22,10 @@
 #include <utility>
 #include <vector>
 
-#include "absl/flags/flag.h"
-#include "absl/log/absl_check.h"
-#include "absl/time/time.h"
+#include "absl/flags/flag.h"      // from @com_google_absl
+#include "absl/log/absl_check.h"  // from @com_google_absl
+#include "absl/status/status.h"   // from @com_google_absl
+#include "absl/time/time.h"       // from @com_google_absl
 #include "mediapipe/framework/calculator.pb.h"
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/calculator_profile.pb.h"
@@ -35,7 +36,6 @@
 #include "mediapipe/framework/port/gtest.h"
 #include "mediapipe/framework/port/logging.h"
 #include "mediapipe/framework/port/parse_text_proto.h"
-#include "mediapipe/framework/port/status.h"
 #include "mediapipe/framework/port/status_matchers.h"
 #include "mediapipe/framework/profiler/graph_profiler.h"
 #include "mediapipe/framework/profiler/test_context_builder.h"
@@ -71,7 +71,7 @@ class GraphTracerTest : public ::testing::Test {
   void SetUpGraphTracer() {
     ProfilerConfig profiler_config;
     profiler_config.set_trace_enabled(true);
-    tracer_ = absl::make_unique<GraphTracer>(profiler_config);
+    tracer_ = std::make_unique<GraphTracer>(profiler_config);
   }
 
   // Initializes the input and output stream specs for a calculator node.
@@ -647,6 +647,73 @@ TEST_F(GraphTracerE2ETest, PassThroughGraphProfile) {
   EXPECT_THAT(profiles[0], EqualsProto(expected));
   EXPECT_EQ(GraphProfilerTestPeer::GetPacketsInfoMap(graph_.profiler())->size(),
             2);
+}
+
+class Uint64SidePacketCalculator : public CalculatorBase {
+ public:
+  static absl::Status GetContract(CalculatorContract* cc) {
+    cc->OutputSidePackets().Index(0).Set<uint64_t>();
+    return absl::OkStatus();
+  }
+
+  absl::Status Open(CalculatorContext* cc) final {
+    cc->OutputSidePackets().Index(0).Set(
+        MakePacket<uint64_t>((5ULL << 32) | 1ULL));
+    return absl::OkStatus();
+  }
+
+  absl::Status Process(CalculatorContext* cc) final {
+    return tool::StatusStop();
+  }
+};
+REGISTER_CALCULATOR(Uint64SidePacketCalculator);
+
+TEST_F(GraphTracerE2ETest, PacketGeneratorWithCalculatorSidePacketProfile) {
+  CalculatorGraphConfig config =
+      ParseTextProtoOrDie<CalculatorGraphConfig>(R"pb(
+        profiler_config {
+          enable_profiler: true
+          enable_stream_latency: true
+          trace_enabled: true
+          trace_log_disabled: true
+        }
+        node {
+          calculator: "Uint64SidePacketCalculator"
+          output_side_packet: "raw_range"
+        }
+        packet_generator {
+          packet_generator: "IntSplitterPacketGenerator"
+          input_side_packet: "raw_range"
+          output_side_packet: "range_step"
+        }
+        node {
+          calculator: "RangeCalculator"
+          input_side_packet: "range_step"
+          output_stream: "out"
+          output_stream: "sum"
+          output_stream: "mean"
+        }
+      )pb");
+
+  CalculatorGraph graph;
+  MP_ASSERT_OK(graph.Initialize(config));
+  std::vector<Packet> out_packets;
+  MP_ASSERT_OK(graph.ObserveOutputStream("out", [&](const Packet& packet) {
+    out_packets.push_back(packet);
+    return absl::OkStatus();
+  }));
+  MP_ASSERT_OK(graph.StartRun({}));
+  MP_ASSERT_OK(graph.WaitUntilDone());
+  EXPECT_EQ(out_packets.size(), 6);
+
+  std::vector<CalculatorProfile> profiles;
+  MP_EXPECT_OK(graph.profiler()->GetCalculatorProfiles(&profiles));
+  EXPECT_EQ(profiles.size(), 2);
+
+  GraphProfile captured_profile;
+  MP_EXPECT_OK(graph.profiler()->CaptureProfile(&captured_profile,
+                                                PopulateGraphConfig::kFull));
+  EXPECT_EQ(captured_profile.calculator_profiles_size(), 2);
 }
 
 TEST_F(GraphTracerE2ETest, DemuxGraphLog) {

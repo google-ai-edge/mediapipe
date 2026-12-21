@@ -63,7 +63,7 @@ Tensor CreateTensor(const Dims& dims, const std::vector<float>& values) {
 void MatchesExpected(const Image& image, const Dims& expected_dims,
                      const std::vector<float>& expected_values,
                      double max_diff) {
-  std::shared_ptr<cv::Mat> result_mat = formats::MatView(&image);
+  std::shared_ptr<cv::Mat1f> result_mat = formats::MatView<float>(&image);
   ASSERT_EQ(result_mat->rows, expected_dims.height);
   ASSERT_EQ(result_mat->cols, expected_dims.width);
   ASSERT_EQ(expected_dims.channels, 1);

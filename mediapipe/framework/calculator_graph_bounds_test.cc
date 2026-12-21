@@ -14,15 +14,14 @@
 
 #include <vector>
 
-#include "absl/strings/str_replace.h"
+#include "absl/status/status.h"        // from @com_google_absl
+#include "absl/strings/str_replace.h"  // from @com_google_absl
 #include "mediapipe/framework/calculator_context.h"
 #include "mediapipe/framework/calculator_framework.h"
-#include "mediapipe/framework/port/canonical_errors.h"
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
 #include "mediapipe/framework/port/logging.h"
 #include "mediapipe/framework/port/parse_text_proto.h"
-#include "mediapipe/framework/port/status.h"
 #include "mediapipe/framework/port/status_matchers.h"
 #include "mediapipe/framework/thread_pool_executor.h"
 #include "mediapipe/framework/timestamp.h"
@@ -804,10 +803,10 @@ TEST(CalculatorGraphBoundsTest, BoundWithoutInputPackets) {
 }
 
 // Shows that when fixed-size-input-stream-handler drops packets,
-// no timetamp bounds are announced.
+// no timestamp bounds are announced.
 TEST(CalculatorGraphBoundsTest, FixedSizeHandlerBounds) {
   // LambdaCalculator with FixedSizeInputStreamHandler will drop packets
-  // while it is busy.  Timetamps for the dropped packets are only relevant
+  // while it is busy.  Timestamps for the dropped packets are only relevant
   // when SetOffset is active on the LambdaCalculator.
   // The PassthroughCalculator delivers an output packet whenever the
   // LambdaCalculator delivers a timestamp bound.

@@ -15,7 +15,7 @@ limitations under the License.
 
 #include "mediapipe/tasks/c/vision/image_segmenter/image_segmenter_result_converter.h"
 
-#include "absl/flags/flag.h"
+#include "absl/flags/flag.h"  // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/port/gtest.h"
@@ -48,7 +48,7 @@ TEST(ImageSegmenterResultConverterTest, ConvertsCategoryMaskAndFreesMemory) {
   cpp_result.quality_scores = {0.9f, 0.8f, 0.95f};  // Example quality scores
 
   // Convert the C++ result to C struct
-  ImageSegmenterResult c_result;
+  MpImageSegmenterResult c_result;
   CppConvertToImageSegmenterResult(cpp_result, &c_result);
 
   // Verify the conversion

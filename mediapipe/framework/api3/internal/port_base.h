@@ -20,10 +20,11 @@
 #include <type_traits>
 #include <utility>
 
-#include "absl/base/attributes.h"
-#include "absl/log/absl_check.h"
-#include "absl/status/status.h"
-#include "absl/strings/string_view.h"
+#include "absl/base/attributes.h"       // from @com_google_absl
+#include "absl/log/absl_check.h"        // from @com_google_absl
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/strings/string_view.h"   // from @com_google_absl
 #include "mediapipe/framework/api3/any.h"
 #include "mediapipe/framework/api3/internal/contract_fields.h"
 #include "mediapipe/framework/api3/internal/dependent_false.h"
@@ -33,7 +34,6 @@
 #include "mediapipe/framework/calculator_context.h"
 #include "mediapipe/framework/calculator_contract.h"
 #include "mediapipe/framework/calculator_framework.h"
-#include "mediapipe/framework/port/status_macros.h"
 
 namespace mediapipe::api3 {
 
@@ -130,6 +130,23 @@ void SetPacketGenerator(V& v, G& generator) {
   v.generator_builder_ = &generator;
 }
 
+template <typename V, typename SC, typename CC, typename G>
+void SetSubgraphContextAndExtras(V& v, SC& subgraph_context, CC& contract,
+                                 G& graph_builder) {
+  ABSL_CHECK(v.graph_builder_ == nullptr);
+  ABSL_CHECK(v.subgraph_context_ == nullptr);
+  ABSL_CHECK(v.contract_ == nullptr);
+  v.graph_builder_ = &graph_builder;
+  v.subgraph_context_ = &subgraph_context;
+  v.contract_ = &contract;
+}
+
+template <typename V, typename SC>
+void SetSubgraphContext(V& v, SC& subgraph_context) {
+  ABSL_CHECK(v.subgraph_context_ == nullptr);
+  v.subgraph_context_ = &subgraph_context;
+}
+
 struct CalculatorContextHolder {
   mediapipe::CalculatorContext* context = nullptr;
 };
@@ -224,6 +241,39 @@ class Port<GraphSpecializer, FieldT> : public TagAndIndex {
 
   // Not owned, set by the framework.
   builder::GraphBuilder* graph_builder_ = nullptr;
+};
+
+template <typename FieldT>
+class Port<SubgraphSpecializer, FieldT> : public TagAndIndex {
+ public:
+  using Field = FieldT;
+  using Specializer = SubgraphSpecializer;
+  using TagAndIndex::TagAndIndex;
+
+ protected:
+  bool IsConnected() const {
+    if constexpr (std::is_same_v<FieldT, InputStreamField>) {
+      return HasTagAndIndex(contract_->Inputs(), *this);
+    } else if constexpr (std::is_same_v<FieldT, OutputStreamField>) {
+      return HasTagAndIndex(contract_->Outputs(), *this);
+    } else if constexpr (std::is_same_v<FieldT, InputSidePacketField>) {
+      return HasTagAndIndex(contract_->InputSidePackets(), *this);
+    } else if constexpr (std::is_same_v<FieldT, OutputSidePacketField>) {
+      return HasTagAndIndex(contract_->OutputSidePackets(), *this);
+    } else {
+      static_assert(dependent_false<FieldT>::value, "Unexpected field type.");
+    }
+  }
+
+  template <typename V, typename SC, typename CC, typename G>
+  friend void SetSubgraphContextAndExtras(V& v, SC& subgraph_context,
+                                          CC& calculator_contract,
+                                          G& graph_builder);
+
+  // Not owned, set by the framework.
+  builder::GraphBuilder* graph_builder_ = nullptr;
+  mediapipe::SubgraphContext* subgraph_context_ = nullptr;
+  mediapipe::CalculatorContract* contract_ = nullptr;
 };
 
 template <typename FieldT>
@@ -360,6 +410,43 @@ class RepeatedBase<GraphNodeSpecializer, FieldT> : public TagAndIndex {
   builder::NodeBuilder* node_builder_ = nullptr;
 };
 
+template <typename FieldT>
+class RepeatedBase<SubgraphSpecializer, FieldT> : public TagAndIndex {
+ public:
+  using TagAndIndex::TagAndIndex;
+
+  int Count() const {
+    ABSL_CHECK(contract_ != nullptr);
+    if constexpr (std::is_same_v<FieldT, InputStreamField>) {
+      return contract_->Inputs().NumEntries(Tag());
+    } else if constexpr (std::is_same_v<FieldT, OutputStreamField>) {
+      return contract_->Outputs().NumEntries(Tag());
+    } else if constexpr (std::is_same_v<FieldT, InputSidePacketField>) {
+      return contract_->InputSidePackets().NumEntries(Tag());
+    } else if constexpr (std::is_same_v<FieldT, OutputSidePacketField>) {
+      return contract_->OutputSidePackets().NumEntries(Tag());
+    } else {
+      static_assert(dependent_false<FieldT>::value, "Unexpected field type.");
+    }
+  }
+
+ protected:
+  void InitPort(Port<SubgraphSpecializer, FieldT>& p) const {
+    SetSubgraphContextAndExtras(p, *subgraph_context_, *contract_,
+                                *graph_builder_);
+  }
+
+  template <typename V, typename SC, typename CC, typename G>
+  friend void SetSubgraphContextAndExtras(V& v, SC& subgraph_context,
+                                          CC& calculator_contract,
+                                          G& graph_builder);
+
+  // Not owned, set by the framework.
+  builder::GraphBuilder* graph_builder_ = nullptr;
+  mediapipe::SubgraphContext* subgraph_context_ = nullptr;
+  mediapipe::CalculatorContract* contract_ = nullptr;
+};
+
 template <typename P, typename... Vs>
 void SetTypeOneOf(P& p, OneOf<Vs...>*) {
   p.template SetOneOf<Vs...>();
@@ -429,11 +516,11 @@ absl::Status AddToContract(P& port, CC& contract, bool optional = false) {
     }
   } else if constexpr (std::is_same_v<Field, RepeatedField>) {
     for (int i = 0; i < port.Count(); ++i) {
-      MP_RETURN_IF_ERROR(AddToContract(port.At(i), contract, optional));
+      ABSL_RETURN_IF_ERROR(AddToContract(port.At(i), contract, optional));
     }
   } else if constexpr (std::is_same_v<Field, OptionalField>) {
     const typename P::Contained& value = port;
-    MP_RETURN_IF_ERROR(AddToContract(value, contract, /*optional*/ true));
+    ABSL_RETURN_IF_ERROR(AddToContract(value, contract, /*optional*/ true));
   } else if constexpr (std::is_same_v<Field, OptionsField>) {
     // Nothing to update in the contract for options.
   } else {

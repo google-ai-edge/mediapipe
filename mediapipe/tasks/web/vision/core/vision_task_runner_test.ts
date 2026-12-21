@@ -18,11 +18,14 @@ import 'jasmine';
 
 import {NormalizedRect} from '../../../../framework/formats/rect_pb';
 import {BaseOptions as BaseOptionsProto} from '../../../../tasks/cc/core/proto/base_options_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
 import {addJasmineCustomFloatEqualityTester} from '../../../../tasks/web/core/task_runner_test_utils';
+import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
 import {ImageProcessingOptions} from '../../../../tasks/web/vision/core/image_processing_options';
 import {ImageSource} from '../../../../web/graph_runner/graph_runner';
+// Placeholder for internal dependency on trusted resource URL builder
 
-import {VisionTaskOptions} from './vision_task_options';
+import type {VisionTaskOptions} from './vision_task_options';
 import {VisionGraphRunner, VisionTaskRunner} from './vision_task_runner';
 
 // The OSS JS API does not support the builder pattern.
@@ -87,6 +90,10 @@ class VisionTaskRunnerFake extends VisionTaskRunner {
   }
 
   protected override refreshGraph(): void {}
+
+  protected override getTaskName(): string {
+    return 'VisionTaskRunnerFake';
+  }
 
   override setOptions(options: VisionTaskOptions): Promise<void> {
     return this.applyOptions(options);
@@ -317,6 +324,95 @@ describe('VisionTaskRunner', () => {
       expect(() => {
         visionTaskRunner.processImageData(IMAGE, {rotationDegrees: 42});
       }).toThrowError('Expected rotation to be a multiple of 90°.');
+    });
+  });
+
+  describe('optional WasmFileset helpers', () => {
+    const defaultFileset: WasmFileset = {
+      wasmLoaderPath: `/default_vision.js`,
+      wasmBinaryPath: `/default_vision.wasm`,
+    };
+    const explicitFileset: WasmFileset = {
+      wasmLoaderPath: `/custom_vision.js`,
+      wasmBinaryPath: `/custom_vision.wasm`,
+    };
+    const visionTaskRunnerStatics = VisionTaskRunner as unknown as {
+      createVisionInstance: (...args: unknown[]) => Promise<unknown>;
+      createVisionInstanceFromOptions: (
+        ...args: unknown[]
+      ) => Promise<VisionTaskRunnerFake>;
+      createVisionInstanceFromModelBuffer: (
+        ...args: unknown[]
+      ) => Promise<VisionTaskRunnerFake>;
+      createVisionInstanceFromModelPath: (
+        ...args: unknown[]
+      ) => Promise<VisionTaskRunnerFake>;
+    };
+
+    it('resolves default vision fileset when omitted from options, buffer, and path', async () => {
+      const forVisionSpy = spyOn(
+        FilesetResolver,
+        'forVisionTasks',
+      ).and.resolveTo(defaultFileset);
+      const createVisionInstanceSpy = spyOn(
+        visionTaskRunnerStatics,
+        'createVisionInstance',
+      ).and.resolveTo({} as VisionTaskRunnerFake);
+      const options: VisionTaskOptions = {runningMode: 'IMAGE'};
+      const modelBuffer = new Uint8Array([1, 2, 3]);
+      const modelPath = `https://example.com/model.task`;
+
+      await visionTaskRunnerStatics.createVisionInstanceFromOptions(
+        VisionTaskRunnerFake,
+        options,
+      );
+      await visionTaskRunnerStatics.createVisionInstanceFromModelBuffer(
+        VisionTaskRunnerFake,
+        modelBuffer,
+      );
+      await visionTaskRunnerStatics.createVisionInstanceFromModelPath(
+        VisionTaskRunnerFake,
+        modelPath,
+      );
+
+      expect(forVisionSpy).toHaveBeenCalledTimes(3);
+      expect(createVisionInstanceSpy.calls.argsFor(0)).toEqual([
+        VisionTaskRunnerFake,
+        defaultFileset,
+        options,
+      ]);
+      expect(createVisionInstanceSpy.calls.argsFor(1)).toEqual([
+        VisionTaskRunnerFake,
+        defaultFileset,
+        {baseOptions: {modelAssetBuffer: modelBuffer}},
+      ]);
+      expect(createVisionInstanceSpy.calls.argsFor(2)).toEqual([
+        VisionTaskRunnerFake,
+        defaultFileset,
+        {baseOptions: {modelAssetPath: modelPath}},
+      ]);
+    });
+
+    it('uses caller WasmFileset without invoking FilesetResolver', async () => {
+      const forVisionSpy = spyOn(FilesetResolver, 'forVisionTasks');
+      const createVisionInstanceSpy = spyOn(
+        visionTaskRunnerStatics,
+        'createVisionInstance',
+      ).and.resolveTo({} as VisionTaskRunnerFake);
+      const options: VisionTaskOptions = {runningMode: 'IMAGE'};
+
+      await visionTaskRunnerStatics.createVisionInstanceFromOptions(
+        VisionTaskRunnerFake,
+        explicitFileset,
+        options,
+      );
+
+      expect(forVisionSpy).not.toHaveBeenCalled();
+      expect(createVisionInstanceSpy.calls.argsFor(0)).toEqual([
+        VisionTaskRunnerFake,
+        explicitFileset,
+        options,
+      ]);
     });
   });
 });

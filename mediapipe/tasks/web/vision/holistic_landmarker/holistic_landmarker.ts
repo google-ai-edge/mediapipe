@@ -66,11 +66,16 @@ import {
 } from '../../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource url
 
-import {HolisticLandmarkerOptions} from './holistic_landmarker_options';
-import {HolisticLandmarkerResult} from './holistic_landmarker_result';
+import type {HolisticLandmarkerOptions} from './holistic_landmarker_options';
+import type {HolisticLandmarkerResult} from './holistic_landmarker_result';
 
-export * from './holistic_landmarker_options';
-export * from './holistic_landmarker_result';
+export type {HolisticLandmarkerOptions} from './holistic_landmarker_options';
+export type {
+  Category,
+  HolisticLandmarkerResult,
+  Landmark,
+  NormalizedLandmark,
+} from './holistic_landmarker_result';
 export {type ImageSource};
 
 // The OSS JS API does not support the builder pattern.
@@ -217,9 +222,18 @@ export class HolisticLandmarker extends VisionTaskRunner {
   static FACE_LANDMARKS_TESSELATION = FACE_LANDMARKS_TESSELATION;
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `HolisticLandmarker` from the provided options.
+   * @param holisticLandmarkerOptions The options for the HolisticLandmarker.
+   *     Note that either a path to the model asset or a model buffer needs to
+   *     be provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    holisticLandmarkerOptions: HolisticLandmarkerOptions,
+  ): Promise<HolisticLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `HolisticLandmarker` from
    * the provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param holisticLandmarkerOptions The options for the HolisticLandmarker.
@@ -229,18 +243,31 @@ export class HolisticLandmarker extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     holisticLandmarkerOptions: HolisticLandmarkerOptions,
+  ): Promise<HolisticLandmarker>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | HolisticLandmarkerOptions,
+    holisticLandmarkerOptions?: HolisticLandmarkerOptions,
   ): Promise<HolisticLandmarker> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       HolisticLandmarker,
-      wasmFileset,
+      wasmFilesetOrOptions,
       holisticLandmarkerOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `HolisticLandmarker` based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<HolisticLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `HolisticLandmarker` based
    * on the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -249,18 +276,33 @@ export class HolisticLandmarker extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<HolisticLandmarker>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<HolisticLandmarker> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
       HolisticLandmarker,
-      wasmFileset,
-      {baseOptions: {modelAssetBuffer}},
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new `HolisticLandmarker` based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<HolisticLandmarker>;
+  /**
    * Initializes the Wasm runtime and creates a new `HolisticLandmarker` based
    * on the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -268,11 +310,16 @@ export class HolisticLandmarker extends VisionTaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<HolisticLandmarker>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<HolisticLandmarker> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
       HolisticLandmarker,
-      wasmFileset,
-      {baseOptions: {modelAssetPath}},
+      wasmFilesetOrPath,
+      modelAssetPath,
     );
   }
 
@@ -315,6 +362,10 @@ export class HolisticLandmarker extends VisionTaskRunner {
     );
 
     this.initDefaults();
+  }
+
+  protected override getTaskName(): string {
+    return 'HolisticLandmarker';
   }
 
   protected override get baseOptions(): BaseOptionsProto {

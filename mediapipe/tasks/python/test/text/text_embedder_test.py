@@ -74,6 +74,15 @@ class TextEmbedderTest(parameterized.TestCase):
       options = _TextEmbedderOptions(base_options=base_options)
       _TextEmbedder.create_from_options(options)
 
+  def test_create_from_options_fails_with_gpu_delegate(self):
+    base_options = _BaseOptions(
+        model_asset_path=self.model_path,
+        delegate=_BaseOptions.Delegate.GPU,
+    )
+    options = _TextEmbedderOptions(base_options=base_options)
+    with self.assertRaisesRegex(ValueError, 'Only CPU delegate is supported.'):
+      _TextEmbedder.create_from_options(options)
+
   def test_create_from_options_succeeds_with_valid_model_content(self):
     # Creates with options containing model content successfully.
     with open(self.model_path, 'rb') as f:
@@ -81,6 +90,19 @@ class TextEmbedderTest(parameterized.TestCase):
       options = _TextEmbedderOptions(base_options=base_options)
       embedder = _TextEmbedder.create_from_options(options)
       self.assertIsInstance(embedder, _TextEmbedder)
+
+  def test_sentence_piece_model_path_options_to_ctypes(self):
+    base_options = _BaseOptions(model_asset_path=self.model_path)
+    default_c = _TextEmbedderOptions(base_options=base_options).to_ctypes()
+    self.assertIsNone(default_c.sentence_piece_model_path)
+
+    custom_c = _TextEmbedderOptions(
+        base_options=base_options,
+        sentence_piece_model_path='/tmp/sentencepiece.model',
+    ).to_ctypes()
+    self.assertEqual(
+        custom_c.sentence_piece_model_path, b'/tmp/sentencepiece.model'
+    )
 
   def _check_embedding_value(self, result, expected_first_value):
     # Check embedding first value.
@@ -322,6 +344,23 @@ class TextEmbedderTest(parameterized.TestCase):
     # Closes the embedder explicitly when the embedder is not used in
     # a context.
     embedder.close()
+
+  def test_embed_succeeds_with_gecko(self):
+    model_path = test_utils.get_test_data_path(
+        os.path.join(_TEST_DATA_DIR, _GECKO_MODEL_FILE)
+    )
+    base_options = _BaseOptions(model_asset_path=model_path)
+    options = _TextEmbedderOptions(base_options=base_options)
+    with _TextEmbedder.create_from_options(options) as embedder:
+      format_context = text_embedder.TextFormatContext(
+          task_type=text_embedder.EmbeddingType.RETRIEVAL_QUERY,
+          role=text_embedder.TextRole.QUERY,
+      )
+      result = embedder.embed(
+          "it's a charming and often affecting journey", format_context
+      )
+      self.assertLen(result.embeddings, 1)
+      self.assertLen(result.embeddings[0].embedding, 768)
 
 
 if __name__ == '__main__':

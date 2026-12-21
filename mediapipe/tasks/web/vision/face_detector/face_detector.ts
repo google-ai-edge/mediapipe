@@ -32,8 +32,8 @@ import {
 } from '../../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource url
 
-import {FaceDetectorOptions} from './face_detector_options';
-import {FaceDetectorResult} from './face_detector_result';
+import type {FaceDetectorOptions} from './face_detector_options';
+import type {FaceDetectorResult} from './face_detector_result';
 
 const IMAGE_STREAM = 'image_in';
 const NORM_RECT_STREAM = 'norm_rect_in';
@@ -41,8 +41,13 @@ const DETECTIONS_STREAM = 'detections';
 const FACE_DETECTOR_GRAPH =
   'mediapipe.tasks.vision.face_detector.FaceDetectorGraph';
 
-export * from './face_detector_options';
-export * from './face_detector_result';
+export type {FaceDetectorOptions} from './face_detector_options';
+export type {
+  BoundingBox,
+  Category,
+  Detection,
+  FaceDetectorResult,
+} from './face_detector_result';
 export {type ImageSource}; // Used in the public API
 
 // The OSS JS API does not support the builder pattern.
@@ -54,10 +59,20 @@ export class FaceDetector extends VisionTaskRunner {
   private readonly options = new FaceDetectorGraphOptionsProto();
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new face detector from the provided options.
+   *
+   * @param faceDetectorOptions The options for the FaceDetector. Note that
+   *     either a path to the model asset or a model buffer needs to be
+   *     provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    faceDetectorOptions: FaceDetectorOptions,
+  ): Promise<FaceDetector>;
+  /**
    * Initializes the Wasm runtime and creates a new face detector from the
    * provided options.
    *
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param faceDetectorOptions The options for the FaceDetector. Note that
@@ -67,19 +82,33 @@ export class FaceDetector extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     faceDetectorOptions: FaceDetectorOptions,
+  ): Promise<FaceDetector>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | FaceDetectorOptions,
+    faceDetectorOptions?: FaceDetectorOptions,
   ): Promise<FaceDetector> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       FaceDetector,
-      wasmFileset,
+      wasmFilesetOrOptions,
       faceDetectorOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new face detector based on the provided model asset buffer.
+   *
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<FaceDetector>;
+  /**
    * Initializes the Wasm runtime and creates a new face detector based on the
    * provided model asset buffer.
    *
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -88,28 +117,53 @@ export class FaceDetector extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<FaceDetector>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<FaceDetector> {
-    return VisionTaskRunner.createVisionInstance(FaceDetector, wasmFileset, {
-      baseOptions: {modelAssetBuffer},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
+      FaceDetector,
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
   }
 
+  /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new face detector based on the path to the model asset.
+   *
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<FaceDetector>;
   /**
    * Initializes the Wasm runtime and creates a new face detector based on the
    * path to the model asset.
    *
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
    */
-  static async createFromModelPath(
+  static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<FaceDetector>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<FaceDetector> {
-    return VisionTaskRunner.createVisionInstance(FaceDetector, wasmFileset, {
-      baseOptions: {modelAssetPath},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
+      FaceDetector,
+      wasmFilesetOrPath,
+      modelAssetPath,
+    );
   }
 
   /** @hideconstructor */
@@ -126,6 +180,10 @@ export class FaceDetector extends VisionTaskRunner {
     this.options.setBaseOptions(new BaseOptionsProto());
     this.options.setMinDetectionConfidence(0.5);
     this.options.setMinSuppressionThreshold(0.3);
+  }
+
+  protected override getTaskName(): string {
+    return 'FaceDetector';
   }
 
   protected override get baseOptions(): BaseOptionsProto {

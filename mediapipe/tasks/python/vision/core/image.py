@@ -197,6 +197,14 @@ _CTYPES_SIGNATURES = (
 )
 
 
+class _ImageArrayView:
+  """Keeps an Image alive as the base of a numpy_view() ndarray."""
+
+  def __init__(self, image: "Image", array_interface: dict[str, Any]):
+    self._image = image
+    self.__array_interface__ = array_interface
+
+
 class Image:
   """A container for storing an image or a video frame.
 
@@ -204,9 +212,9 @@ class Image:
   Pixels are encoded row-major in an interleaved fashion. Image supports
   uint8, uint16, and float as its data types.
 
-  Image can be created by copying the data from a numpy ndarray that stores
-  the pixel data continuously. The data in an Image will become immutable
-  after creation.
+  Image can be created by copying the data from a numpy ndarray. Non-contiguous
+  arrays are copied to a C-contiguous layout before creation. The data in an
+  Image will become immutable after creation.
 
   The pixel data in an Image can be retrieved as a numpy ndarray by calling
   `Image.numpy_view()`. The returned numpy ndarray is a reference to the
@@ -240,9 +248,11 @@ class Image:
 
     Args:
       image_format: The format of the image data.
-      data: A numpy ndarray containing the image data.
+      data: A numpy ndarray containing the image data. If the array is not
+        C-contiguous, it is copied into a contiguous array.
     """
     self._lib = mediapipe_c_bindings.load_raw_library(_CTYPES_SIGNATURES)
+    self._image_ptr = ctypes.c_void_p()
 
     if data.ndim == 2:
       height, width = data.shape
@@ -251,7 +261,12 @@ class Image:
     else:
       raise ValueError(f"Unsupported number of dimensions:{data.ndim}")
 
-    self._image_ptr = ctypes.c_void_p()
+    if data.dtype not in (np.uint8, np.uint16, np.float32):
+      raise ValueError(f"Unsupported numpy data type: {data.dtype}")
+
+    # The C API reads pixel data as a packed C-contiguous buffer, ignoring
+    # numpy strides. Ensure C-contiguity (zero-copy if already C-contiguous).
+    data = np.ascontiguousarray(data)
 
     error_msg = ctypes.c_char_p()
     if data.dtype == np.uint8:
@@ -274,7 +289,7 @@ class Image:
           ctypes.byref(self._image_ptr),
           ctypes.byref(error_msg),
       )
-    elif data.dtype == np.float32:
+    else:  # np.float32
       status = self._lib.MpImageCreateFromFloatData(
           image_format,
           width,
@@ -284,8 +299,6 @@ class Image:
           ctypes.byref(self._image_ptr),
           ctypes.byref(error_msg),
       )
-    else:
-      raise ValueError(f"Unsupported numpy data type: {data.dtype}")
 
     try:
       mediapipe_c_utils.handle_status(status, error_msg)
@@ -362,6 +375,17 @@ class Image:
     new_image._image_ptr = output_image_ptr
     return new_image
 
+  @classmethod
+  @doc_controls.do_not_generate_docs
+  def free_ctypes(cls, image_ptr: ctypes.c_void_p) -> None:
+    """Frees a ctypes pointer to an image.
+
+    Args:
+      image_ptr: A ctypes pointer to the image data.
+    """
+    lib = mediapipe_c_bindings.load_raw_library(_CTYPES_SIGNATURES)
+    lib.MpImageFree(image_ptr)
+
   def numpy_view(self) -> np.ndarray:
     """Returns the image pixel data as an unwritable numpy ndarray.
 
@@ -418,9 +442,16 @@ class Image:
         self._lib.MpErrorFree(error_msg)
 
     shape = (self.height, self.width, self.channels)
-    array = np.ctypeslib.as_array(
+    ctypes_array = np.ctypeslib.as_array(
         numpy_ptr,
         shape=shape,
+    )
+    ctypes_array.flags.writeable = False
+    # Wrap via __array_interface__ so the returned ndarray's `base` holds a
+    # reference to `self`, preventing `self._image_ptr` from being freed while
+    # the view (or any slice of it) is still alive.
+    array = np.asarray(
+        _ImageArrayView(self, ctypes_array.__array_interface__)
     )
     array.flags.writeable = False
     return array

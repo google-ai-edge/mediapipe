@@ -47,8 +47,10 @@ cc_library(
     deps = select({
         "//mediapipe:emscripten": [],
         "//conditions:default": [
-            "//mediapipe/framework/deps:no_destructor",
+            ":webgpu_check",
+            ":webgpu_check_internal",
             "//third_party/dawn:dawncpp_headers",
+            "@com_google_absl//absl/base:no_destructor",
         ],
     }),
 )
@@ -68,19 +70,16 @@ cc_library(
 )
 
 cc_library(
+    name = "webgpu_check_internal",
+    hdrs = ["webgpu_check_internal.h"],
+    visibility = [":__pkg__"],
+)
+
+cc_library(
     name = "webgpu_check",
     srcs = ["webgpu_check.cc"],
     hdrs = ["webgpu_check.h"],
-    deps = select({
-        # `:webgpu_device_registration` should only be included if we are on a non-web platform, and
-        # `MEDIAPIPE_USE_WEBGPU` is set to true. That is why we added both `:use_webgpu` and
-        # `:use_webgpu_define`. Because in `select`, if multiple conditions match and one is a
-        # specialization of the others, the specialization takes precedence. So, `:use_webgpu` will
-        # filter out `emscripten`.
-        ":use_webgpu_define": [":webgpu_device_registration"],
-        ":use_webgpu": [],
-        "//conditions:default": [],
-    }),
+    deps = [":webgpu_check_internal"],
 )
 
 cc_library(
@@ -91,11 +90,13 @@ cc_library(
         ":webgpu_check",
         ":webgpu_headers",
         "//mediapipe/framework:graph_service",
-        "//mediapipe/framework/deps:no_destructor",
         "//mediapipe/gpu:attachments",
+        "//mediapipe/web:jspi_check",
         "//third_party/dawn:webgpu_headers",
         "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:statusor",
@@ -131,10 +132,13 @@ cc_library(
         ":webgpu_headers",
         ":webgpu_service",
         ":webgpu_texture_view",
+        ":webgpu_utils",
         "//mediapipe/framework:legacy_calculator_support",
+        "//mediapipe/framework/formats:image_frame",
         "//mediapipe/framework/port:ret_check",
         "//mediapipe/gpu:gpu_buffer_format",
         "//mediapipe/gpu:gpu_buffer_storage",
+        "//mediapipe/gpu:gpu_buffer_storage_image_frame",
         "//third_party/dawn:webgpu_headers",
         "@com_google_absl//absl/base:nullability",
         "@com_google_absl//absl/functional:any_invocable",
@@ -148,35 +152,6 @@ cc_library(
         "//conditions:default": [],
     }),
     alwayslink = 1,
-)
-
-mediapipe_cc_test(
-    name = "webgpu_texture_buffer_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["webgpu_texture_buffer_test.cc"],
-    browsers = ["//mediapipe/web:chrome-linux-hardware-gpu-webgpu"],
-    jspi = True,
-    platforms = ["wasm"],
-    wasm_tags = [
-        "requires-gpu-nvidia",
-    ],
-    deps = [
-        ":webgpu_service",
-        ":webgpu_texture_buffer",
-        "//mediapipe/framework:calculator_context",
-        "//mediapipe/framework:calculator_state",
-        "//mediapipe/framework:legacy_calculator_support",
-        "//mediapipe/framework/tool:tag_map_helper",
-        "//mediapipe/gpu:gpu_buffer_format",
-        "@com_google_absl//absl/log:absl_check",
-        "@com_google_googletest//:gtest_main",
-    ] + select({
-        "//mediapipe:emscripten": [
-            "//mediapipe/gpu/webgpu:setup_test_webgpu",
-        ],
-        "//conditions:default": [],
-    }),
 )
 
 cc_library(
@@ -203,7 +178,7 @@ mediapipe_cc_test(
     jspi = True,
     platforms = ["wasm"],
     wasm_tags = [
-        "requires-gpu-nvidia",
+        "requires-gpu-sm80",
     ],
     deps = [
         ":webgpu_external_quad_renderer",
@@ -242,10 +217,9 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":webgpu_headers",
-        "//mediapipe/framework/port:status",
         "//mediapipe/web:jspi_check",
-        "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/time",
     ],
@@ -263,11 +237,14 @@ cc_library(
         "//mediapipe/calculators/tensor:image_to_tensor_converter",
         "//mediapipe/calculators/tensor:image_to_tensor_utils",
         "//mediapipe/framework:calculator_framework",
+        "//mediapipe/framework/formats:image",
         "//mediapipe/framework/formats:tensor",
-        "//mediapipe/framework/port:status",
-        "//mediapipe/framework/port:statusor",
+        "//mediapipe/framework/port:ret_check",
         "//mediapipe/gpu:gpu_buffer",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
     ],
 )
@@ -295,12 +272,12 @@ cc_library(
         "//mediapipe/framework/api3:node",
         "//mediapipe/framework/deps:re2",
         "//mediapipe/framework/port:ret_check",
-        "//mediapipe/framework/port:status",
         "//mediapipe/gpu:gpu_buffer",
         "//mediapipe/gpu:gpu_buffer_format",
         "@com_google_absl//absl/log:absl_log",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/strings:string_view",

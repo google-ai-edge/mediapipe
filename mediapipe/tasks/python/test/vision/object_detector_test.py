@@ -167,9 +167,8 @@ class ObjectDetectorTest(parameterized.TestCase):
     with open(self.model_path, 'rb') as f:
       base_options = _BaseOptions(model_asset_buffer=f.read())
       options = _ObjectDetectorOptions(base_options=base_options)
-      detector = _ObjectDetector.create_from_options(options)
-      self.assertIsInstance(detector, _ObjectDetector)
-      detector.close()
+      with _ObjectDetector.create_from_options(options) as detector:
+        self.assertIsInstance(detector, _ObjectDetector)
 
   @parameterized.parameters(
       (ModelFileType.FILE_NAME, 4, _EXPECTED_DETECTION_RESULT),
@@ -193,14 +192,15 @@ class ObjectDetectorTest(parameterized.TestCase):
         base_options=base_options, max_results=max_results
     )
     detector = _ObjectDetector.create_from_options(options)
-
-    # Performs object detection on the input.
-    detection_result = detector.detect(self.test_image)
-    # Comparing results.
-    self.assertEqual(detection_result, expected_detection_result)
-    # Closes the detector explicitly when the detector is not used in
-    # a context.
-    detector.close()
+    try:
+      # Performs object detection on the input.
+      detection_result = detector.detect(self.test_image)
+      # Comparing results.
+      self.assertEqual(detection_result, expected_detection_result)
+    finally:
+      # Closes the detector explicitly when the detector is not used in
+      # a context.
+      detector.close()
 
   @parameterized.parameters(
       (ModelFileType.FILE_NAME, 4, _EXPECTED_DETECTION_RESULT),
@@ -510,10 +510,9 @@ class ObjectDetectorTest(parameterized.TestCase):
         score_threshold=threshold,
         result_callback=check_result,
     )
-    detector = _ObjectDetector.create_from_options(options)
-    for timestamp in range(0, 300, 30):
-      detector.detect_async(self.test_image, timestamp)
-    detector.close()
+    with _ObjectDetector.create_from_options(options) as detector:
+      for timestamp in range(0, 300, 30):
+        detector.detect_async(self.test_image, timestamp)
 
 
 if __name__ == '__main__':

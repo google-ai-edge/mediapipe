@@ -18,17 +18,20 @@ limitations under the License.
 #include <optional>
 #include <utility>
 
-#include "absl/strings/str_format.h"
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/strings/str_format.h"    // from @com_google_absl
 #include "mediapipe/framework/api2/builder.h"
 #include "mediapipe/framework/calculator.pb.h"
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/rect.pb.h"
-#include "mediapipe/framework/port/status_macros.h"
+#include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/core/utils.h"
 #include "mediapipe/tasks/cc/vision/core/image_processing_options.h"
 #include "mediapipe/tasks/cc/vision/core/running_mode.h"
 #include "mediapipe/tasks/cc/vision/core/vision_task_api_factory.h"
 #include "mediapipe/tasks/cc/vision/image_segmenter/calculators/tensors_to_segmentation_calculator.pb.h"
+#include "mediapipe/tasks/cc/vision/image_segmenter/image_segmenter_result.h"
 #include "mediapipe/tasks/cc/vision/image_segmenter/proto/image_segmenter_graph_options.pb.h"
 #include "mediapipe/tasks/cc/vision/image_segmenter/proto/segmenter_options.pb.h"
 #include "mediapipe/util/label_map.pb.h"
@@ -52,6 +55,7 @@ constexpr char kNormRectStreamName[] = "norm_rect_in";
 constexpr char kNormRectTag[] = "NORM_RECT";
 constexpr char kQualityScoresStreamName[] = "quality_scores";
 constexpr char kQualityScoresTag[] = "QUALITY_SCORES";
+constexpr char kTaskName[] = "ImageSegmenter";
 constexpr char kSubgraphTypeName[] =
     "mediapipe.tasks.vision.image_segmenter.ImageSegmenterGraph";
 constexpr int kMicroSecondsPerMilliSecond = 1000;
@@ -105,7 +109,8 @@ std::unique_ptr<ImageSegmenterGraphOptionsProto>
 ConvertImageSegmenterOptionsToProto(ImageSegmenterOptions* options) {
   auto options_proto = std::make_unique<ImageSegmenterGraphOptionsProto>();
   auto base_options_proto = std::make_unique<tasks::core::proto::BaseOptions>(
-      tasks::core::ConvertBaseOptionsToProto(&(options->base_options)));
+      tasks::core::ConvertBaseOptionsToProto(&(options->base_options),
+                                             /*use_litert=*/true));
   options_proto->mutable_base_options()->Swap(base_options_proto.get());
   options_proto->mutable_base_options()->set_use_stream_mode(
       options->running_mode != core::RunningMode::IMAGE);
@@ -161,49 +166,54 @@ absl::StatusOr<std::unique_ptr<ImageSegmenter>> ImageSegmenter::Create(
     auto result_callback = options->result_callback;
     bool output_category_mask = options->output_category_mask;
     bool output_confidence_masks = options->output_confidence_masks;
-    packets_callback =
-        [=](absl::StatusOr<tasks::core::PacketMap> status_or_packets) {
-          if (!status_or_packets.ok()) {
-            Image image;
-            result_callback(status_or_packets.status(), image,
-                            Timestamp::Unset().Value());
-            return;
-          }
-          if (status_or_packets.value()[kImageOutStreamName].IsEmpty()) {
-            return;
-          }
-          std::optional<std::vector<Image>> confidence_masks;
-          if (output_confidence_masks) {
-            confidence_masks =
-                status_or_packets.value()[kConfidenceMasksStreamName]
-                    .Get<std::vector<Image>>();
-          }
-          std::optional<Image> category_mask;
-          if (output_category_mask) {
-            category_mask =
-                status_or_packets.value()[kCategoryMaskStreamName].Get<Image>();
-          }
-          const std::vector<float>& quality_scores =
-              status_or_packets.value()[kQualityScoresStreamName]
-                  .Get<std::vector<float>>();
-          Packet image_packet = status_or_packets.value()[kImageOutStreamName];
-          result_callback(
-              {{confidence_masks, category_mask, quality_scores}},
-              image_packet.Get<Image>(),
-              image_packet.Timestamp().Value() / kMicroSecondsPerMilliSecond);
-        };
+    packets_callback = [=](absl::StatusOr<tasks::core::PacketMap>
+                               status_or_packets) {
+      if (!status_or_packets.ok()) {
+        Image image;
+        result_callback(status_or_packets.status(), image,
+                        Timestamp::Unset().Value());
+        return;
+      }
+      if (status_or_packets.value()[kImageOutStreamName].IsEmpty()) {
+        return;
+      }
+      std::optional<std::vector<Image>> confidence_masks;
+      if (output_confidence_masks) {
+        confidence_masks = status_or_packets.value()[kConfidenceMasksStreamName]
+                               .Get<std::vector<Image>>();
+      }
+      std::optional<Image> category_mask;
+      if (output_category_mask) {
+        category_mask = internal::NormalizeCategoryMaskToGray8(
+            status_or_packets.value()[kCategoryMaskStreamName].Get<Image>());
+      }
+      const std::vector<float>& quality_scores =
+          status_or_packets.value()[kQualityScoresStreamName]
+              .Get<std::vector<float>>();
+      Packet image_packet = status_or_packets.value()[kImageOutStreamName];
+      result_callback(
+          {{confidence_masks, category_mask, quality_scores}},
+          image_packet.Get<Image>(),
+          image_packet.Timestamp().Value() / kMicroSecondsPerMilliSecond);
+    };
   }
-  auto image_segmenter =
-      core::VisionTaskApiFactory::Create<ImageSegmenter,
-                                         ImageSegmenterGraphOptionsProto>(
-          CreateGraphConfig(
-              std::move(options_proto), options->output_confidence_masks,
-              options->output_category_mask,
-              options->running_mode == core::RunningMode::LIVE_STREAM),
-          std::move(options->base_options.op_resolver), options->running_mode,
-          std::move(packets_callback),
-          /*disable_default_service=*/
-          options->base_options.disable_default_service);
+  auto image_segmenter = core::VisionTaskApiFactory::Create<
+      ImageSegmenter, ImageSegmenterGraphOptionsProto>(
+      {.config = CreateGraphConfig(
+           std::move(options_proto), options->output_confidence_masks,
+           options->output_category_mask,
+           options->running_mode == core::RunningMode::LIVE_STREAM),
+       .task_name = kTaskName,
+       .task_running_mode = core::GetCoreRunningMode(options->running_mode),
+       .op_resolver = std::move(options->base_options.op_resolver),
+       .packets_callback = std::move(packets_callback),
+       .disable_default_service = options->base_options.disable_default_service,
+       .host_environment = options->base_options.host_environment,
+       .host_system = options->base_options.host_system,
+       .host_version = options->base_options.host_version,
+       .app_id = options->base_options.app_id,
+       .app_version = options->base_options.app_version,
+       .ca_bundle_path = options->base_options.ca_bundle_path});
   if (!image_segmenter.ok()) {
     return image_segmenter.status();
   }
@@ -211,7 +221,7 @@ absl::StatusOr<std::unique_ptr<ImageSegmenter>> ImageSegmenter::Create(
       options->output_confidence_masks;
   image_segmenter.value()->output_category_mask_ =
       options->output_category_mask;
-  MP_ASSIGN_OR_RETURN(
+  ABSL_ASSIGN_OR_RETURN(
       (*image_segmenter)->labels_,
       GetLabelsFromGraphConfig((*image_segmenter)->runner_->GetGraphConfig()));
   return image_segmenter;
@@ -229,18 +239,19 @@ absl::StatusOr<ImageSegmenterResult> ImageSegmenter::Segment(
 
 absl::StatusOr<ImageSegmenterResult> ImageSegmenter::Segment(
     mediapipe::Image image, SegmentationOptions segmentation_options) {
-  MP_RETURN_IF_ERROR(ValidateSegmentationOptions(segmentation_options));
+  ABSL_RETURN_IF_ERROR(ValidateSegmentationOptions(segmentation_options));
   if (image.UsesGpu()) {
     return CreateStatusWithPayload(
         absl::StatusCode::kInvalidArgument,
         absl::StrCat("GPU input images are currently not supported."),
         MediaPipeTasksStatus::kRunnerUnexpectedInputError);
   }
-  MP_ASSIGN_OR_RETURN(NormalizedRect norm_rect,
-                      ConvertToNormalizedRect(
-                          segmentation_options.image_processing_options, image,
-                          /*roi_allowed=*/false));
-  MP_ASSIGN_OR_RETURN(
+  ABSL_ASSIGN_OR_RETURN(
+      NormalizedRect norm_rect,
+      ConvertToNormalizedRect(segmentation_options.image_processing_options,
+                              image,
+                              /*roi_allowed=*/false));
+  ABSL_ASSIGN_OR_RETURN(
       auto output_packets,
       ProcessImageData(
           {{kImageInStreamName, mediapipe::MakePacket<Image>(std::move(image))},
@@ -257,7 +268,8 @@ absl::StatusOr<ImageSegmenterResult> ImageSegmenter::Segment(
   }
   std::optional<Image> category_mask;
   if (output_category_mask_) {
-    category_mask = output_packets[kCategoryMaskStreamName].Get<Image>();
+    category_mask = internal::NormalizeCategoryMaskToGray8(
+        output_packets[kCategoryMaskStreamName].Get<Image>());
   }
   const std::vector<float>& quality_scores =
       output_packets[kQualityScoresStreamName].Get<std::vector<float>>();
@@ -278,18 +290,19 @@ absl::StatusOr<ImageSegmenterResult> ImageSegmenter::SegmentForVideo(
 absl::StatusOr<ImageSegmenterResult> ImageSegmenter::SegmentForVideo(
     mediapipe::Image image, int64_t timestamp_ms,
     SegmentationOptions segmentation_options) {
-  MP_RETURN_IF_ERROR(ValidateSegmentationOptions(segmentation_options));
+  ABSL_RETURN_IF_ERROR(ValidateSegmentationOptions(segmentation_options));
   if (image.UsesGpu()) {
     return CreateStatusWithPayload(
         absl::StatusCode::kInvalidArgument,
         absl::StrCat("GPU input images are currently not supported."),
         MediaPipeTasksStatus::kRunnerUnexpectedInputError);
   }
-  MP_ASSIGN_OR_RETURN(NormalizedRect norm_rect,
-                      ConvertToNormalizedRect(
-                          segmentation_options.image_processing_options, image,
-                          /*roi_allowed=*/false));
-  MP_ASSIGN_OR_RETURN(
+  ABSL_ASSIGN_OR_RETURN(
+      NormalizedRect norm_rect,
+      ConvertToNormalizedRect(segmentation_options.image_processing_options,
+                              image,
+                              /*roi_allowed=*/false));
+  ABSL_ASSIGN_OR_RETURN(
       auto output_packets,
       ProcessVideoData(
           {{kImageInStreamName,
@@ -310,7 +323,8 @@ absl::StatusOr<ImageSegmenterResult> ImageSegmenter::SegmentForVideo(
   }
   std::optional<Image> category_mask;
   if (output_category_mask_) {
-    category_mask = output_packets[kCategoryMaskStreamName].Get<Image>();
+    category_mask = internal::NormalizeCategoryMaskToGray8(
+        output_packets[kCategoryMaskStreamName].Get<Image>());
   }
   const std::vector<float>& quality_scores =
       output_packets[kQualityScoresStreamName].Get<std::vector<float>>();
@@ -331,17 +345,18 @@ absl::Status ImageSegmenter::SegmentAsync(
 absl::Status ImageSegmenter::SegmentAsync(
     Image image, int64_t timestamp_ms,
     SegmentationOptions segmentation_options) {
-  MP_RETURN_IF_ERROR(ValidateSegmentationOptions(segmentation_options));
+  ABSL_RETURN_IF_ERROR(ValidateSegmentationOptions(segmentation_options));
   if (image.UsesGpu()) {
     return CreateStatusWithPayload(
         absl::StatusCode::kInvalidArgument,
         absl::StrCat("GPU input images are currently not supported."),
         MediaPipeTasksStatus::kRunnerUnexpectedInputError);
   }
-  MP_ASSIGN_OR_RETURN(NormalizedRect norm_rect,
-                      ConvertToNormalizedRect(
-                          segmentation_options.image_processing_options, image,
-                          /*roi_allowed=*/false));
+  ABSL_ASSIGN_OR_RETURN(
+      NormalizedRect norm_rect,
+      ConvertToNormalizedRect(segmentation_options.image_processing_options,
+                              image,
+                              /*roi_allowed=*/false));
   return SendLiveStreamData(
       {{kImageInStreamName,
         MakePacket<Image>(std::move(image))

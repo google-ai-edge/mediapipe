@@ -14,7 +14,8 @@
 
 #include <cstdint>
 
-#include "absl/strings/str_replace.h"
+#include "absl/status/status.h"        // from @com_google_absl
+#include "absl/strings/str_replace.h"  // from @com_google_absl
 #include "google/protobuf/text_format.h"
 #include "mediapipe/calculators/tensorflow/tensorflow_session.h"
 #include "mediapipe/calculators/tensorflow/tensorflow_session_from_saved_model_generator.pb.h"
@@ -28,12 +29,12 @@
 #include "mediapipe/framework/port/status_matchers.h"
 #include "mediapipe/framework/tool/tag_map_helper.h"
 #include "mediapipe/framework/tool/validate_type.h"
-#include "tensorflow/core/framework/device_attributes.pb.h"
+#include "tensorflow/core/framework/device_attributes.pb.h"  // from @org_tensorflow
 #include "testing/base/public/gunit.h"
 
 namespace mediapipe {
+using ::absl_testing::StatusIs;
 
-using ::testing::status::StatusIs;
 namespace {
 
 namespace tf = ::tensorflow;
@@ -115,6 +116,24 @@ TEST_F(TensorFlowSessionFromSavedModelGeneratorTest,
   EXPECT_EQ(session.tag_to_tensor_map.at("B"), "b:0");
   EXPECT_EQ(session.tag_to_tensor_map.at("MULTIPLIED"), "multiplied:0");
   EXPECT_EQ(session.tag_to_tensor_map.at("EXPENSIVE"), "expensive:0");
+}
+
+TEST_F(TensorFlowSessionFromSavedModelGeneratorTest,
+       CreateSessionWithEmptyTagOptionIgnoresSpecifiedTags) {
+  generator_options_->set_saved_model_has_empty_tag(true);
+  generator_options_->add_saved_model_tag("some_tag");
+  generator_options_->add_saved_model_tag("some_other_tag");
+
+  PacketSet input_side_packets(tool::CreateTagMap({}).value());
+  PacketSet output_side_packets(
+      tool::CreateTagMap({"SESSION:session"}).value());
+  absl::Status run_status = tool::RunGenerateAndValidateTypes(
+      "TensorFlowSessionFromSavedModelGenerator", extendable_options_,
+      input_side_packets, &output_side_packets);
+
+  EXPECT_FALSE(run_status.ok());
+  EXPECT_THAT(run_status.message(),
+              ::testing::HasSubstr("matching supplied tags: {  }"));
 }
 
 TEST_F(TensorFlowSessionFromSavedModelGeneratorTest,

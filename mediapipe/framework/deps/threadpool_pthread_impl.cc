@@ -18,10 +18,19 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-#include "absl/log/absl_check.h"
-#include "absl/log/absl_log.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
+#include <algorithm>
+#include <cstddef>
+#include <functional>
+#include <ostream>
+#include <set>
+#include <string>
+#include <utility>
+
+#include "absl/log/absl_check.h"    // from @com_google_absl
+#include "absl/log/absl_log.h"      // from @com_google_absl
+#include "absl/strings/str_cat.h"   // from @com_google_absl
+#include "absl/strings/str_join.h"  // from @com_google_absl
+#include "mediapipe/framework/deps/thread_options.h"
 #include "mediapipe/framework/deps/threadpool.h"
 #include "mediapipe/framework/port/logging.h"
 
@@ -130,10 +139,10 @@ ThreadPool::ThreadPool(const ThreadOptions& thread_options,
 }
 
 ThreadPool::~ThreadPool() {
-  mutex_.Lock();
+  mutex_.lock();
   stopped_ = true;
   condition_.SignalAll();
-  mutex_.Unlock();
+  mutex_.unlock();
 
   for (int i = 0; i < threads_.size(); ++i) {
     threads_[i]->Join();
@@ -150,23 +159,23 @@ void ThreadPool::StartWorkers() {
 }
 
 void ThreadPool::Schedule(std::function<void()> callback) {
-  mutex_.Lock();
+  mutex_.lock();
   tasks_.push_back(std::move(callback));
   condition_.Signal();
-  mutex_.Unlock();
+  mutex_.unlock();
 }
 
 int ThreadPool::num_threads() const { return num_threads_; }
 
 void ThreadPool::RunWorker() {
-  mutex_.Lock();
+  mutex_.lock();
   while (true) {
     if (!tasks_.empty()) {
       std::function<void()> task = std::move(tasks_.front());
       tasks_.pop_front();
-      mutex_.Unlock();
+      mutex_.unlock();
       task();
-      mutex_.Lock();
+      mutex_.lock();
     } else {
       if (stopped_) {
         break;
@@ -175,7 +184,7 @@ void ThreadPool::RunWorker() {
       }
     }
   }
-  mutex_.Unlock();
+  mutex_.unlock();
 }
 
 const ThreadOptions& ThreadPool::thread_options() const {

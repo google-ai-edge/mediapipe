@@ -1,0 +1,24 @@
+# Additional flags to pass to Proguard when processing a binary that uses the
+# MediaPipe mask tracker task.
+
+# The native methods are registered by name.
+-keepclasseswithmembernames class com.google.mediapipe.tasks.vision.masktracker.MaskTracker {
+  native <methods>;
+}
+-keepclasseswithmembernames class com.google.mediapipe.tasks.core.BaseOptionsUtils {
+  native <methods>;
+}
+
+# Referenced by JNI descriptor in MaskTracker.onResult (jni/mask_tracker_jni.cc).
+-keep class com.google.mediapipe.framework.image.MPImage
+
+# These methods are invoked by native code (jni/mask_tracker_jni.cc).
+-keep class com.google.mediapipe.tasks.vision.masktracker.MaskTracker {
+  void onResult(com.google.mediapipe.tasks.vision.masktracker.MaskTrackerResult, com.google.mediapipe.framework.image.MPImage);
+  void onError(int, byte[]);
+}
+
+# This method is invoked by native code (jni/mask_tracker_jni.cc).
+-keep class com.google.mediapipe.tasks.vision.masktracker.MaskTrackerResult {
+  static com.google.mediapipe.tasks.vision.masktracker.MaskTrackerResult createFromNative(...);
+}

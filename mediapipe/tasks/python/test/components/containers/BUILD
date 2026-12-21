@@ -87,7 +87,6 @@ py_test(
         "//mediapipe/tasks/python/components/containers:keypoint",
         "//mediapipe/tasks/python/components/containers:keypoint_c",
         "//mediapipe/tasks/python/components/containers:rect_c",
-        "//third_party/py/immutabledict",
         "@mediapipe_pip_deps_absl_py//:pkg",
     ],
 )
@@ -110,6 +109,16 @@ py_test(
         "//mediapipe/tasks/python/components/containers:category_c",
         "//mediapipe/tasks/python/components/containers:classification_result",
         "//mediapipe/tasks/python/components/containers:classification_result_c",
+        "@mediapipe_pip_deps_absl_py//:pkg",
+    ],
+)
+
+py_test(
+    name = "rect_test",
+    srcs = ["rect_test.py"],
+    deps = [
+        "//mediapipe/tasks/python/components/containers:rect",
+        "//mediapipe/tasks/python/components/containers:rect_c",
         "@mediapipe_pip_deps_absl_py//:pkg",
     ],
 )

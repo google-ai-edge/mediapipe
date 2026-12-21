@@ -15,23 +15,22 @@ limitations under the License.
 
 #include "mediapipe/tasks/cc/text/language_detector/custom_ops/ngram_hash.h"
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
-#include "absl/log/absl_check.h"
-#include "absl/types/optional.h"
-#include "flatbuffers/flexbuffers.h"
+#include "absl/log/absl_check.h"      // from @com_google_absl
+#include "flatbuffers/flexbuffers.h"  // from @flatbuffers
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
 #include "mediapipe/tasks/cc/text/language_detector/custom_ops/utils/hash/murmur.h"
-#include "tensorflow/lite/c/common.h"
-#include "tensorflow/lite/interpreter.h"
-#include "tensorflow/lite/kernels/register.h"
-#include "tensorflow/lite/kernels/test_util.h"
-#include "tensorflow/lite/model.h"
-#include "tensorflow/lite/string_util.h"
+#include "tflite/c/common.h"                 // from @litert
+#include "tflite/interpreter.h"              // from @litert
+#include "tflite/kernels/test_util.h"        // from @litert
+#include "tflite/schema/schema_generated.h"  // from @litert
 
 namespace mediapipe::tflite_operations {
 namespace {
@@ -42,13 +41,18 @@ using ::mediapipe::tasks::text::language_detector::custom_ops::hash::
 using ::testing::ElementsAreArray;
 using ::testing::Message;
 
+int ComputeNGramHash(const std::string& str, uint64_t seed, int vocab_size) {
+  const auto hash_value = MurmurHash64WithSeed(str.c_str(), str.size(), seed);
+  return static_cast<int>((hash_value % vocab_size) + 1);
+}
+
 // Helper class for testing the op.
 class NGramHashModel : public tflite::SingleOpModel {
  public:
   explicit NGramHashModel(const uint64_t seed,
                           const std::vector<int>& ngram_lengths,
                           const std::vector<int>& vocab_sizes,
-                          const absl::optional<int> max_splits = std::nullopt) {
+                          const std::optional<int> max_splits = std::nullopt) {
     // Setup the model inputs.
     Builder fbb;
     size_t start = fbb.StartMap();
@@ -121,56 +125,24 @@ TEST(NGramHashTest, ReturnsExpectedValueWhenInputIsSane) {
 
   // A hash function that maps the given string to an index in the embedding
   // table denoted by `vocab_idx`.
-  auto hash = [vocab_sizes, kSeed](std::string str, const int vocab_idx) {
-    const auto hash_value =
-        MurmurHash64WithSeed(str.c_str(), str.size(), kSeed);
-    return static_cast<int>((hash_value % vocab_sizes[vocab_idx]) + 1);
+  auto hash = [vocab_sizes](const std::string& str, const int vocab_idx) {
+    return ComputeNGramHash(str, kSeed, vocab_sizes[vocab_idx]);
   };
-  const std::vector<std::vector<int>> expected_testcase_outputs(
-      {{
-           // Unigram & Bigram output for "hi".
-           hash("^", 0),
-           hash("h", 0),
-           hash("i", 0),
-           hash("$", 0),
-           hash("^h", 1),
-           hash("hi", 1),
-           hash("i$", 1),
-           hash("$", 1),
-       },
-       {
-           // Unigram & Bigram output for "wow".
-           hash("^", 0),
-           hash("w", 0),
-           hash("o", 0),
-           hash("w", 0),
-           hash("$", 0),
-           hash("^w", 1),
-           hash("wo", 1),
-           hash("ow", 1),
-           hash("w$", 1),
-           hash("$", 1),
-       },
-       {
-           // Unigram & Bigram output for "!" (which will get replaced by " ").
-           hash("^", 0),
-           hash(" ", 0),
-           hash("$", 0),
-           hash("^ ", 1),
-           hash(" $", 1),
-           hash("$", 1),
-       },
-       {
-           // Unigram & Bigram output for "HI" (which will get lower-cased).
-           hash("^", 0),
-           hash("h", 0),
-           hash("i", 0),
-           hash("$", 0),
-           hash("^h", 1),
-           hash("hi", 1),
-           hash("i$", 1),
-           hash("$", 1),
-       }});
+  const std::vector<std::vector<int>> expected_testcase_outputs({
+      {// Unigram & Bigram output for "hi".
+       hash("^", 0), hash("h", 0), hash("i", 0), hash("$", 0),  //
+       hash("^h", 1), hash("hi", 1), hash("i$", 1), hash("$", 1)},
+      {// Unigram & Bigram output for "wow".
+       hash("^", 0), hash("w", 0), hash("o", 0), hash("w", 0), hash("$", 0),  //
+       hash("^w", 1), hash("wo", 1), hash("ow", 1), hash("w$", 1),
+       hash("$", 1)},
+      {// Unigram & Bigram output for "!" (which will get replaced by " ").
+       hash("^", 0), hash(" ", 0), hash("$", 0),  //
+       hash("^ ", 1), hash(" $", 1), hash("$", 1)},
+      {// Unigram & Bigram output for "HI" (which will get lower-cased).
+       hash("^", 0), hash("h", 0), hash("i", 0), hash("$", 0),     //
+       hash("^h", 1), hash("hi", 1), hash("i$", 1), hash("$", 1)}  //
+  });
 
   NGramHashModel m(kSeed, ngram_lengths, vocab_sizes);
   for (int test_idx = 0; test_idx < testcase_inputs.size(); test_idx++) {
@@ -205,65 +177,30 @@ TEST(NGramHashTest, ReturnsExpectedValueWhenMaxSplitsIsSpecified) {
     return static_cast<int>((hash_value % vocab_sizes[vocab_idx]) + 1);
   };
 
-  const std::vector<std::vector<int>> expected_testcase_outputs(
-      {{
-           // Unigram & Bigram output for "wow", when `max_splits` == 2.
-           // We cannot include any of the actual tokens, since `max_splits`
-           // only allows enough space for the delimiters.
-           hash("^", 0),
-           hash("$", 0),
-           hash("^$", 1),
-           hash("$", 1),
-       },
-       {
-           // Unigram & Bigram output for "wow", when `max_splits` == 3.
-           // We can start to include some tokens from the input string.
-           hash("^", 0),
-           hash("w", 0),
-           hash("$", 0),
-           hash("^w", 1),
-           hash("w$", 1),
-           hash("$", 1),
-       },
-       {
-           // Unigram & Bigram output for "wow", when `max_splits` == 4.
-           hash("^", 0),
-           hash("w", 0),
-           hash("o", 0),
-           hash("$", 0),
-           hash("^w", 1),
-           hash("wo", 1),
-           hash("o$", 1),
-           hash("$", 1),
-       },
-       {
-           // Unigram & Bigram output for "wow", when `max_splits` == 5.
-           // We can include the full input string.
-           hash("^", 0),
-           hash("w", 0),
-           hash("o", 0),
-           hash("w", 0),
-           hash("$", 0),
-           hash("^w", 1),
-           hash("wo", 1),
-           hash("ow", 1),
-           hash("w$", 1),
-           hash("$", 1),
-       },
-       {
-           // Unigram & Bigram output for "wow", when `max_splits` == 6.
-           // `max_splits` is more than the full input string.
-           hash("^", 0),
-           hash("w", 0),
-           hash("o", 0),
-           hash("w", 0),
-           hash("$", 0),
-           hash("^w", 1),
-           hash("wo", 1),
-           hash("ow", 1),
-           hash("w$", 1),
-           hash("$", 1),
-       }});
+  const std::vector<std::vector<int>> expected_testcase_outputs({
+      {// Unigram & Bigram output for "wow", when `max_splits` == 2.
+       // We cannot include any of the actual tokens, since `max_splits` only
+       // allows enough space for the delimiters.
+       hash("^", 0), hash("$", 0),  //
+       hash("^$", 1), hash("$", 1)},
+      {// Unigram & Bigram output for "wow", when `max_splits` == 3.
+       // We can start to include some tokens from the input string.
+       hash("^", 0), hash("w", 0), hash("$", 0),  //
+       hash("^w", 1), hash("w$", 1), hash("$", 1)},
+      {// Unigram & Bigram output for "wow", when `max_splits` == 4.
+       hash("^", 0), hash("w", 0), hash("o", 0), hash("$", 0),  //
+       hash("^w", 1), hash("wo", 1), hash("o$", 1), hash("$", 1)},
+      {// Unigram & Bigram output for "wow", when `max_splits` == 5.
+       // We can include the full input string.
+       hash("^", 0), hash("w", 0), hash("o", 0), hash("w", 0), hash("$", 0),  //
+       hash("^w", 1), hash("wo", 1), hash("ow", 1), hash("w$", 1),
+       hash("$", 1)},
+      {// Unigram & Bigram output for "wow", when `max_splits` == 6.
+       // `max_splits` is more than the full input string.
+       hash("^", 0), hash("w", 0), hash("o", 0), hash("w", 0), hash("$", 0),  //
+       hash("^w", 1), hash("wo", 1), hash("ow", 1), hash("w$", 1),
+       hash("$", 1)}  //
+  });
 
   for (int test_idx = 0; test_idx < max_splits.size(); test_idx++) {
     const int testcase_max_splits = max_splits[test_idx];
@@ -308,6 +245,70 @@ TEST(NGramHashTest, MismatchNgramLengthsAndVocabSizes) {
                      /*vocab_sizes=*/{1, 2, 3});
     EXPECT_EQ(m.InvokeUnchecked("hi"), kTfLiteError);
   }
+}
+
+TEST(NGramHashTest, ShrinkingLowercaseUnicodeDoesNotReadOutOfBounds) {
+  const uint64_t kSeed = 123;
+  const std::vector<int> ngram_lengths({1, 2});
+  const std::vector<int> vocab_sizes({100, 200});
+
+  // 60 x U+212A KELVIN SIGN (E2 84 AA) = 180 bytes, lowercases to 60 x 'k' (60
+  // bytes). Passing the original length (180) to Tokenize() triggers a heap
+  // buffer over-read.
+  std::string input;
+  for (int i = 0; i < 60; ++i) {
+    input += "\xE2\x84\xAA";
+  }
+
+  NGramHashModel m(kSeed, ngram_lengths, vocab_sizes);
+  m.Invoke(input);
+
+  EXPECT_THAT(m.GetOutputShape(), ElementsAreArray({1, 2, 62}));
+
+  std::vector<int> expected_output;
+  expected_output.reserve(62 * 2);
+  // Unigrams: "^", 60 x "k", "$".
+  expected_output.push_back(ComputeNGramHash("^", kSeed, vocab_sizes[0]));
+  for (int i = 0; i < 60; ++i) {
+    expected_output.push_back(ComputeNGramHash("k", kSeed, vocab_sizes[0]));
+  }
+  expected_output.push_back(ComputeNGramHash("$", kSeed, vocab_sizes[0]));
+  // Bigrams: "^k", 59 x "kk", "k$", "$".
+  expected_output.push_back(ComputeNGramHash("^k", kSeed, vocab_sizes[1]));
+  for (int i = 0; i < 59; ++i) {
+    expected_output.push_back(ComputeNGramHash("kk", kSeed, vocab_sizes[1]));
+  }
+  expected_output.push_back(ComputeNGramHash("k$", kSeed, vocab_sizes[1]));
+  expected_output.push_back(ComputeNGramHash("$", kSeed, vocab_sizes[1]));
+
+  EXPECT_THAT(m.GetOutput<int>(), ElementsAreArray(expected_output));
+}
+
+TEST(NGramHashTest, TruncatedTrailingUtf8DoesNotHang) {
+  const uint64_t kSeed = 123;
+  const std::vector<int> ngram_lengths({1, 2});
+  const std::vector<int> vocab_sizes({100, 200});
+
+  NGramHashModel m(kSeed, ngram_lengths, vocab_sizes);
+  m.Invoke("HI\xC2");
+  EXPECT_THAT(m.GetOutputShape(), ElementsAreArray({1, 2, 4}));
+  EXPECT_THAT(m.GetOutput<int>(),
+              ElementsAreArray({ComputeNGramHash("^", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("h", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("i", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("$", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("^h", kSeed, vocab_sizes[1]),
+                                ComputeNGramHash("hi", kSeed, vocab_sizes[1]),
+                                ComputeNGramHash("i$", kSeed, vocab_sizes[1]),
+                                ComputeNGramHash("$", kSeed, vocab_sizes[1])}));
+
+  m.Invoke("\xC2");
+  EXPECT_THAT(m.GetOutputShape(), ElementsAreArray({1, 2, 2}));
+  EXPECT_THAT(m.GetOutput<int>(),
+              ElementsAreArray({ComputeNGramHash("^", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("$", kSeed, vocab_sizes[0]),
+                                ComputeNGramHash("^$", kSeed, vocab_sizes[1]),
+                                ComputeNGramHash("$", kSeed, vocab_sizes[1])}));
 }
 
 }  // namespace

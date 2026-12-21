@@ -21,6 +21,8 @@ import {BaseOptions as BaseOptionsProto} from '../../../../tasks/cc/core/proto/b
 import {TextClassifierGraphOptions} from '../../../../tasks/cc/text/text_classifier/proto/text_classifier_graph_options_pb';
 import {convertClassifierOptionsToProto} from '../../../../tasks/web/components/processors/classifier_options';
 import {convertFromClassificationResultProto} from '../../../../tasks/web/components/processors/classifier_result';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {resolveOptionalFileset} from '../../../../tasks/web/core/fileset_utils';
 import {
   CachedGraphRunner,
   TaskRunner,
@@ -29,11 +31,14 @@ import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
 import {WasmModule} from '../../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource url
 
-import {LanguageDetectorOptions} from './language_detector_options';
-import {LanguageDetectorResult} from './language_detector_result';
+import type {LanguageDetectorOptions} from './language_detector_options';
+import type {LanguageDetectorResult} from './language_detector_result';
 
-export * from './language_detector_options';
-export * from './language_detector_result';
+export type {LanguageDetectorOptions} from './language_detector_options';
+export type {
+  LanguageDetectorPrediction,
+  LanguageDetectorResult,
+} from './language_detector_result';
 
 const INPUT_STREAM = 'text_in';
 const CLASSIFICATIONS_STREAM = 'classifications_out';
@@ -49,9 +54,18 @@ export class LanguageDetector extends TaskRunner {
   private readonly options = new TextClassifierGraphOptions();
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new language detector from the provided options.
+   * @param textClassifierOptions The options for the language detector. Note
+   *     that either a path to the TFLite model or the model itself needs to be
+   *     provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    textClassifierOptions: LanguageDetectorOptions,
+  ): Promise<LanguageDetector>;
+  /**
    * Initializes the Wasm runtime and creates a new language detector from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param textClassifierOptions The options for the language detector. Note
@@ -61,19 +75,37 @@ export class LanguageDetector extends TaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     textClassifierOptions: LanguageDetectorOptions,
+  ): Promise<LanguageDetector>;
+  /** @export */
+  static async createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | LanguageDetectorOptions,
+    textClassifierOptions?: LanguageDetectorOptions,
   ): Promise<LanguageDetector> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrOptions,
+      textClassifierOptions,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       LanguageDetector,
       /* canvas= */ null,
-      wasmFileset,
-      textClassifierOptions,
+      fileset,
+      value,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new language detector based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<LanguageDetector>;
+  /**
    * Initializes the Wasm runtime and creates a new language detector based on
    * the provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -82,19 +114,39 @@ export class LanguageDetector extends TaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<LanguageDetector>;
+  /** @export */
+  static async createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<LanguageDetector> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       LanguageDetector,
       /* canvas= */ null,
-      wasmFileset,
-      {baseOptions: {modelAssetBuffer}},
+      fileset,
+      {baseOptions: {modelAssetBuffer: value}},
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Text fileset and creates a
+   * new language detector based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<LanguageDetector>;
+  /**
    * Initializes the Wasm runtime and creates a new language detector based on
    * the path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
@@ -102,12 +154,22 @@ export class LanguageDetector extends TaskRunner {
   static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<LanguageDetector>;
+  /** @export */
+  static async createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<LanguageDetector> {
+    const {fileset, value} = await resolveOptionalFileset(
+      wasmFilesetOrPath,
+      modelAssetPath,
+      () => FilesetResolver.forTextTasks(),
+    );
     return TaskRunner.createInstance(
       LanguageDetector,
       /* canvas= */ null,
-      wasmFileset,
-      {baseOptions: {modelAssetPath}},
+      fileset,
+      {baseOptions: {modelAssetPath: value}},
     );
   }
 
@@ -118,6 +180,10 @@ export class LanguageDetector extends TaskRunner {
   ) {
     super(new CachedGraphRunner(wasmModule, glCanvas));
     this.options.setBaseOptions(new BaseOptionsProto());
+  }
+
+  protected override getTaskName(): string {
+    return 'LanguageDetector';
   }
 
   /**
@@ -157,12 +223,10 @@ export class LanguageDetector extends TaskRunner {
    */
   detect(text: string): LanguageDetectorResult {
     this.result = {languages: []};
-    this.graphRunner.addStringToStream(
-      text,
-      INPUT_STREAM,
-      this.getSynctheticTimestamp(),
-    );
-    this.finishProcessing();
+    const timestamp = this.getSyntheticTimestamp();
+    this.startProcessing(timestamp);
+    this.graphRunner.addStringToStream(text, INPUT_STREAM, timestamp);
+    this.finishProcessing(timestamp);
     return this.result;
   }
 

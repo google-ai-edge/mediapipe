@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Placeholder for internal Python strict library and test compatibility macro.
+# Placeholder: load py_library
 
 licenses(["notice"])
 
@@ -26,7 +26,7 @@ py_library(
     ],
     deps = [
         "//mediapipe/python:_framework_bindings",
-        "@com_google_protobuf//:protobuf_python",
+        "//third_party/py/google/protobuf",
         "@mediapipe_pip_deps_absl_py//:pkg",
         "@mediapipe_pip_deps_six//:pkg",
     ],

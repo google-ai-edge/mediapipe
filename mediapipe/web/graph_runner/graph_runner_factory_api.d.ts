@@ -1,7 +1,19 @@
 // Placeholder for internal dependency on trusted resource url
 
+import {CrossOriginStorageScope} from './cross_origin_storage_types';
 import {GraphRunnerApi} from './graph_runner_api';
 import {WasmModule} from './wasm_module';
+
+/**
+ * Emscripten callback for custom WebAssembly module instantiation.
+ */
+export type InstantiateWasmCallback = (
+  imports: WebAssembly.Imports,
+  receiveInstance: (
+    instance: WebAssembly.Instance,
+    module?: WebAssembly.Module,
+  ) => void,
+) => WebAssembly.Exports | Promise<WebAssembly.Exports>;
 
 /**
  * Simple interface for allowing users to set the directory where internal
@@ -11,6 +23,22 @@ import {WasmModule} from './wasm_module';
 export declare interface FileLocator {
   locateFile: (filename: string) => string;
   mainScriptUrlOrBlob?: string;
+  /**
+   * Shares the Wasm binary through Cross-Origin Storage with the given scope.
+   * Unset and `false` both mean off.
+   */
+  crossOriginStorage?: CrossOriginStorageScope | false;
+  /** Emscripten hook for custom WebAssembly instantiation. */
+  instantiateWasm?: InstantiateWasmCallback;
+}
+
+/**
+ * Ambient declaration for Emscripten's MODULARIZE `ModuleFactory` function,
+ * including the optional build-time `wasmHash` property.
+ */
+export declare interface WasmModuleFactory {
+  (fileLocator?: FileLocator): Promise<WasmModule>;
+  wasmHash?: string;
 }
 
 /**

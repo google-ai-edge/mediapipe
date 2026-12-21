@@ -1,6 +1,9 @@
 VERS_1.0 {
   global:
     MpAudioClassifier*;
+    MpAudioEmbedder*;
+    MpAudioTranscriber*;
+    MpDecision*;
     MpErrorFree;
     MpFaceDetector*;
     MpFaceLandmarker*;
@@ -9,15 +12,20 @@ VERS_1.0 {
     MpHandLandmarker*;
     MpHolisticLandmarker*;
     MpImage*;
-    MpInteractiveSegmenter*;
     MpLanguageDetector*;
-    MpLlmConverter*;
-    MpLlmBundler*;
+    MpMaskTracker*;
     MpObjectDetector*;
     MpPoseLandmarker*;
+    MpRemoveLoggingCallback;
+    MpSemanticRetriever*;
+    MpSetLoggingCallback;
     MpStringList*;
     MpTextClassifier*;
     MpTextEmbedder*;
+    MpTextProofreader*;
+    MpTextSummarizer*;
+    MpTextToSpeech*;
+    MpUniversalEmbedder*;
   local:
     *;
 };

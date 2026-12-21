@@ -21,11 +21,10 @@ limitations under the License.
 #include <cstdlib>
 #include <string>
 
-#include "absl/flags/flag.h"
-#include "absl/strings/string_view.h"
-#include "absl/synchronization/blocking_counter.h"
-#include "absl/time/clock.h"
-#include "absl/time/time.h"
+#include "absl/flags/flag.h"           // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
+#include "absl/time/clock.h"           // from @com_google_absl
+#include "absl/time/time.h"            // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/port/gmock.h"
 #include "mediapipe/framework/port/gtest.h"
@@ -67,11 +66,11 @@ TEST(ImageEmbedderTest, ImageModeTest) {
   const ScopedMpImage image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
-  ImageEmbedderOptions options = {
+  MpImageEmbedderOptions options = {
       .base_options = {.model_asset_buffer = nullptr,
                        .model_asset_buffer_count = 0,
                        .model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::IMAGE,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
       .embedder_options = {.l2_normalize = true, .quantize = false}};
 
   MpImageEmbedderPtr embedder;
@@ -95,11 +94,11 @@ TEST(ImageEmbedderTest, ImageModeTestWithQuantization) {
   const ScopedMpImage image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
-  ImageEmbedderOptions options = {
+  MpImageEmbedderOptions options = {
       .base_options = {.model_asset_buffer = nullptr,
                        .model_asset_buffer_count = 0,
                        .model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::IMAGE,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
       .embedder_options = {.l2_normalize = false, .quantize = true}};
 
   MpImageEmbedderPtr embedder;
@@ -124,11 +123,11 @@ TEST(ImageEmbedderTest, ImageModeTestWithRotation) {
   ASSERT_NE(image, nullptr);
 
   const std::string model_path = GetFullPath(kModelName);
-  ImageEmbedderOptions options = {
+  MpImageEmbedderOptions options = {
       .base_options = {.model_asset_buffer = nullptr,
                        .model_asset_buffer_count = 0,
                        .model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::IMAGE,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
       .embedder_options = {.l2_normalize = true, .quantize = false}};
 
   MpImageEmbedderPtr embedder;
@@ -137,7 +136,7 @@ TEST(ImageEmbedderTest, ImageModeTestWithRotation) {
       kMpOk);
   ASSERT_NE(embedder, nullptr);
 
-  ImageProcessingOptions image_processing_options;
+  MpImageProcessingOptions image_processing_options;
   image_processing_options.has_region_of_interest = 0;
   image_processing_options.rotation_degrees = -90;
 
@@ -157,11 +156,11 @@ TEST(ImageEmbedderTest, SucceedsWithCosineSimilarity) {
   const ScopedMpImage crop = GetImage(GetFullPath("burger_crop.jpg"));
 
   const std::string model_path = GetFullPath(kModelName);
-  ImageEmbedderOptions options = {
+  MpImageEmbedderOptions options = {
       .base_options = {.model_asset_buffer = nullptr,
                        .model_asset_buffer_count = 0,
                        .model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::IMAGE,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
       .embedder_options = {.l2_normalize = true, .quantize = false}};
 
   MpImageEmbedderPtr embedder;
@@ -188,7 +187,7 @@ TEST(ImageEmbedderTest, SucceedsWithCosineSimilarity) {
   // Check cosine similarity.
   double similarity;
   ASSERT_EQ(MpImageEmbedderCosineSimilarity(
-                image_result.embeddings[0], crop_result.embeddings[0],
+                &image_result.embeddings[0], &crop_result.embeddings[0],
                 &similarity, /* error_msg= */ nullptr),
             kMpOk);
   double expected_similarity = 0.925519;
@@ -202,11 +201,11 @@ TEST(ImageEmbedderTest, VideoModeTest) {
   const ScopedMpImage image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
-  ImageEmbedderOptions options = {
+  MpImageEmbedderOptions options = {
       .base_options = {.model_asset_buffer = nullptr,
                        .model_asset_buffer_count = 0,
                        .model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::VIDEO,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_VIDEO,
       .embedder_options = {.l2_normalize = true, .quantize = false}};
 
   MpImageEmbedderPtr embedder;
@@ -232,44 +231,44 @@ TEST(ImageEmbedderTest, VideoModeTest) {
 
 // A structure to support LiveStreamModeTest below. This structure holds a
 // static method `Fn` for a callback function of C API. A `static` qualifier
-// allows to take an address of the method to follow API style. Another static
-// struct member is `last_timestamp` that is used to verify that current
-// timestamp is greater than the previous one.
+// allows to take an address of the method to follow API style. An instance of
+// the structure is passed to the callback as `user_data`. Its member
+// `last_timestamp` is used to verify that current timestamp is greater than
+// the previous one.
 struct LiveStreamModeCallback {
-  static int64_t last_timestamp;
-  static absl::BlockingCounter* blocking_counter;
-  static void Fn(MpStatus status, const EmbeddingResult* embedder_result,
-                 MpImagePtr image, int64_t timestamp) {
+  int64_t last_timestamp = -1;
+  static void Fn(void* user_data, MpStatus status, const char* error_msg,
+                 const MpEmbeddingResult* embedder_result, MpImagePtr image,
+                 int64_t timestamp) {
+    auto* self = reinterpret_cast<LiveStreamModeCallback*>(user_data);
+    ASSERT_NE(self, nullptr);
     ASSERT_EQ(status, kMpOk);
+    EXPECT_EQ(error_msg, nullptr);
     ASSERT_NE(embedder_result, nullptr);
     CheckMobileNetV3Result(*embedder_result);
     EXPECT_NEAR(embedder_result->embeddings[0].float_embedding[0], -0.0142344,
                 kPrecision);
     EXPECT_GT(MpImageGetWidth(image), 0);
     EXPECT_GT(MpImageGetHeight(image), 0);
-    EXPECT_GT(timestamp, last_timestamp);
-    last_timestamp++;
-
-    if (blocking_counter) {
-      blocking_counter->DecrementCount();
-    }
+    EXPECT_GT(timestamp, self->last_timestamp);
+    self->last_timestamp = timestamp;
   }
 };
-int64_t LiveStreamModeCallback::last_timestamp = -1;
-absl::BlockingCounter* LiveStreamModeCallback::blocking_counter = nullptr;
 
 TEST(ImageEmbedderTest, LiveStreamModeTest) {
   const ScopedMpImage image = GetImage(GetFullPath(kImageFile));
 
   const std::string model_path = GetFullPath(kModelName);
 
-  ImageEmbedderOptions options = {
+  LiveStreamModeCallback callback;
+  MpImageEmbedderOptions options = {
       .base_options = {.model_asset_buffer = nullptr,
                        .model_asset_buffer_count = 0,
                        .model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::LIVE_STREAM,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_LIVE_STREAM,
       .embedder_options = {.l2_normalize = true, .quantize = false},
       .result_callback = LiveStreamModeCallback::Fn,
+      .result_callback_user_data = &callback,
   };
 
   MpImageEmbedderPtr embedder;
@@ -277,9 +276,6 @@ TEST(ImageEmbedderTest, LiveStreamModeTest) {
       MpImageEmbedderCreate(&options, &embedder, /* error_msg= */ nullptr),
       kMpOk);
   ASSERT_NE(embedder, nullptr);
-
-  absl::BlockingCounter counter(kIterations);
-  LiveStreamModeCallback::blocking_counter = &counter;
 
   for (int i = 0; i < kIterations; ++i) {
     ASSERT_EQ(MpImageEmbedderEmbedAsync(embedder, image.get(),
@@ -290,24 +286,21 @@ TEST(ImageEmbedderTest, LiveStreamModeTest) {
     absl::SleepFor(absl::Milliseconds(kSleepBetweenFramesMilliseconds));
   }
 
-  // Wait for all callbacks to be invoked.
-  counter.Wait();
-  LiveStreamModeCallback::blocking_counter = nullptr;
-
   ASSERT_EQ(MpImageEmbedderClose(embedder, /* error_msg= */ nullptr), kMpOk);
 
   // Due to the flow limiter, the total of outputs might be smaller than the
   // number of iterations.
-  EXPECT_LE(LiveStreamModeCallback::last_timestamp, kIterations);
-  EXPECT_GT(LiveStreamModeCallback::last_timestamp, 0);
+  EXPECT_LE(callback.last_timestamp, kIterations);
+  EXPECT_GE(callback.last_timestamp, 0);
 }
 
 TEST(ImageEmbedderTest, InvalidArgumentHandling) {
   // It is an error to set neither the asset buffer nor the path.
-  ImageEmbedderOptions options = {
+  MpImageEmbedderOptions options = {
       .base_options = {.model_asset_buffer = nullptr,
                        .model_asset_buffer_count = 0,
                        .model_asset_path = nullptr},
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
       .embedder_options = {},
   };
 
@@ -324,11 +317,11 @@ TEST(ImageEmbedderTest, InvalidArgumentHandling) {
 
 TEST(ImageEmbedderTest, FailedEmbeddingHandling) {
   const std::string model_path = GetFullPath(kModelName);
-  ImageEmbedderOptions options = {
+  MpImageEmbedderOptions options = {
       .base_options = {.model_asset_buffer = nullptr,
                        .model_asset_buffer_count = 0,
                        .model_asset_path = model_path.c_str()},
-      .running_mode = RunningMode::IMAGE,
+      .running_mode = MpRunningMode::MP_RUNNING_MODE_IMAGE,
       .embedder_options = {.l2_normalize = false, .quantize = false}};
 
   MpImageEmbedderPtr embedder;

@@ -14,6 +14,7 @@
 """Tests for image embedder."""
 
 import enum
+import gc
 import os
 import threading
 from unittest import mock
@@ -97,9 +98,8 @@ class ImageEmbedderTest(parameterized.TestCase):
     with open(self.model_path, 'rb') as f:
       base_options = _BaseOptions(model_asset_buffer=f.read())
       options = _ImageEmbedderOptions(base_options=base_options)
-      embedder = _ImageEmbedder.create_from_options(options)
-      self.assertIsInstance(embedder, _ImageEmbedder)
-      embedder.close()
+      with _ImageEmbedder.create_from_options(options) as embedder:
+        self.assertIsInstance(embedder, _ImageEmbedder)
 
   def _check_embedding_value(self, result, expected_first_value):
     # Check embedding first value.
@@ -177,28 +177,29 @@ class ImageEmbedderTest(parameterized.TestCase):
     options = _ImageEmbedderOptions(
         base_options=base_options, l2_normalize=l2_normalize, quantize=quantize)
     embedder = _ImageEmbedder.create_from_options(options)
+    try:
+      image_processing_options = None
+      if with_roi:
+        # Region-of-interest in "burger.jpg" corresponding to "burger_crop.jpg".
+        roi = _RectF(left=0.0, top=0.0, right=0.833333, bottom=1.0)
+        image_processing_options = _ImageProcessingOptions(roi)
 
-    image_processing_options = None
-    if with_roi:
-      # Region-of-interest in "burger.jpg" corresponding to "burger_crop.jpg".
-      roi = _RectF(left=0.0, top=0.0, right=0.833333, bottom=1.0)
-      image_processing_options = _ImageProcessingOptions(roi)
+      # Extracts both embeddings.
+      image_result = embedder.embed(self.test_image, image_processing_options)
+      crop_result = embedder.embed(self.test_cropped_image)
 
-    # Extracts both embeddings.
-    image_result = embedder.embed(self.test_image, image_processing_options)
-    crop_result = embedder.embed(self.test_cropped_image)
-
-    # Checks embeddings and cosine similarity.
-    expected_result0_value, expected_result1_value = expected_first_values
-    self._check_embedding_size(image_result, quantize, expected_size)
-    self._check_embedding_size(crop_result, quantize, expected_size)
-    self._check_embedding_value(image_result, expected_result0_value)
-    self._check_embedding_value(crop_result, expected_result1_value)
-    self._check_cosine_similarity(image_result, crop_result,
-                                  expected_similarity)
-    # Closes the embedder explicitly when the embedder is not used in
-    # a context.
-    embedder.close()
+      # Checks embeddings and cosine similarity.
+      expected_result0_value, expected_result1_value = expected_first_values
+      self._check_embedding_size(image_result, quantize, expected_size)
+      self._check_embedding_size(crop_result, quantize, expected_size)
+      self._check_embedding_value(image_result, expected_result0_value)
+      self._check_embedding_value(crop_result, expected_result1_value)
+      self._check_cosine_similarity(image_result, crop_result,
+                                    expected_similarity)
+    finally:
+      # Closes the embedder explicitly when the embedder is not used in
+      # a context.
+      embedder.close()
 
   @parameterized.parameters(
       (False, False, ModelFileType.FILE_NAME, 0.925519),
@@ -444,6 +445,32 @@ class ImageEmbedderTest(parameterized.TestCase):
         if callback_exception is not None:
           raise callback_exception
         callback_event.clear()
+
+  def test_embed_async_retains_callback_after_options_collected(self):
+    callback_event = threading.Event()
+    received_timestamps: list[int] = []
+
+    def on_result(
+        unused_result: _ImageEmbedderResult,
+        unused_image: _Image,
+        timestamp_ms: int,
+    ):
+      received_timestamps.append(timestamp_ms)
+      callback_event.set()
+
+    options = _ImageEmbedderOptions(
+        base_options=_BaseOptions(model_asset_path=self.model_path),
+        running_mode=_RUNNING_MODE.LIVE_STREAM,
+        result_callback=on_result,
+    )
+    embedder = _ImageEmbedder.create_from_options(options)
+    del options
+    gc.collect()
+    with embedder:
+      embedder.embed_async(self.test_image, 42)
+      self.assertTrue(callback_event.wait(timeout=5.0))
+
+    self.assertEqual(received_timestamps, [42])
 
 
 if __name__ == '__main__':

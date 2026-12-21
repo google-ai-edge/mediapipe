@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import gc
 import os
+import weakref
 
 from absl.testing import absltest
 from absl.testing import parameterized
@@ -107,6 +109,102 @@ class ImageTest(parameterized.TestCase):
     np_array = np.zeros((3, 4, 2), dtype=np.uint8)
     with self.assertRaisesRegex(ValueError, 'Pixel data size is too small'):
       image.Image(image.ImageFormat.SRGB, np_array)
+
+  def test_numpy_view_non_contiguous_float32(self):
+    pixel_data = np.array([[[1.0], [2.0]], [[3.0], [4.0]]], dtype=np.float32)
+    img = image.Image(image.ImageFormat.VEC32F1, pixel_data)
+    self.assertFalse(img.is_contiguous())
+    np.testing.assert_array_equal(img.numpy_view(), pixel_data)
+
+  def test_numpy_view_non_contiguous_uint16(self):
+    pixel_data = np.array([[[100, 200, 300], [400, 500, 600]]], dtype=np.uint16)
+    img = image.Image(image.ImageFormat.SRGB48, pixel_data)
+    self.assertFalse(img.is_contiguous())
+    np.testing.assert_array_equal(img.numpy_view(), pixel_data)
+
+  @parameterized.named_parameters(
+      ('uint8', image.ImageFormat.SRGB, np.uint8, 3),
+      ('uint16', image.ImageFormat.SRGB48, np.uint16, 3),
+      ('float32', image.ImageFormat.VEC32F2, np.float32, 2),
+  )
+  def test_numpy_view_keeps_image_alive_after_gc(
+      self, image_format, dtype, channels
+  ):
+    rng = np.random.default_rng(0)
+    if np.issubdtype(dtype, np.integer):
+      data = rng.integers(0, 256, size=(480, 720, channels), dtype=dtype)
+    else:
+      data = rng.random(size=(480, 720, channels), dtype=dtype)
+
+    img = image.Image(image_format, data)
+    img_ref = weakref.ref(img)
+    view = img.numpy_view()
+    del img
+    gc.collect()
+
+    self.assertIsNotNone(img_ref())
+    self.assertIs(type(view), np.ndarray)
+    self.assertFalse(view.flags.writeable)
+    self.assertFalse(view.flags.owndata)
+
+    # Allocate similarly sized buffers to encourage reuse if memory were freed.
+    _ = [np.ones_like(data) for _ in range(4)]
+    np.testing.assert_array_equal(view, data)
+
+    # Slices of the view should also keep the Image alive.
+    subview = view[:10, :10]
+    del view
+    gc.collect()
+    self.assertIsNotNone(img_ref())
+    np.testing.assert_array_equal(subview, data[:10, :10])
+
+    # Once all views are dropped, the Image should be garbage-collected.
+    del subview
+    gc.collect()
+    self.assertIsNone(img_ref())
+
+  @parameterized.named_parameters(
+      ('row_padded_slice', lambda arr: arr[:, :4]),
+      ('channel_flip', lambda arr: arr[..., ::-1]),
+      ('vertical_flip', lambda arr: arr[::-1]),
+      ('strided_slice', lambda arr: arr[::2, ::2]),
+      ('fortran_order', np.asfortranarray),
+  )
+  def test_create_from_non_contiguous_uint8(self, transform):
+    base = np.arange(6 * 8 * 3, dtype=np.uint8).reshape((6, 8, 3))
+    non_contiguous = transform(base)
+    self.assertFalse(non_contiguous.flags['C_CONTIGUOUS'])
+    img = image.Image(image.ImageFormat.SRGB, non_contiguous)
+    self.assertEqual(img.height, non_contiguous.shape[0])
+    self.assertEqual(img.width, non_contiguous.shape[1])
+    self.assertEqual(img.channels, 3)
+    np.testing.assert_array_equal(img.numpy_view(), non_contiguous)
+
+  def test_create_from_non_contiguous_uint8_2d_grayscale(self):
+    base = np.arange(6 * 8, dtype=np.uint8).reshape((6, 8))
+    non_contiguous = base[:, :5]
+    self.assertFalse(non_contiguous.flags['C_CONTIGUOUS'])
+    img = image.Image(image.ImageFormat.GRAY8, non_contiguous)
+    self.assertEqual(img.height, 6)
+    self.assertEqual(img.width, 5)
+    self.assertEqual(img.channels, 1)
+    np.testing.assert_array_equal(
+        img.numpy_view(), non_contiguous[:, :, np.newaxis]
+    )
+
+  def test_create_from_non_contiguous_uint16(self):
+    base = np.arange(6 * 8 * 3, dtype=np.uint16).reshape((6, 8, 3))
+    non_contiguous = base[:, :4, ::-1]
+    self.assertFalse(non_contiguous.flags['C_CONTIGUOUS'])
+    img = image.Image(image.ImageFormat.SRGB48, non_contiguous)
+    np.testing.assert_array_equal(img.numpy_view(), non_contiguous)
+
+  def test_create_from_non_contiguous_float32(self):
+    base = np.arange(6 * 8 * 2, dtype=np.float32).reshape((6, 8, 2))
+    non_contiguous = base[:, :4, ::-1]
+    self.assertFalse(non_contiguous.flags['C_CONTIGUOUS'])
+    img = image.Image(image.ImageFormat.VEC32F2, non_contiguous)
+    np.testing.assert_array_equal(img.numpy_view(), non_contiguous)
 
 
 if __name__ == '__main__':

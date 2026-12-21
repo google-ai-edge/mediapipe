@@ -14,27 +14,21 @@
 #ifndef MEDIAPIPE_TASKS_C_VISION_CORE_IMAGE_H_
 #define MEDIAPIPE_TASKS_C_VISION_CORE_IMAGE_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
+#include "mediapipe/tasks/c/core/common.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
-
-#ifndef MP_EXPORT
-#if defined(_MSC_VER)
-#define MP_EXPORT __declspec(dllexport)
-#else
-#define MP_EXPORT __attribute__((visibility("default")))
-#endif  // _MSC_VER
-#endif  // MP_EXPORT
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 // Supported processing modes.
-enum RunningMode {
-  IMAGE = 1,
-  VIDEO = 2,
-  LIVE_STREAM = 3,
+enum MpRunningMode {
+  MP_RUNNING_MODE_IMAGE = 1,
+  MP_RUNNING_MODE_VIDEO = 2,
+  MP_RUNNING_MODE_LIVE_STREAM = 3,
 };
 
 // An enum describing supported raw image formats.

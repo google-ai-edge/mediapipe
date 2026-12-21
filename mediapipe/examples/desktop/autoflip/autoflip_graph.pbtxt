@@ -8,7 +8,6 @@ node {
   input_side_packet: "INPUT_FILE_PATH:input_video_path"
   output_stream: "VIDEO:video_raw"
   output_stream: "VIDEO_PRESTREAM:video_header"
-  output_side_packet: "SAVED_AUDIO_PATH:audio_path"
 }
 
 # VIDEO_PREP: Scale the input video before feature extraction.
@@ -192,7 +191,6 @@ node {
   input_stream: "VIDEO:cropped_frames"
   input_stream: "VIDEO_PRESTREAM:output_frames_video_header"
   input_side_packet: "OUTPUT_FILE_PATH:output_video_path"
-  input_side_packet: "AUDIO_FILE_PATH:audio_path"
   options: {
     [mediapipe.OpenCvVideoEncoderCalculatorOptions.ext]: {
       codec: "avc1"

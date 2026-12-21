@@ -137,17 +137,17 @@ describe('GestureRecognizer', () => {
   });
 
   it('merges options', async () => {
-    await gestureRecognizer.setOptions({numHands: 1});
-    await gestureRecognizer.setOptions({minHandDetectionConfidence: 0.5});
+    await gestureRecognizer.setOptions({numHands: 2});
+    await gestureRecognizer.setOptions({minHandDetectionConfidence: 0.7});
     verifyGraph(gestureRecognizer, [
-      ['handLandmarkerGraphOptions', 'handDetectorGraphOptions', 'numHands'], 1
+      ['handLandmarkerGraphOptions', 'handDetectorGraphOptions', 'numHands'], 2
     ]);
     verifyGraph(gestureRecognizer, [
       [
         'handLandmarkerGraphOptions', 'handDetectorGraphOptions',
         'minDetectionConfidence'
       ],
-      0.5
+      0.7
     ]);
   });
 
@@ -263,7 +263,64 @@ describe('GestureRecognizer', () => {
         verifyGraph(
             gestureRecognizer, [testCase.fieldPath, testCase.defaultValue]);
       });
+
+      it(`preserves ${testCase.optionPath[0]} when not specified`, async () => {
+        await gestureRecognizer.setOptions(
+            createOptions(testCase.optionPath, testCase.customValue));
+        verifyGraph(
+            gestureRecognizer, [testCase.fieldPath, testCase.customValue]);
+
+        await gestureRecognizer.setOptions({runningMode: 'VIDEO'});
+        verifyGraph(
+            gestureRecognizer, [testCase.fieldPath, testCase.customValue]);
+      });
     }
+
+    it('can clear cannedGesturesClassifierOptions as a whole', async () => {
+      await gestureRecognizer.setOptions(
+          {cannedGesturesClassifierOptions: {scoreThreshold: 0.4}});
+      verifyGraph(gestureRecognizer, [
+        [
+          'handGestureRecognizerGraphOptions',
+          'cannedGestureClassifierGraphOptions', 'classifierOptions',
+          'scoreThreshold'
+        ],
+        0.4
+      ]);
+
+      await gestureRecognizer.setOptions(
+          {cannedGesturesClassifierOptions: undefined});
+      verifyGraph(gestureRecognizer, [
+        [
+          'handGestureRecognizerGraphOptions',
+          'cannedGestureClassifierGraphOptions', 'classifierOptions'
+        ],
+        undefined
+      ]);
+    });
+
+    it('can clear customGesturesClassifierOptions as a whole', async () => {
+      await gestureRecognizer.setOptions(
+          {customGesturesClassifierOptions: {scoreThreshold: 0.5}});
+      verifyGraph(gestureRecognizer, [
+        [
+          'handGestureRecognizerGraphOptions',
+          'customGestureClassifierGraphOptions', 'classifierOptions',
+          'scoreThreshold'
+        ],
+        0.5
+      ]);
+
+      await gestureRecognizer.setOptions(
+          {customGesturesClassifierOptions: undefined});
+      verifyGraph(gestureRecognizer, [
+        [
+          'handGestureRecognizerGraphOptions',
+          'customGestureClassifierGraphOptions', 'classifierOptions'
+        ],
+        undefined
+      ]);
+    });
   });
 
   it('doesn\'t support region of interest', () => {

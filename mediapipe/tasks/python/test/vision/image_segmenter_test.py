@@ -172,9 +172,8 @@ class ImageSegmenterTest(parameterized.TestCase):
     with open(self.model_path, 'rb') as f:
       base_options = _BaseOptions(model_asset_buffer=f.read())
       options = _ImageSegmenterOptions(base_options=base_options)
-      segmenter = _ImageSegmenter.create_from_options(options)
-      self.assertIsInstance(segmenter, _ImageSegmenter)
-      segmenter.close()
+      with _ImageSegmenter.create_from_options(options) as segmenter:
+        self.assertIsInstance(segmenter, _ImageSegmenter)
 
   @parameterized.parameters(
       (ModelFileType.FILE_NAME,), (ModelFileType.FILE_CONTENT,)
@@ -197,28 +196,28 @@ class ImageSegmenterTest(parameterized.TestCase):
         output_confidence_masks=False,
     )
     segmenter = _ImageSegmenter.create_from_options(options)
+    try:
+      # Performs image segmentation on the input.
+      segmentation_result = segmenter.segment(self.test_image)
+      category_mask = segmentation_result.category_mask
+      if not category_mask:
+        raise ValueError('Result category mask was None')
+      result_pixels = category_mask.numpy_view().flatten()
 
-    # Performs image segmentation on the input.
-    segmentation_result = segmenter.segment(self.test_image)
-    category_mask = segmentation_result.category_mask
-    if not category_mask:
-      raise ValueError('Result category mask was None')
-    result_pixels = category_mask.numpy_view().flatten()
+      # Check if data type of `category_mask` is correct.
+      self.assertEqual(result_pixels.dtype, np.uint8)
 
-    # Check if data type of `category_mask` is correct.
-    self.assertEqual(result_pixels.dtype, np.uint8)
-
-    self.assertTrue(
-        _similar_to_uint8_mask(category_mask, self.test_seg_image),
-        (
-            'Number of pixels in the candidate mask differing from that of the'
-            f' ground truth mask exceeds {_MASK_SIMILARITY_THRESHOLD}.'
-        ),
-    )
-
-    # Closes the segmenter explicitly when the segmenter is not used in
-    # a context.
-    segmenter.close()
+      self.assertTrue(
+          _similar_to_uint8_mask(category_mask, self.test_seg_image),
+          (
+              'Number of pixels in the candidate mask differing from that of'
+              f' the ground truth mask exceeds {_MASK_SIMILARITY_THRESHOLD}.'
+          ),
+      )
+    finally:
+      # Closes the segmenter explicitly when the segmenter is not used in
+      # a context.
+      segmenter.close()
 
   def test_segment_succeeds_with_confidence_mask(self):
     # Creates segmenter.
@@ -499,7 +498,7 @@ class ImageSegmenterTest(parameterized.TestCase):
         self.assertEqual(output_image.height, test_image.height)
         self.assertTrue(
             _similar_to_float_mask(
-                confidence_masks[8], expected_mask, _MASK_SIMILARITY_THRESHOLD
+                confidence_masks[8], expected_mask, _MASK_SIMILARITY_THRESHOLD  # pyrefly: ignore[unsupported-operation]
             )
         )
         self.assertLess(observed_timestamp_ms, timestamp_ms)
@@ -523,6 +522,36 @@ class ImageSegmenterTest(parameterized.TestCase):
         if callback_exception is not None:
           raise callback_exception
         callback_event.clear()
+
+  def test_segmentation_with_exif_rotated_image(self):
+    # Load the EXIF rotated cat image.
+    test_image = _Image.create_from_file(
+        test_utils.get_test_data_path(
+            os.path.join(_TEST_DATA_DIR, 'cat_exif_rotated.jpg')
+        )
+    )
+    # Check that dimensions are correctly swapped
+    self.assertEqual(test_image.width, 400)
+    self.assertEqual(test_image.height, 600)
+
+    # Loads EXIF rotated ground truth segmentation file.
+    expected_mask = self._load_segmentation_mask('cat_rotated_mask.jpg')
+
+    options = _ImageSegmenterOptions(
+        base_options=_BaseOptions(model_asset_path=self.model_path),
+        running_mode=_RUNNING_MODE.IMAGE,
+        output_category_mask=False,
+        output_confidence_masks=True,
+    )
+    with _ImageSegmenter.create_from_options(options) as segmenter:
+      result = segmenter.segment(test_image)
+      confidence_masks = result.confidence_masks
+      self.assertLen(confidence_masks, 21)
+      self.assertTrue(
+          _similar_to_float_mask(
+              confidence_masks[8], expected_mask, _MASK_SIMILARITY_THRESHOLD
+          )
+      )
 
 
 if __name__ == '__main__':

@@ -3,8 +3,8 @@
 #include <utility>
 #include <vector>
 
-#include "absl/strings/string_view.h"
-#include "absl/strings/substitute.h"
+#include "absl/strings/string_view.h"  // from @com_google_absl
+#include "absl/strings/substitute.h"   // from @com_google_absl
 #include "mediapipe/framework/api2/node.h"
 #include "mediapipe/framework/api2/packet.h"
 #include "mediapipe/framework/api2/port.h"
@@ -252,6 +252,31 @@ TEST(BuilderTest, BuildGraphSettingSourceLayer) {
           input_stream: "IN:__stream_0"
           output_stream: "OUT:out"
           source_layer: 1
+        }
+      )pb");
+  EXPECT_THAT(graph.GetConfig(), EqualsProto(expected));
+}
+
+TEST(BuilderTest, BuildGraphSettingNodeName) {
+  Graph graph;
+  Stream<AnyType> base = graph.In("IN").SetName("base");
+
+  auto& foo = graph.AddNode("Foo");
+  foo.SetName("my_named_foo_node");
+  base >> foo.In("BASE");
+  Stream<AnyType> foo_out = foo.Out("OUT");
+
+  foo_out.SetName("out") >> graph.Out("OUT");
+
+  CalculatorGraphConfig expected =
+      mediapipe::ParseTextProtoOrDie<CalculatorGraphConfig>(R"pb(
+        input_stream: "IN:base"
+        output_stream: "OUT:out"
+        node {
+          name: "my_named_foo_node"
+          calculator: "Foo"
+          input_stream: "BASE:base"
+          output_stream: "OUT:out"
         }
       )pb");
   EXPECT_THAT(graph.GetConfig(), EqualsProto(expected));

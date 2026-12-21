@@ -19,8 +19,8 @@
 #include <utility>
 #include <vector>
 
-#include "absl/status/status.h"
-#include "absl/strings/substitute.h"
+#include "absl/status/status.h"       // from @com_google_absl
+#include "absl/strings/substitute.h"  // from @com_google_absl
 #include "mediapipe/framework/calculator_framework.h"
 #include "mediapipe/framework/calculator_runner.h"
 #include "mediapipe/framework/deps/file_path.h"
@@ -317,87 +317,83 @@ INSTANTIATE_TEST_SUITE_P(
          .height = 4,
          .image0_rgb_value = 100,
          .image1_rgb_value = 200,
-         .mask_data =
-             {
-                 0.00,
-                 0.00,
-                 0.00,
-                 0.00,  //
-                 0.00,
-                 1.00,
-                 1.00,
-                 0.00,  //
-                 0.00,
-                 1.00,
-                 1.00,
-                 0.00,  //
-                 0.00,
-                 0.00,
-                 0.00,
-                 0.00,  //
-             },
-         .golden_data =
-             {
-                 100,
-                 100,
-                 100,
-                 100,  //
-                 100,
-                 200,
-                 200,
-                 100,  //
-                 100,
-                 200,
-                 200,
-                 100,  //
-                 100,
-                 100,
-                 100,
-                 100,  //
-             }},
+         .mask_data = {
+             0.00,
+             0.00,
+             0.00,
+             0.00,  //
+             0.00,
+             1.00,
+             1.00,
+             0.00,  //
+             0.00,
+             1.00,
+             1.00,
+             0.00,  //
+             0.00,
+             0.00,
+             0.00,
+             0.00,  //
+         },
+         .golden_data = {
+             100,
+             100,
+             100,
+             100,  //
+             100,
+             200,
+             200,
+             100,  //
+             100,
+             200,
+             200,
+             100,  //
+             100,
+             100,
+             100,
+             100,  //
+         }},
         {.test_name = "RegularMask1",
          .width = 4,
          .height = 4,
          .image0_rgb_value = 100,
          .image1_rgb_value = 200,
-         .mask_data =
-             {
-                 0.50,
-                 0.00,
-                 0.00,
-                 0.00,  //
-                 0.00,
-                 0.50,
-                 1.00,
-                 0.00,  //
-                 0.00,
-                 1.00,
-                 1.00,
-                 0.00,  //
-                 0.00,
-                 0.00,
-                 0.00,
-                 0.00,  //
-             },
-         .golden_data =
-             {
-                 150,
-                 100,
-                 100,
-                 100,  //
-                 100,
-                 150,
-                 200,
-                 100,  //
-                 100,
-                 200,
-                 200,
-                 100,  //
-                 100,
-                 100,
-                 100,
-                 100,  //
-             }},
+         .mask_data = {
+             0.50,
+             0.00,
+             0.00,
+             0.00,  //
+             0.00,
+             0.50,
+             1.00,
+             0.00,  //
+             0.00,
+             1.00,
+             1.00,
+             0.00,  //
+             0.00,
+             0.00,
+             0.00,
+             0.00,  //
+         },
+         .golden_data = {
+             150,
+             100,
+             100,
+             100,  //
+             100,
+             150,
+             200,
+             100,  //
+             100,
+             200,
+             200,
+             100,  //
+             100,
+             100,
+             100,
+             100,  //
+         }},
     }),
     [](const testing::TestParamInfo<RegularMaskParam>& info) {
       return info.param.test_name;

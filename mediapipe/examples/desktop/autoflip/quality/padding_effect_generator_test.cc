@@ -14,8 +14,8 @@
 
 #include "mediapipe/examples/desktop/autoflip/quality/padding_effect_generator.h"
 
-#include "absl/flags/flag.h"
-#include "absl/strings/str_cat.h"
+#include "absl/flags/flag.h"       // from @com_google_absl
+#include "absl/strings/str_cat.h"  // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/formats/image_frame_opencv.h"
@@ -83,7 +83,7 @@ void TestWithAspectRatio(const double aspect_ratio,
                    << "Unsupported number of channels: "
                    << decoded_mat.channels());
   }
-  std::unique_ptr<ImageFrame> test_frame = absl::make_unique<ImageFrame>(
+  std::unique_ptr<ImageFrame> test_frame = std::make_unique<ImageFrame>(
       image_format, decoded_mat.size().width, decoded_mat.size().height);
   output_mat.copyTo(formats::MatView(test_frame.get()));
 

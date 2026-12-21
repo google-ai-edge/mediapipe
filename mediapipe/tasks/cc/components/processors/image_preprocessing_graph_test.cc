@@ -18,9 +18,12 @@ limitations under the License.
 #include <memory>
 #include <utility>
 
-#include "absl/flags/flag.h"
-#include "absl/status/statusor.h"
+#include "absl/flags/flag.h"            // from @com_google_absl
+#include "absl/status/status.h"         // from @com_google_absl
+#include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/status/statusor.h"       // from @com_google_absl
 #include "mediapipe/calculators/tensor/image_to_tensor_calculator.pb.h"
+#include "mediapipe/calculators/tensor/inference_calculator.pb.h"
 #include "mediapipe/framework/api2/builder.h"
 #include "mediapipe/framework/api2/port.h"
 #include "mediapipe/framework/calculator_framework.h"
@@ -36,9 +39,10 @@ limitations under the License.
 #include "mediapipe/tasks/cc/core/model_resources.h"
 #include "mediapipe/tasks/cc/core/proto/acceleration.pb.h"
 #include "mediapipe/tasks/cc/core/proto/external_file.pb.h"
+#include "mediapipe/tasks/cc/core/running_mode.h"
 #include "mediapipe/tasks/cc/core/task_runner.h"
 #include "mediapipe/tasks/cc/vision/utils/image_utils.h"
-#include "tensorflow/lite/test_util.h"
+#include "tflite/test_util.h"  // from @litert
 
 namespace mediapipe {
 namespace tasks {
@@ -52,6 +56,7 @@ using ::mediapipe::api2::builder::Graph;
 using ::mediapipe::api2::builder::Source;
 using ::mediapipe::file::JoinPath;
 using ::mediapipe::tasks::core::ModelResources;
+using ::mediapipe::tasks::core::RunningMode;
 using ::mediapipe::tasks::core::TaskRunner;
 using ::mediapipe::tasks::vision::DecodeImageFromFile;
 using ::testing::ContainerEq;
@@ -110,7 +115,7 @@ absl::StatusOr<std::unique_ptr<TaskRunner>> CreateTaskRunner(
       preprocessing.GetOptions<proto::ImagePreprocessingGraphOptions>();
   options.mutable_image_to_tensor_options()->set_keep_aspect_ratio(
       keep_aspect_ratio);
-  MP_RETURN_IF_ERROR(
+  ABSL_RETURN_IF_ERROR(
       ConfigureImagePreprocessingGraph(model_resources, false, &options));
   graph[Input<Image>(kImageTag)].SetName(kImageName) >>
       preprocessing.In(kImageTag);
@@ -123,7 +128,9 @@ absl::StatusOr<std::unique_ptr<TaskRunner>> CreateTaskRunner(
   preprocessing.Out(kLetterboxPaddingTag).SetName(kLetterboxPaddingName) >>
       graph[Output<std::array<float, 4>>(kLetterboxPaddingTag)];
 
-  return TaskRunner::Create(graph.GetConfig());
+  return TaskRunner::Create({.config = graph.GetConfig(),
+                             .task_name = "image_preprocessor_test",
+                             .task_running_mode = RunningMode::kImage});
 }
 
 class ConfigureTest : public tflite::testing::Test {};
@@ -229,6 +236,16 @@ TEST_F(ConfigureTest, SucceedsWithFloatModelGpuBackend) {
                                   gpu_origin: TOP_LEFT
                                 }
                                 backend: GPU_BACKEND)pb"));
+}
+
+TEST_F(ConfigureTest, DeterminesGpuBackendForLiteRtGpu) {
+  core::proto::Acceleration acceleration;
+  acceleration.mutable_litert()->mutable_gpu();
+#if MEDIAPIPE_DISABLE_GPU
+  EXPECT_FALSE(DetermineImagePreprocessingGpuBackend(acceleration));
+#else
+  EXPECT_TRUE(DetermineImagePreprocessingGpuBackend(acceleration));
+#endif  // MEDIAPIPE_DISABLE_GPU
 }
 
 TEST_F(ConfigureTest, SucceedsGpuOriginConventional) {

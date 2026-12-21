@@ -1,10 +1,10 @@
 #include <utility>
 
-#include "absl/log/absl_check.h"
-#include "absl/status/status.h"
-#include "absl/strings/string_view.h"
-#include "absl/synchronization/mutex.h"
-#include "absl/time/time.h"
+#include "absl/log/absl_check.h"         // from @com_google_absl
+#include "absl/status/status.h"          // from @com_google_absl
+#include "absl/strings/string_view.h"    // from @com_google_absl
+#include "absl/synchronization/mutex.h"  // from @com_google_absl
+#include "absl/time/time.h"              // from @com_google_absl
 #include "mediapipe/framework/api2/node.h"
 #include "mediapipe/framework/api2/port.h"
 #include "mediapipe/framework/calculator_framework.h"
@@ -16,6 +16,7 @@
 
 namespace mediapipe {
 
+using ::absl_testing::StatusIs;
 using ::mediapipe::api2::Input;
 using ::mediapipe::api2::Node;
 using ::mediapipe::api2::Output;
@@ -58,7 +59,7 @@ TEST(CalculatorGraphAsyncErrorsTest, ErrorCallbackReceivesProcessErrors) {
                             &is_error_received](absl::Status error) {
     EXPECT_TRUE(graph.HasError());
 
-    absl::MutexLock lock(&m);
+    absl::MutexLock lock(m);
     output_error = std::move(error);
     is_error_received = true;
   };
@@ -70,7 +71,7 @@ TEST(CalculatorGraphAsyncErrorsTest, ErrorCallbackReceivesProcessErrors) {
       "input", MakePacket<int>(0).At(Timestamp(10))));
 
   {
-    absl::MutexLock lock(&m);
+    absl::MutexLock lock(m);
     ASSERT_TRUE(m.AwaitWithTimeout(absl::Condition(&is_error_received),
                                    absl::Seconds(1)));
   }
@@ -119,7 +120,7 @@ TEST(CalculatorGraphAsyncErrorsTest, ErrorCallbackReceivesOpenErrors) {
                             &is_error_received](absl::Status error) {
     EXPECT_TRUE(graph.HasError());
 
-    absl::MutexLock lock(&m);
+    absl::MutexLock lock(m);
     output_error = std::move(error);
     is_error_received = true;
   };
@@ -129,7 +130,7 @@ TEST(CalculatorGraphAsyncErrorsTest, ErrorCallbackReceivesOpenErrors) {
   MP_ASSERT_OK(graph.StartRun({}));
 
   {
-    absl::MutexLock lock(&m);
+    absl::MutexLock lock(m);
     ASSERT_TRUE(m.AwaitWithTimeout(absl::Condition(&is_error_received),
                                    absl::Seconds(1)));
   }

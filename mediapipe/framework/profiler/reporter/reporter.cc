@@ -3,23 +3,22 @@
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "absl/container/btree_map.h"
-#include "absl/status/status.h"
-#include "absl/strings/str_format.h"
-#include "absl/strings/str_join.h"
+#include "absl/container/btree_map.h"  // from @com_google_absl
+#include "absl/log/absl_check.h"       // from @com_google_absl
+#include "absl/status/status.h"        // from @com_google_absl
+#include "absl/strings/str_format.h"   // from @com_google_absl
+#include "absl/strings/str_join.h"     // from @com_google_absl
 #include "fstream"
 #include "map"
 #include "mediapipe/framework/calculator_profile.pb.h"
 #include "mediapipe/framework/port/advanced_proto_inc.h"
-#include "mediapipe/framework/port/canonical_errors.h"
 #include "mediapipe/framework/port/re2.h"
-#include "mediapipe/framework/port/status.h"
-#include "mediapipe/framework/port/status_macros.h"
 
 namespace mediapipe {
 namespace reporter {
@@ -108,7 +107,7 @@ typedef std::map<std::pair<int64_t, std::pair<int32_t, int32_t>>,
 // Maps node IDs to names.
 typedef std::map<int32_t, std::string> NameLookup;
 
-Reporter::Reporter() { MEDIAPIPE_CHECK_OK(set_columns({"*"})); }
+Reporter::Reporter() { ABSL_CHECK_OK(set_columns({"*"})); }
 
 int64_t RecursePacketStartTime(
     const PacketKeyToCalcTrace& output_trace_lookup,
@@ -234,7 +233,7 @@ void Reporter::Accumulate(const mediapipe::GraphProfile& profile) {
   // The start and finish time of PROCESS events might be split between
   // events. If a start event has been seen, we'll record it so that we can
   // match it up later.
-  std::map<int32_t, absl::optional<int64_t>> start_times;
+  [[maybe_unused]] std::map<int32_t, std::optional<int64_t>> start_times;
 
   for (const auto& graph_trace : profile.graph_trace()) {
     for (const auto& calc_trace : graph_trace.calculator_trace()) {
@@ -264,7 +263,7 @@ void Reporter::Accumulate(const mediapipe::GraphProfile& profile) {
             calc_trace.finish_time() + graph_trace.base_time();
         max_time = std::max(max_time, static_cast<int64_t>(finish_time));
 
-        absl::optional<int64_t> start_time;
+        std::optional<int64_t> start_time;
         if (calc_trace.has_start_time()) {
           start_time.emplace(calc_trace.start_time());
         } else {

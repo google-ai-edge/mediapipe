@@ -17,9 +17,14 @@
 #include <jni.h>
 #include <stdint.h>
 
-#include "absl/status/status.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <memory>
+
+#include "absl/status/status.h"       // from @com_google_absl
+#include "absl/strings/str_cat.h"     // from @com_google_absl
+#include "absl/strings/str_format.h"  // from @com_google_absl
 #include "mediapipe/framework/calculator.pb.h"
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_frame.h"
@@ -28,12 +33,12 @@
 #include "mediapipe/framework/formats/video_stream_header.h"
 #include "mediapipe/framework/port/core_proto_inc.h"
 #include "mediapipe/framework/port/proto_ns.h"
+#include "mediapipe/gpu/gpu_buffer.h"
 #include "mediapipe/java/com/google/mediapipe/framework/jni/colorspace.h"
 #include "mediapipe/java/com/google/mediapipe/framework/jni/graph.h"
 #include "mediapipe/java/com/google/mediapipe/framework/jni/jni_util.h"
 #if !MEDIAPIPE_DISABLE_GPU
 #include "mediapipe/gpu/gl_calculator_helper.h"
-#include "mediapipe/gpu/gpu_buffer.h"
 #endif  // !MEDIAPIPE_DISABLE_GPU
 
 namespace {
@@ -80,15 +85,28 @@ bool CopyImageDataToByteBuffer(JNIEnv* env, const mediapipe::ImageFrame& image,
     case 4: {
       // Special case: uint8 data (ByteDepth 1) being read from a float32
       // buffer image. All values are expected to be in the [0.0, 1.0] range and
-      // are scaled to [0, 255] during the copy to the output buffer.
+      // are scaled to [0, 255] with nearest-integer rounding during the copy to
+      // the output buffer.
       // TODO: Remove this conversions and/or perform on GPU.
-      if (buffer_size ==
-          image.Width() * image.Height() * image.NumberOfChannels()) {
-        const float* float_data =
-            reinterpret_cast<const float*>(image.PixelData());
-        uint8_t* byte_data = reinterpret_cast<uint8_t*>(buffer_data);
-        for (int i = 0; i < buffer_size; ++i) {
-          byte_data[i] = static_cast<uint8_t>(float_data[i] * 255.0f);
+      const int64_t expected_u8_size = static_cast<int64_t>(image.Width()) *
+                                       image.Height() *
+                                       image.NumberOfChannels();
+      if (buffer_size == expected_u8_size) {
+        const int row_elements = image.Width() * image.NumberOfChannels();
+        const uint8_t* src_bytes = image.PixelData();
+        const size_t src_step = static_cast<size_t>(image.WidthStep());
+        uint8_t* dst = static_cast<uint8_t*>(buffer_data);
+        for (int y = 0; y < image.Height(); ++y) {
+          const float* float_row = reinterpret_cast<const float*>(
+              src_bytes + static_cast<size_t>(y) * src_step);
+          for (int x = 0; x < row_elements; ++x) {
+            const float normalized_value = float_row[x];
+            const float clamped =
+                std::isnan(normalized_value)
+                    ? 0.0f
+                    : std::clamp(normalized_value, 0.0f, 1.0f);
+            *dst++ = static_cast<uint8_t>(std::lround(clamped * 255.0f));
+          }
         }
         return true;
       }
@@ -340,55 +358,50 @@ JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageWidth)(JNIEnv* env,
                                                                  jlong packet) {
   mediapipe::Packet mediapipe_packet =
       mediapipe::android::Graph::GetPacketFromHandle(packet);
-  const bool is_image =
-      mediapipe_packet.ValidateAsType<mediapipe::Image>().ok();
-  const mediapipe::ImageFrame& image =
-      is_image ? *GetFromNativeHandle<mediapipe::Image>(packet)
-                      .GetImageFrameSharedPtr()
-                      .get()
-               : GetFromNativeHandle<mediapipe::ImageFrame>(packet);
-  return image.Width();
+  if (mediapipe_packet.ValidateAsType<mediapipe::Image>().ok()) {
+    return mediapipe_packet.Get<mediapipe::Image>().width();
+  }
+  return GetFromNativeHandle<mediapipe::ImageFrame>(packet).Width();
 }
 
 JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageHeight)(
     JNIEnv* env, jobject thiz, jlong packet) {
   mediapipe::Packet mediapipe_packet =
       mediapipe::android::Graph::GetPacketFromHandle(packet);
-  const bool is_image =
-      mediapipe_packet.ValidateAsType<mediapipe::Image>().ok();
-  const mediapipe::ImageFrame& image =
-      is_image ? *GetFromNativeHandle<mediapipe::Image>(packet)
-                      .GetImageFrameSharedPtr()
-                      .get()
-               : GetFromNativeHandle<mediapipe::ImageFrame>(packet);
-  return image.Height();
+  if (mediapipe_packet.ValidateAsType<mediapipe::Image>().ok()) {
+    return mediapipe_packet.Get<mediapipe::Image>().height();
+  }
+  return GetFromNativeHandle<mediapipe::ImageFrame>(packet).Height();
 }
 
 JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageNumChannels)(
     JNIEnv* env, jobject thiz, jlong packet) {
   mediapipe::Packet mediapipe_packet =
       mediapipe::android::Graph::GetPacketFromHandle(packet);
-  const bool is_image =
-      mediapipe_packet.ValidateAsType<mediapipe::Image>().ok();
-  const mediapipe::ImageFrame& image =
-      is_image ? *GetFromNativeHandle<mediapipe::Image>(packet)
-                      .GetImageFrameSharedPtr()
-                      .get()
-               : GetFromNativeHandle<mediapipe::ImageFrame>(packet);
-  return image.NumberOfChannels();
+  if (mediapipe_packet.ValidateAsType<mediapipe::Image>().ok()) {
+    return mediapipe_packet.Get<mediapipe::Image>().channels();
+  }
+  return GetFromNativeHandle<mediapipe::ImageFrame>(packet).NumberOfChannels();
 }
 
 JNIEXPORT jboolean JNICALL PACKET_GETTER_METHOD(nativeGetImageData)(
     JNIEnv* env, jobject thiz, jlong packet, jobject byte_buffer) {
   mediapipe::Packet mediapipe_packet =
       mediapipe::android::Graph::GetPacketFromHandle(packet);
-  const bool is_image =
-      mediapipe_packet.ValidateAsType<mediapipe::Image>().ok();
+  if (mediapipe_packet.ValidateAsType<mediapipe::Image>().ok()) {
+    const std::shared_ptr<const mediapipe::ImageFrame> image =
+        mediapipe_packet.Get<mediapipe::Image>()
+            .GetGpuBuffer(/*upload_to_gpu=*/false)
+            .GetReadView<mediapipe::ImageFrame>();
+    if (!image) {
+      ThrowIfError(env, absl::InternalError(
+                            "Failed to get ImageFrame read view from Image."));
+      return false;
+    }
+    return CopyImageDataToByteBuffer(env, *image, byte_buffer);
+  }
   const mediapipe::ImageFrame& image =
-      is_image ? *GetFromNativeHandle<mediapipe::Image>(packet)
-                      .GetImageFrameSharedPtr()
-                      .get()
-               : GetFromNativeHandle<mediapipe::ImageFrame>(packet);
+      GetFromNativeHandle<mediapipe::ImageFrame>(packet);
   return CopyImageDataToByteBuffer(env, image, byte_buffer);
 }
 
@@ -450,6 +463,21 @@ JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetImageHeightFromImageList)(
   return image_list[0].height();
 }
 
+JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(
+    nativeGetImageNumChannelsFromImageList)(JNIEnv* env, jobject thiz,
+                                            jlong packet) {
+  const auto& image_list =
+      GetFromNativeHandle<std::vector<mediapipe::Image>>(packet);
+  if (image_list.empty()) {
+    ThrowIfError(env, absl::InvalidArgumentError(
+                          "Image list from the packet is empty."));
+    return 0;
+  }
+  CheckImageSizeInImageList(env, image_list, image_list[0].height(),
+                            image_list[0].width(), image_list[0].channels());
+  return image_list[0].channels();
+}
+
 JNIEXPORT jboolean JNICALL PACKET_GETTER_METHOD(nativeGetImageList)(
     JNIEnv* env, jobject thiz, jlong packet, jobjectArray byte_buffer_array,
     jboolean deep_copy) {
@@ -463,26 +491,47 @@ JNIEXPORT jboolean JNICALL PACKET_GETTER_METHOD(nativeGetImageList)(
     return false;
   }
   for (int i = 0; i < image_list.size(); ++i) {
-    auto& image = *image_list[i].GetImageFrameSharedPtr().get();
-    if (!image.IsContiguous()) {
-      ThrowIfError(
-          env, absl::InternalError("ImageFrame must store data contiguously to "
-                                   "be allocated as ByteBuffer."));
-      return false;
-    }
     if (deep_copy) {
+      const std::shared_ptr<const mediapipe::ImageFrame> read_view =
+          image_list[i]
+              .GetGpuBuffer(/*upload_to_gpu=*/false)
+              .GetReadView<mediapipe::ImageFrame>();
+      if (!read_view) {
+        ThrowIfError(
+            env, absl::InternalError("Failed to get ImageFrame from Image."));
+        return false;
+      }
+      if (!read_view->IsContiguous()) {
+        ThrowIfError(
+            env, absl::InternalError("ImageFrame must store data contiguously "
+                                     "to be allocated as ByteBuffer."));
+        return false;
+      }
       jobject byte_buffer = reinterpret_cast<jobject>(
           env->GetObjectArrayElement(byte_buffer_array, i));
-      if (!CopyImageDataToByteBuffer(env, image, byte_buffer)) {
+      if (!CopyImageDataToByteBuffer(env, *read_view, byte_buffer)) {
         return false;
       }
     } else {
+      mediapipe::ImageFrameSharedPtr write_view =
+          image_list[i].GetImageFrameSharedPtr();
+      if (!write_view) {
+        ThrowIfError(
+            env, absl::InternalError("Failed to get ImageFrame from Image."));
+        return false;
+      }
+      if (!write_view->IsContiguous()) {
+        ThrowIfError(
+            env, absl::InternalError("ImageFrame must store data contiguously "
+                                     "to be allocated as ByteBuffer."));
+        return false;
+      }
       // Assume byte buffer stores pixel data contiguously.
-      const int expected_buffer_size = image.Width() * image.Height() *
-                                       image.ByteDepth() *
-                                       image.NumberOfChannels();
+      const int expected_buffer_size =
+          write_view->Width() * write_view->Height() * write_view->ByteDepth() *
+          write_view->NumberOfChannels();
       jobject image_data_byte_buffer = env->NewDirectByteBuffer(
-          image.MutablePixelData(), expected_buffer_size);
+          write_view->MutablePixelData(), expected_buffer_size);
       env->SetObjectArrayElement(byte_buffer_array, i, image_data_byte_buffer);
     }
   }
@@ -582,6 +631,14 @@ JNIEXPORT jfloatArray JNICALL PACKET_GETTER_METHOD(nativeGetMatrixData)(
   env->SetFloatArrayRegion(float_data, 0, rows * cols,
                            reinterpret_cast<const jfloat*>(audio_mat.data()));
   return float_data;
+}
+
+JNIEXPORT jobject JNICALL PACKET_GETTER_METHOD(nativeGetMatrixBuffer)(
+    JNIEnv* env, jobject thiz, jlong packet) {
+  const mediapipe::Matrix& audio_mat =
+      GetFromNativeHandle<mediapipe::Matrix>(packet);
+  void* unsafe_ptr = static_cast<void*>(const_cast<float*>(audio_mat.data()));
+  return env->NewDirectByteBuffer(unsafe_ptr, audio_mat.size() * sizeof(float));
 }
 
 JNIEXPORT jint JNICALL PACKET_GETTER_METHOD(nativeGetMatrixRows)(JNIEnv* env,

@@ -82,26 +82,42 @@ class AudioData(object):
       raise ValueError(f"Input audio contains an invalid number of channels. "
                        f"Expect {self._audio_format.num_channels}.")
 
+    if offset < 0 or offset > len(src):
+      raise ValueError(
+          f"Index out of range. offset {offset} should be in [0, {len(src)}]."
+      )
+
     if size < 0:
-      size = len(src)
+      size = len(src) - offset
 
     if offset + size > len(src):
       raise ValueError(
           f"Index out of range. offset {offset} + size {size} should be <= "
-          f"src's length: {len(src)}")
+          f"src's length: {len(src)}"
+      )
 
-    if len(src) >= len(self._buffer):
-      # If the internal buffer is shorter than the load target (src), copy
-      # values from the end of the src array to the internal buffer.
+    if size == 0:
+      return
+
+    if size >= len(self._buffer):
+      # If the internal buffer is shorter than or equal to the load size, copy
+      # values from the end of the requested slice to the internal buffer.
       new_offset = offset + size - len(self._buffer)
       new_size = len(self._buffer)
-      self._buffer = src[new_offset:new_offset + new_size].copy()
+      self._buffer = src[new_offset:new_offset + new_size].astype(
+          np.float32, order="C", copy=True
+      )
     else:
       # Shift the internal buffer backward and add the incoming data to the end
       # of the buffer.
       shift = size
       self._buffer = np.roll(self._buffer, -shift, axis=0)
-      self._buffer[-shift:, :] = src[offset:offset + size].copy()
+      data = src[offset:offset + size].copy()
+      if self._buffer.ndim == 2 and data.ndim == 1:
+        data = data[:, np.newaxis]
+      elif self._buffer.ndim == 1 and data.ndim == 2:
+        data = data.squeeze(axis=1)
+      self._buffer[-shift:] = data
 
   @classmethod
   def create_from_array(cls,
@@ -142,9 +158,14 @@ class AudioData(object):
     return self._buffer
 
   @doc_controls.do_not_generate_docs
-  def to_ctypes(self) -> audio_data_c.AudioDataC:
+  def to_ctypes(self) -> audio_data_c.MpAudioDataC:
     """Converts the object to a ctypes audio data object."""
-    return audio_data_c.AudioDataC(
+    if (
+        self._buffer.dtype != np.float32
+        or not self._buffer.flags["C_CONTIGUOUS"]
+    ):
+      self._buffer = np.ascontiguousarray(self._buffer, dtype=np.float32)
+    return audio_data_c.MpAudioDataC(
         num_channels=self.audio_format.num_channels,
         sample_rate=self.audio_format.sample_rate,
         audio_data=self._buffer.ctypes.data_as(ctypes.POINTER(ctypes.c_float)),

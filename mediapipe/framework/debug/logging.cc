@@ -25,14 +25,16 @@
 #include <vector>
 
 #include "HalideBuffer.h"
-#include "absl/functional/any_invocable.h"
-#include "absl/log/absl_log.h"
-#include "absl/log/check.h"
-#include "absl/log/log.h"
-#include "absl/status/status.h"
-#include "absl/strings/str_cat.h"
-#include "absl/strings/str_format.h"
-#include "absl/strings/string_view.h"
+#include "absl/functional/any_invocable.h"  // from @com_google_absl
+#include "absl/log/absl_log.h"              // from @com_google_absl
+#include "absl/log/check.h"                 // from @com_google_absl
+#include "absl/log/log.h"                   // from @com_google_absl
+#include "absl/status/status.h"             // from @com_google_absl
+#include "absl/strings/str_cat.h"           // from @com_google_absl
+#include "absl/strings/str_format.h"        // from @com_google_absl
+#include "absl/strings/string_view.h"       // from @com_google_absl
+#include "absl/strings/strip.h"             // from @com_google_absl
+#include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/formats/image_frame_opencv.h"
 #include "mediapipe/framework/formats/tensor.h"
@@ -101,6 +103,36 @@ GetMatElementAccessor(const cv::Mat& mat) {
       return [](const uint8_t* mat_ptr, int idx) -> double {
         return reinterpret_cast<const double*>(mat_ptr)[idx];
       };
+    case CV_16F:
+      return [](const uint8_t* mat_ptr, int idx) -> double {
+#if CV_VERSION_MAJOR >= 5
+        return reinterpret_cast<const cv::hfloat*>(mat_ptr)[idx];
+#else
+        return reinterpret_cast<const cv::float16_t*>(mat_ptr)[idx];
+#endif
+      };
+#if CV_VERSION_MAJOR >= 5
+    case CV_16BF:
+      return [](const uint8_t* mat_ptr, int idx) -> double {
+        return reinterpret_cast<const cv::bfloat*>(mat_ptr)[idx];
+      };
+    case CV_Bool:
+      return [](const uint8_t* mat_ptr, int idx) -> double {
+        return reinterpret_cast<const bool*>(mat_ptr)[idx] ? 1.0 : 0.0;
+      };
+    case CV_32U:
+      return [](const uint8_t* mat_ptr, int idx) -> double {
+        return GetNormalizedValue<uint32_t>(mat_ptr, idx);
+      };
+    case CV_64U:
+      return [](const uint8_t* mat_ptr, int idx) -> double {
+        return GetNormalizedValue<uint64_t>(mat_ptr, idx);
+      };
+    case CV_64S:
+      return [](const uint8_t* mat_ptr, int idx) -> double {
+        return GetNormalizedValue<int64_t>(mat_ptr, idx);
+      };
+#endif
     default:
       return absl::UnimplementedError(
           absl::StrCat("Unhandled mat depth ", mat.depth()));
@@ -327,6 +359,10 @@ void LogTensor(const Tensor& tensor, absl::string_view name, float min_range,
   }
 }
 
+void LogImage(const Image& image, absl::string_view name) {
+  return LogImage(*image.GetImageFrameSharedPtr(), name);
+}
+
 void LogImage(const ImageFrame& image, absl::string_view name) {
   return LogMat(formats::MatView(&image), name);
 }
@@ -338,6 +374,8 @@ void LogMat(const cv::Mat& mat, absl::string_view name) {
   int num_channels = mat.channels();
 
   ABSL_LOG(INFO) << name << "[" << width << " " << height << " " << num_channels
+                 << " "
+                 << absl::StripPrefix(cv::typeToString(mat.type()), "CV_")
                  << "] =";
 
   if (width == 0 || height == 0 || num_channels == 0) {

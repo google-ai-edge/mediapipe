@@ -16,16 +16,18 @@
 #include <sys/types.h>
 
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "absl/flags/flag.h"
-#include "absl/log/absl_check.h"
-#include "absl/status/status.h"
-#include "absl/strings/string_view.h"
+#include "absl/flags/flag.h"           // from @com_google_absl
+#include "absl/log/absl_check.h"       // from @com_google_absl
+#include "absl/status/status.h"        // from @com_google_absl
+#include "absl/status/statusor.h"      // from @com_google_absl
+#include "absl/strings/string_view.h"  // from @com_google_absl
 #include "mediapipe/calculators/tensor/image_to_tensor_calculator.pb.h"
 #include "mediapipe/calculators/tensor/image_to_tensor_utils.h"
 #include "mediapipe/framework/api3/function_runner.h"
@@ -55,11 +57,15 @@
 namespace mediapipe {
 namespace {
 
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
+
 using ::mediapipe::api3::GenericGraph;
 using ::mediapipe::api3::ImageToTensorNode;
 using ::mediapipe::api3::Packet;
 using ::mediapipe::api3::Runner;
 using ::mediapipe::api3::Stream;
+using ::testing::HasSubstr;
 
 constexpr char kTestDataDir[] =
     "/mediapipe/calculators/tensor/testdata/"
@@ -589,6 +595,125 @@ TEST(ImageToTensorCalculatorTest,
                        HasSubstr("GPU service not available")));
 }
 #endif  // !MEDIAPIPE_DISABLE_GPU && !MEDIAPIPE_METAL_ENABLED
+
+TEST(ImageToTensorCalculatorTest, InvalidRoiNaNValuesCausesError) {
+  auto graph_config =
+      mediapipe::ParseTextProtoOrDie<CalculatorGraphConfig>(R"pb(
+        input_stream: "image"
+        input_stream: "norm_rect"
+        node {
+          calculator: "ImageToTensorCalculator"
+          input_stream: "IMAGE:image"
+          input_stream: "NORM_RECT:norm_rect"
+          output_stream: "TENSORS:tensor"
+          options {
+            [mediapipe.ImageToTensorCalculatorOptions.ext] {
+              output_tensor_float_range { min: 0.0f max: 1.0f }
+              output_tensor_width: 128
+              output_tensor_height: 128
+            }
+          }
+        }
+      )pb");
+  CalculatorGraph graph;
+  MP_ASSERT_OK(graph.Initialize(graph_config));
+  MP_ASSERT_OK(graph.StartRun({}));
+
+  auto image_frame = std::make_shared<ImageFrame>(ImageFormat::SRGB, 128, 128);
+  Image image = Image(std::move(image_frame));
+
+  NormalizedRect norm_rect;
+  norm_rect.set_x_center(std::numeric_limits<float>::quiet_NaN());
+  norm_rect.set_y_center(0.5f);
+  norm_rect.set_width(0.5f);
+  norm_rect.set_height(0.5f);
+
+  MP_ASSERT_OK(graph.AddPacketToInputStream(
+      "image", MakePacket<Image>(std::move(image)).At(Timestamp(1))));
+  MP_ASSERT_OK(graph.AddPacketToInputStream(
+      "norm_rect",
+      MakePacket<NormalizedRect>(std::move(norm_rect)).At(Timestamp(1))));
+
+  EXPECT_THAT(graph.WaitUntilIdle(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("ROI contains NaN values")));
+}
+
+TEST(ImageToTensorCalculatorTest, InvalidRoiZeroDimensionsCausesError) {
+  auto graph_config =
+      mediapipe::ParseTextProtoOrDie<CalculatorGraphConfig>(R"pb(
+        input_stream: "image"
+        input_stream: "norm_rect"
+        node {
+          calculator: "ImageToTensorCalculator"
+          input_stream: "IMAGE:image"
+          input_stream: "NORM_RECT:norm_rect"
+          output_stream: "TENSORS:tensor"
+          options {
+            [mediapipe.ImageToTensorCalculatorOptions.ext] {
+              output_tensor_float_range { min: 0.0f max: 1.0f }
+              output_tensor_width: 128
+              output_tensor_height: 128
+            }
+          }
+        }
+      )pb");
+  CalculatorGraph graph;
+  MP_ASSERT_OK(graph.Initialize(graph_config));
+  MP_ASSERT_OK(graph.StartRun({}));
+
+  auto image_frame = std::make_shared<ImageFrame>(ImageFormat::SRGB, 128, 128);
+  Image image = Image(std::move(image_frame));
+
+  NormalizedRect norm_rect;
+  norm_rect.set_x_center(0.5f);
+  norm_rect.set_y_center(0.5f);
+  norm_rect.set_width(0.0f);
+  norm_rect.set_height(0.5f);
+
+  MP_ASSERT_OK(graph.AddPacketToInputStream(
+      "image", MakePacket<Image>(std::move(image)).At(Timestamp(1))));
+  MP_ASSERT_OK(graph.AddPacketToInputStream(
+      "norm_rect",
+      MakePacket<NormalizedRect>(std::move(norm_rect)).At(Timestamp(1))));
+
+  EXPECT_THAT(graph.WaitUntilIdle(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("ROI width and height must be > 0")));
+}
+
+// Converts `image` on the CPU with `metal_three_channel_output` set and returns
+// the output tensor's shape.
+absl::StatusOr<std::vector<int>> GetShapeWithMetalThreeChannelOutput(
+    Image image) {
+  auto runner = Runner::For([&](GenericGraph& graph,
+                                Stream<Image> image_stream) -> Stream<Tensor> {
+                  auto& node = graph.AddNode<ImageToTensorNode>();
+                  auto& opts = *node.options.Mutable();
+                  opts.set_output_tensor_width(64);
+                  opts.set_output_tensor_height(64);
+                  opts.mutable_output_tensor_float_range()->set_min(0.0f);
+                  opts.mutable_output_tensor_float_range()->set_max(1.0f);
+                  opts.set_metal_three_channel_output(true);
+                  node.in.Set(image_stream);
+                  return node.out_tensor.Get();
+                }).Create();
+  if (!runner.ok()) return runner.status();
+  absl::StatusOr<Packet<Tensor>> tensor_packet =
+      runner->Run(api3::MakePacket<Image>(std::move(image)));
+  if (!tensor_packet.ok()) return tensor_packet.status();
+  return tensor_packet->GetOrDie().shape().dims;
+}
+
+TEST(ImageToTensorCalculatorTest,
+     MetalThreeChannelOutputIsIgnoredForCpuImages) {
+  EXPECT_THAT(GetShapeWithMetalThreeChannelOutput(ReadImageRgb("input.jpg")),
+              IsOkAndHolds(std::vector<int>{1, 64, 64, 3}));
+  auto gray_frame = std::make_shared<ImageFrame>(ImageFormat::GRAY8, 32, 32);
+  gray_frame->SetToZero();
+  EXPECT_THAT(GetShapeWithMetalThreeChannelOutput(Image(std::move(gray_frame))),
+              IsOkAndHolds(std::vector<int>{1, 64, 64, 1}));
+}
 
 }  // namespace
 }  // namespace mediapipe

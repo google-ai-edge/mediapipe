@@ -19,7 +19,11 @@ import 'jasmine';
 import {CalculatorGraphConfig} from '../../../../framework/calculator_pb';
 import {Classification, ClassificationList} from '../../../../framework/formats/classification_pb';
 import {ClassificationResult, Classifications} from '../../../../tasks/cc/components/containers/proto/classifications_pb';
+import {FilesetResolver} from '../../../../tasks/web/core/fileset_resolver';
+import {TaskRunner} from '../../../../tasks/web/core/task_runner';
 import {addJasmineCustomFloatEqualityTester, createSpyWasmModule, MediapipeTasksFake, verifyGraph, verifyListenersRegistered} from '../../../../tasks/web/core/task_runner_test_utils';
+import {WasmFileset} from '../../../../tasks/web/core/wasm_fileset';
+// Placeholder for internal dependency on trusted resource URL builder
 
 import {AudioClassifier} from './audio_classifier';
 
@@ -212,5 +216,48 @@ describe('AudioClassifier', () => {
     // Verify that gestures2 is not a concatenation of all previously returned
     // gestures.
     expect(classifications1).toEqual(classifications2);
+  });
+
+  it('resolves default audio fileset when wasmFileset is omitted', async () => {
+    const defaultFileset: WasmFileset = {
+      wasmLoaderPath: `/audio.js`,
+      wasmBinaryPath: `/audio.wasm`,
+    };
+    const forAudioSpy = spyOn(FilesetResolver, 'forAudioTasks').and.resolveTo(
+      defaultFileset,
+    );
+    const taskRunnerStatics = TaskRunner as unknown as {
+      createInstance: (...args: unknown[]) => Promise<unknown>;
+    };
+    const createInstanceSpy = spyOn(
+      taskRunnerStatics,
+      'createInstance',
+    ).and.resolveTo(audioClassifier);
+    const modelBuffer = new Uint8Array([1, 2]);
+    const modelPath = `https://example.com/audio.tflite`;
+
+    await AudioClassifier.createFromOptions({maxResults: 3});
+    await AudioClassifier.createFromModelBuffer(modelBuffer);
+    await AudioClassifier.createFromModelPath(modelPath);
+
+    expect(forAudioSpy).toHaveBeenCalledTimes(3);
+    expect(createInstanceSpy.calls.argsFor(0)).toEqual([
+      AudioClassifier,
+      null,
+      defaultFileset,
+      {maxResults: 3},
+    ]);
+    expect(createInstanceSpy.calls.argsFor(1)).toEqual([
+      AudioClassifier,
+      null,
+      defaultFileset,
+      {baseOptions: {modelAssetBuffer: modelBuffer}},
+    ]);
+    expect(createInstanceSpy.calls.argsFor(2)).toEqual([
+      AudioClassifier,
+      null,
+      defaultFileset,
+      {baseOptions: {modelAssetPath: modelPath}},
+    ]);
   });
 });

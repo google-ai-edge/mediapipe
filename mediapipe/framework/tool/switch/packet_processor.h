@@ -17,9 +17,9 @@
 
 #include <memory>
 
+#include "absl/status/status.h"  // from @com_google_absl
 #include "mediapipe/framework/collection_item_id.h"
 #include "mediapipe/framework/packet.h"
-#include "mediapipe/framework/port/status.h"
 
 namespace mediapipe {
 
@@ -40,7 +40,7 @@ class PacketProducer {
  public:
   virtual ~PacketProducer() = default;
 
-  // Connects a consumer to recieve packets from this producer.
+  // Connects a consumer to receive packets from this producer.
   virtual void SetConsumer(PacketConsumer* consumer) = 0;
 };
 
@@ -61,7 +61,7 @@ class SidePacketProducer {
  public:
   virtual ~SidePacketProducer() = default;
 
-  // Connects a consumer to recieve packets from this producer.
+  // Connects a consumer to receive packets from this producer.
   virtual void SetSideConsumer(SidePacketConsumer* consumer) = 0;
 };
 

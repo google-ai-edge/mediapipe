@@ -32,16 +32,21 @@ import {
 } from '../../../../web/graph_runner/graph_runner';
 // Placeholder for internal dependency on trusted resource url
 
-import {ObjectDetectorOptions} from './object_detector_options';
-import {ObjectDetectorResult} from './object_detector_result';
+import type {ObjectDetectorOptions} from './object_detector_options';
+import type {ObjectDetectorResult} from './object_detector_result';
 
 const IMAGE_STREAM = 'input_frame_gpu';
 const NORM_RECT_STREAM = 'norm_rect';
 const DETECTIONS_STREAM = 'detections';
 const OBJECT_DETECTOR_GRAPH = 'mediapipe.tasks.vision.ObjectDetectorGraph';
 
-export * from './object_detector_options';
-export * from './object_detector_result';
+export type {ObjectDetectorOptions} from './object_detector_options';
+export type {
+  BoundingBox,
+  Category,
+  Detection,
+  ObjectDetectorResult,
+} from './object_detector_result';
 export {type ImageSource}; // Used in the public API
 
 // The OSS JS API does not support the builder pattern.
@@ -55,9 +60,18 @@ export class ObjectDetector extends VisionTaskRunner {
   private readonly options = new ObjectDetectorOptionsProto();
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new object detector from the provided options.
+   * @param objectDetectorOptions The options for the Object Detector. Note that
+   *     either a path to the model asset or a model buffer needs to be
+   *     provided (via `baseOptions`).
+   */
+  static createFromOptions(
+    objectDetectorOptions: ObjectDetectorOptions,
+  ): Promise<ObjectDetector>;
+  /**
    * Initializes the Wasm runtime and creates a new object detector from the
    * provided options.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param objectDetectorOptions The options for the Object Detector. Note that
@@ -67,18 +81,31 @@ export class ObjectDetector extends VisionTaskRunner {
   static createFromOptions(
     wasmFileset: WasmFileset,
     objectDetectorOptions: ObjectDetectorOptions,
+  ): Promise<ObjectDetector>;
+  /** @export */
+  static createFromOptions(
+    wasmFilesetOrOptions: WasmFileset | ObjectDetectorOptions,
+    objectDetectorOptions?: ObjectDetectorOptions,
   ): Promise<ObjectDetector> {
-    return VisionTaskRunner.createVisionInstance(
+    return VisionTaskRunner.createVisionInstanceFromOptions(
       ObjectDetector,
-      wasmFileset,
+      wasmFilesetOrOptions,
       objectDetectorOptions,
     );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new object detector based on the provided model asset buffer.
+   * @param modelAssetBuffer An array or a stream containing a binary
+   *    representation of the model.
+   */
+  static createFromModelBuffer(
+    modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<ObjectDetector>;
+  /**
    * Initializes the Wasm runtime and creates a new object detector based on the
    * provided model asset buffer.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetBuffer An array or a stream containing a binary
@@ -87,27 +114,51 @@ export class ObjectDetector extends VisionTaskRunner {
   static createFromModelBuffer(
     wasmFileset: WasmFileset,
     modelAssetBuffer: Uint8Array | ReadableStreamDefaultReader,
+  ): Promise<ObjectDetector>;
+  /** @export */
+  static createFromModelBuffer(
+    wasmFilesetOrBuffer:
+      | WasmFileset
+      | Uint8Array
+      | ReadableStreamDefaultReader,
+    modelAssetBuffer?: Uint8Array | ReadableStreamDefaultReader,
   ): Promise<ObjectDetector> {
-    return VisionTaskRunner.createVisionInstance(ObjectDetector, wasmFileset, {
-      baseOptions: {modelAssetBuffer},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelBuffer(
+      ObjectDetector,
+      wasmFilesetOrBuffer,
+      modelAssetBuffer,
+    );
   }
 
   /**
+   * Initializes the Wasm runtime using the default Vision fileset and creates a
+   * new object detector based on the path to the model asset.
+   * @param modelAssetPath The path to the model asset.
+   */
+  static createFromModelPath(
+    modelAssetPath: string,
+  ): Promise<ObjectDetector>;
+  /**
    * Initializes the Wasm runtime and creates a new object detector based on the
    * path to the model asset.
-   * @export
    * @param wasmFileset A configuration object that provides the location of the
    *     Wasm binary and its loader.
    * @param modelAssetPath The path to the model asset.
    */
-  static async createFromModelPath(
+  static createFromModelPath(
     wasmFileset: WasmFileset,
     modelAssetPath: string,
+  ): Promise<ObjectDetector>;
+  /** @export */
+  static createFromModelPath(
+    wasmFilesetOrPath: WasmFileset | string,
+    modelAssetPath?: string,
   ): Promise<ObjectDetector> {
-    return VisionTaskRunner.createVisionInstance(ObjectDetector, wasmFileset, {
-      baseOptions: {modelAssetPath},
-    });
+    return VisionTaskRunner.createVisionInstanceFromModelPath(
+      ObjectDetector,
+      wasmFilesetOrPath,
+      modelAssetPath,
+    );
   }
 
   /** @hideconstructor */
@@ -122,6 +173,10 @@ export class ObjectDetector extends VisionTaskRunner {
       /* roiAllowed= */ false,
     );
     this.options.setBaseOptions(new BaseOptionsProto());
+  }
+
+  protected override getTaskName(): string {
+    return 'ObjectDetector';
   }
 
   protected override get baseOptions(): BaseOptionsProto {

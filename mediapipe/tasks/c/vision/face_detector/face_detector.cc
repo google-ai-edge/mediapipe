@@ -21,15 +21,16 @@ limitations under the License.
 #include <optional>
 #include <utility>
 
-#include "absl/log/absl_check.h"
-#include "absl/status/status.h"
-#include "absl/status/statusor.h"
+#include "absl/log/absl_check.h"   // from @com_google_absl
+#include "absl/status/status.h"    // from @com_google_absl
+#include "absl/status/statusor.h"  // from @com_google_absl
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/tasks/c/components/containers/detection_result_converter.h"
 #include "mediapipe/tasks/c/core/base_options_converter.h"
 #include "mediapipe/tasks/c/core/common.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
 #include "mediapipe/tasks/c/core/mp_status_converter.h"
+#include "mediapipe/tasks/c/core/result_callback.h"
 #include "mediapipe/tasks/c/vision/core/image.h"
 #include "mediapipe/tasks/c/vision/core/image_frame_util.h"
 #include "mediapipe/tasks/c/vision/core/image_processing_options.h"
@@ -57,7 +58,7 @@ using CppFaceDetectorResult =
     ::mediapipe::tasks::vision::face_detector::FaceDetectorResult;
 using CppImageProcessingOptions =
     ::mediapipe::tasks::vision::core::ImageProcessingOptions;
-using ::mediapipe::tasks::c::core::ToMpStatus;
+using ::mediapipe::tasks::c::core::ResultCallback;
 using ::mediapipe::tasks::c::vision::core::CppConvertToImageProcessingOptions;
 
 const Image& ToImage(const MpImagePtr mp_image) { return mp_image->image; }
@@ -70,43 +71,45 @@ FaceDetector* GetCppDetector(MpFaceDetectorPtr wrapper) {
 }  // namespace
 
 void CppConvertToFaceDetectorOptions(
-    const FaceDetectorOptions& in,
+    const MpFaceDetectorOptions& in,
     mediapipe::tasks::vision::face_detector::FaceDetectorOptions* out) {
   out->min_detection_confidence = in.min_detection_confidence;
   out->min_suppression_threshold = in.min_suppression_threshold;
 }
 
-absl::Status CppFaceDetectorCreate(const FaceDetectorOptions& options,
+absl::Status CppFaceDetectorCreate(const MpFaceDetectorOptions& options,
                                    MpFaceDetectorPtr* detector) {
   auto cpp_options = std::make_unique<
       ::mediapipe::tasks::vision::face_detector::FaceDetectorOptions>();
 
   CppConvertToBaseOptions(options.base_options, &cpp_options->base_options);
   CppConvertToFaceDetectorOptions(options, cpp_options.get());
-  cpp_options->running_mode = static_cast<RunningMode>(options.running_mode);
+  cpp_options->running_mode =
+      static_cast<::mediapipe::tasks::vision::core::RunningMode>(
+          options.running_mode);
 
   // Enable callback for processing live stream data when the running mode is
-  // set to RunningMode::LIVE_STREAM.
-  if (cpp_options->running_mode == RunningMode::LIVE_STREAM) {
+  // set to MpRunningMode::MP_RUNNING_MODE_LIVE_STREAM.
+  if (cpp_options->running_mode == MpRunningMode::MP_RUNNING_MODE_LIVE_STREAM) {
     if (options.result_callback == nullptr) {
       return absl::InvalidArgumentError(
           "Provided null pointer to callback function.");
     }
 
-    FaceDetectorOptions::result_callback_fn result_callback =
-        options.result_callback;
+    const ResultCallback result_callback(options.result_callback,
+                                         options.result_callback_user_data);
     cpp_options->result_callback =
         [result_callback](absl::StatusOr<CppFaceDetectorResult> cpp_result,
                           const Image& image, int64_t timestamp) {
           MpImageInternal mp_image({.image = image});
           if (!cpp_result.ok()) {
-            result_callback(ToMpStatus(cpp_result.status()), nullptr, &mp_image,
-                            timestamp);
+            result_callback.InvokeWithError(cpp_result.status(), &mp_image,
+                                            timestamp);
             return;
           }
-          FaceDetectorResult result;
+          MpFaceDetectorResult result;
           CppConvertToDetectionResult(*cpp_result, &result);
-          result_callback(kMpOk, &result, &mp_image, timestamp);
+          result_callback.InvokeWithResult(&result, &mp_image, timestamp);
           CppCloseDetectionResult(&result);
         };
   }
@@ -121,8 +124,8 @@ absl::Status CppFaceDetectorCreate(const FaceDetectorOptions& options,
 
 absl::Status CppFaceDetectorDetect(
     MpFaceDetectorPtr detector, const MpImagePtr image,
-    const ImageProcessingOptions* image_processing_options,
-    FaceDetectorResult* result) {
+    const MpImageProcessingOptions* image_processing_options,
+    MpFaceDetectorResult* result) {
   auto* cpp_detector = GetCppDetector(detector);
   std::optional<CppImageProcessingOptions> cpp_image_processing_options;
   if (image_processing_options) {
@@ -141,8 +144,8 @@ absl::Status CppFaceDetectorDetect(
 
 absl::Status CppFaceDetectorDetectForVideo(
     MpFaceDetectorPtr detector, const MpImagePtr image,
-    const ImageProcessingOptions* image_processing_options,
-    int64_t timestamp_ms, FaceDetectorResult* result) {
+    const MpImageProcessingOptions* image_processing_options,
+    int64_t timestamp_ms, MpFaceDetectorResult* result) {
   auto* cpp_detector = GetCppDetector(detector);
   std::optional<CppImageProcessingOptions> cpp_image_processing_options;
   if (image_processing_options) {
@@ -161,7 +164,7 @@ absl::Status CppFaceDetectorDetectForVideo(
 
 absl::Status CppFaceDetectorDetectAsync(
     MpFaceDetectorPtr detector, const MpImagePtr image,
-    const ImageProcessingOptions* image_processing_options,
+    const MpImageProcessingOptions* image_processing_options,
     int64_t timestamp_ms) {
   auto* cpp_detector = GetCppDetector(detector);
   std::optional<CppImageProcessingOptions> cpp_image_processing_options;
@@ -174,25 +177,25 @@ absl::Status CppFaceDetectorDetectAsync(
                                    cpp_image_processing_options);
 }
 
-void CppFaceDetectorCloseResult(FaceDetectorResult* result) {
+void CppFaceDetectorCloseResult(MpFaceDetectorResult* result) {
   CppCloseDetectionResult(result);
 }
 
 absl::Status CppFaceDetectorClose(MpFaceDetectorPtr detector) {
   auto* cpp_detector = GetCppDetector(detector);
-  auto result = cpp_detector->Close();
-  if (!result.ok()) {
-    return result;
-  }
+  absl::Status status = cpp_detector->Close();
+  // The detector is freed even if it fails to close: once this function
+  // returns, the result callback is not invoked anymore, so that the caller
+  // can release `result_callback_user_data`.
   delete detector;
-  return absl::OkStatus();
+  return status;
 }
 
 }  // namespace mediapipe::tasks::c::vision::face_detector
 
 extern "C" {
 
-MP_EXPORT MpStatus MpFaceDetectorCreate(struct FaceDetectorOptions* options,
+MP_EXPORT MpStatus MpFaceDetectorCreate(struct MpFaceDetectorOptions* options,
                                         MpFaceDetectorPtr* detector,
                                         char** error_msg) {
   absl::Status status =
@@ -203,8 +206,8 @@ MP_EXPORT MpStatus MpFaceDetectorCreate(struct FaceDetectorOptions* options,
 
 MP_EXPORT MpStatus MpFaceDetectorDetectImage(
     MpFaceDetectorPtr detector, const MpImagePtr image,
-    const struct ImageProcessingOptions* image_processing_options,
-    FaceDetectorResult* result, char** error_msg) {
+    const struct MpImageProcessingOptions* image_processing_options,
+    MpFaceDetectorResult* result, char** error_msg) {
   absl::Status status =
       mediapipe::tasks::c::vision::face_detector::CppFaceDetectorDetect(
           detector, image, image_processing_options, result);
@@ -213,8 +216,8 @@ MP_EXPORT MpStatus MpFaceDetectorDetectImage(
 
 MP_EXPORT MpStatus MpFaceDetectorDetectForVideo(
     MpFaceDetectorPtr detector, const MpImagePtr image,
-    const struct ImageProcessingOptions* image_processing_options,
-    int64_t timestamp_ms, FaceDetectorResult* result, char** error_msg) {
+    const struct MpImageProcessingOptions* image_processing_options,
+    int64_t timestamp_ms, MpFaceDetectorResult* result, char** error_msg) {
   absl::Status status =
       mediapipe::tasks::c::vision::face_detector::CppFaceDetectorDetectForVideo(
           detector, image, image_processing_options, timestamp_ms, result);
@@ -223,7 +226,7 @@ MP_EXPORT MpStatus MpFaceDetectorDetectForVideo(
 
 MP_EXPORT MpStatus MpFaceDetectorDetectAsync(
     MpFaceDetectorPtr detector, const MpImagePtr image,
-    const struct ImageProcessingOptions* image_processing_options,
+    const struct MpImageProcessingOptions* image_processing_options,
     int64_t timestamp_ms, char** error_msg) {
   absl::Status status =
       mediapipe::tasks::c::vision::face_detector::CppFaceDetectorDetectAsync(
@@ -231,7 +234,7 @@ MP_EXPORT MpStatus MpFaceDetectorDetectAsync(
   return mediapipe::tasks::c::core::HandleStatus(status, error_msg);
 }
 
-MP_EXPORT void MpFaceDetectorCloseResult(FaceDetectorResult* result) {
+MP_EXPORT void MpFaceDetectorCloseResult(MpFaceDetectorResult* result) {
   mediapipe::tasks::c::vision::face_detector::CppFaceDetectorCloseResult(
       result);
 }

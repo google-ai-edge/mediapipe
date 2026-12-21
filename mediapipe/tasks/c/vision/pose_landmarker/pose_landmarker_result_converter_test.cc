@@ -17,7 +17,7 @@ limitations under the License.
 
 #include <cstdint>
 
-#include "absl/flags/flag.h"
+#include "absl/flags/flag.h"  // from @com_google_absl
 #include "mediapipe/framework/deps/file_path.h"
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/port/gtest.h"
@@ -74,7 +74,7 @@ TEST(PoseLandmarkerResultConverterTest, ConvertsCustomResult) {
   ::mediapipe::tasks::vision::pose_landmarker::PoseLandmarkerResult cpp_result;
   InitPoseLandmarkerResult(&cpp_result);
 
-  PoseLandmarkerResult c_result;
+  MpPoseLandmarkerResult c_result;
   CppConvertToPoseLandmarkerResult(cpp_result, &c_result);
 
   // Verify conversion of pose_landmarks
@@ -119,7 +119,7 @@ TEST(PoseLandmarkerResultConverterTest, FreesMemory) {
   ::mediapipe::tasks::vision::pose_landmarker::PoseLandmarkerResult cpp_result;
   InitPoseLandmarkerResult(&cpp_result);
 
-  PoseLandmarkerResult c_result;
+  MpPoseLandmarkerResult c_result;
   CppConvertToPoseLandmarkerResult(cpp_result, &c_result);
 
   EXPECT_NE(c_result.pose_landmarks, nullptr);
