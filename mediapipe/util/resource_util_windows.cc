@@ -64,7 +64,6 @@ std::string PathToResourceAsFileInternal(const std::string& path) {
 absl::Status DefaultGetResourceContents(const std::string& path,
                                         std::string* output,
                                         bool read_as_binary) {
-  std::string resource_path = PathToResourceAsFileInternal(path);
   return GetContents(path, output, read_as_binary);
 }
 
