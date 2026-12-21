@@ -27,13 +27,17 @@ class KmeansEmbeddingLookupModel : public tflite::SingleOpModel {
       std::initializer_list<int> input_shape,
       std::initializer_list<int> encoding_table_shape,
       std::initializer_list<int> codebook_shape,
-      std::initializer_list<int> output_shape) {
+      std::initializer_list<int> output_shape, bool allocate_tensors = true) {
     // Setup the model inputs and the interpreter.
     output_ = AddOutput({tflite::TensorType_FLOAT32, output_shape});
     SetCustomOp("KmeansEmbeddingLookup", std::vector<uint8_t>(),
                 Register_KmeansEmbeddingLookup);
-    BuildInterpreter({input_shape, encoding_table_shape, codebook_shape});
+    BuildInterpreter({input_shape, encoding_table_shape, codebook_shape},
+                     /*num_threads=*/-1, /*allow_fp32_relax_to_fp16=*/false,
+                     /*apply_delegate=*/true, allocate_tensors);
   }
+
+  TfLiteStatus AllocateTensors() { return interpreter_->AllocateTensors(); }
 
   TfLiteStatus SetUpInputTensor(const std::vector<int>& input,
                                 const std::vector<uint8_t>& encoding_table,
@@ -182,6 +186,41 @@ TEST(KmeansEmbeddingLookupTest, ThrowsErrorWhenGivenInvalidInputBatchSize) {
   EXPECT_EQ(m.InvokeUnchecked(/*input=*/{1, 1},
                               /*encoding_table=*/{0},
                               /*codebook=*/{2.3, 4.5}),
+            kTfLiteError);
+}
+
+TEST(KmeansEmbeddingLookupTest, RejectsNon2DTable) {
+  KmeansEmbeddingLookupModel m(/*input_shape=*/{1, 1},
+                               /*encoding_table_shape=*/{2},
+                               /*codebook_shape=*/{1, 2},
+                               /*output_shape=*/{1, 2},
+                               /*allocate_tensors=*/false);
+  EXPECT_EQ(m.AllocateTensors(), kTfLiteError);
+}
+
+TEST(KmeansEmbeddingLookupTest, RejectsOutOfBoundsTokenIndex) {
+  KmeansEmbeddingLookupModel m(/*input_shape=*/{1, 2},
+                               /*encoding_table_shape=*/{2, 2},
+                               /*codebook_shape=*/{2, 2},
+                               /*output_shape=*/{1, 4});
+  EXPECT_EQ(m.InvokeUnchecked(/*input=*/{2, 0},
+                              /*encoding_table=*/{0, 0, 1, 1},
+                              /*codebook=*/{1.0f, 2.0f, 3.0f, 4.0f}),
+            kTfLiteError);
+  EXPECT_EQ(m.InvokeUnchecked(/*input=*/{-1, 0},
+                              /*encoding_table=*/{0, 0, 1, 1},
+                              /*codebook=*/{1.0f, 2.0f, 3.0f, 4.0f}),
+            kTfLiteError);
+}
+
+TEST(KmeansEmbeddingLookupTest, RejectsOutOfBoundsCodebookIndex) {
+  KmeansEmbeddingLookupModel m(/*input_shape=*/{1, 1},
+                               /*encoding_table_shape=*/{2, 2},
+                               /*codebook_shape=*/{2, 2},
+                               /*output_shape=*/{1, 4});
+  EXPECT_EQ(m.InvokeUnchecked(/*input=*/{1},
+                              /*encoding_table=*/{0, 0, 5, 0},
+                              /*codebook=*/{1.0f, 2.0f, 3.0f, 4.0f}),
             kTfLiteError);
 }
 

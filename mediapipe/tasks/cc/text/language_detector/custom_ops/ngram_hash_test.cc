@@ -18,6 +18,7 @@ limitations under the License.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -311,5 +312,28 @@ TEST(NGramHashTest, TruncatedTrailingUtf8DoesNotHang) {
                                 ComputeNGramHash("$", kSeed, vocab_sizes[1])}));
 }
 
+TEST(NGramHashTest, LowercaseChangesByteLengthSafely) {
+  // U+212A KELVIN SIGN ("\xE2\x84\xAA", 3 UTF-8 bytes) lowercases to "k"
+  // (1 byte), verifying Tokenize uses the lowercased string's length.
+  NGramHashModel m(/*seed=*/123, /*ngram_lengths=*/{1, 2},
+                   /*vocab_sizes=*/{100, 200});
+  m.Invoke("k");
+  const std::vector<int> expected = m.GetOutput<int>();
+  m.Invoke("\xE2\x84\xAA");
+  EXPECT_THAT(m.GetOutput<int>(), ElementsAreArray(expected));
+}
+
+TEST(NGramHashTest, LargeNgramLengthDoesNotOverflow) {
+  NGramHashModel m(/*seed=*/123,
+                   /*ngram_lengths=*/{std::numeric_limits<int>::max()},
+                   /*vocab_sizes=*/{100});
+  EXPECT_EQ(m.InvokeUnchecked("hi"), kTfLiteOk);
+}
+
+TEST(NGramHashTest, RejectsNonPositiveNgramLength) {
+  NGramHashModel m(/*seed=*/123, /*ngram_lengths=*/{0},
+                   /*vocab_sizes=*/{100});
+  EXPECT_EQ(m.InvokeUnchecked("hi"), kTfLiteError);
+}
 }  // namespace
 }  // namespace mediapipe::tflite_operations

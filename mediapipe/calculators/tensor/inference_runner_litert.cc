@@ -474,7 +474,7 @@ InferenceRunnerLiteRt::Create(
     void* metal_helper,
 #endif  // MEDIAPIPE_METAL_ENABLED
     std::optional<litert::Options> litert_options,
-    LiteRtSystemHandles system_handles) {
+    LiteRtSystemHandles system_handles, Packet op_resolver_packet) {
 #if MEDIAPIPE_METAL_ENABLED
   // Read everything we need out of the helper here, while the graph that
   // created it (and therefore its GpuResources) is guaranteed to still be
@@ -904,6 +904,7 @@ InferenceRunnerLiteRt::Create(
           webgpu_service,
 #endif  // __EMSCRIPTEN__
           std::move(gl_context), std::move(model_packet),
+          std::move(op_resolver_packet),
           std::make_unique<litert::Environment>(std::move(environment)),
           std::make_unique<litert::CompiledModel>(std::move(compiled_model)),
           run_async, enable_dynamic_resize, has_dynamic_dimension, use_npu,
@@ -942,7 +943,7 @@ InferenceRunnerLiteRt::InferenceRunnerLiteRt(
     WebGpuService* webgpu_service,
 #endif  // __EMSCRIPTEN__
     std::shared_ptr<mediapipe::GlContext> gl_context,
-    api2::Packet<TfLiteModelPtr> model_packet,
+    api2::Packet<TfLiteModelPtr> model_packet, Packet op_resolver_packet,
     std::unique_ptr<litert::Environment> environment,
     std::unique_ptr<litert::CompiledModel> compiled_model, bool run_async,
     bool enable_dynamic_resize, bool has_dynamic_dimension, bool use_npu,
@@ -961,6 +962,7 @@ InferenceRunnerLiteRt::InferenceRunnerLiteRt(
 #endif  // __EMSCRIPTEN__
       gl_context_(std::move(gl_context)),
       model_packet_(std::move(model_packet)),
+      op_resolver_packet_(std::move(op_resolver_packet)),
       environment_(std::move(environment)),
       compiled_model_(std::move(compiled_model)),
       run_async_(run_async),

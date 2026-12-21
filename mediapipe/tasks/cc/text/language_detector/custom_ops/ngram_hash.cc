@@ -17,16 +17,17 @@ limitations under the License.
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <vector>
 
 #include "flatbuffers/flexbuffers.h"  // from @flatbuffers
 #include "mediapipe/tasks/cc/text/language_detector/custom_ops/utils/hash/murmur.h"
 #include "mediapipe/tasks/cc/text/language_detector/custom_ops/utils/ngram_hash_ops_utils.h"
-#include "tflite/c/c_api_types.h"        // from @litert
-#include "tflite/c/common.h"             // from @litert
-#include "tflite/kernels/kernel_util.h"  // from @litert
-#include "tflite/string_util.h"          // from @litert
+#include "tflite/builtin_ops.h"     // from @litert
+#include "tflite/c/c_api_opaque.h"  // from @litert
+#include "tflite/c/c_api_types.h"   // from @litert
+#include "tflite/c/common.h"        // from @litert
 
 namespace mediapipe::tflite_operations {
 
@@ -45,8 +46,6 @@ using ::mediapipe::tasks::text::language_detector::custom_ops::Tokenize;
 using ::mediapipe::tasks::text::language_detector::custom_ops::TokenizedOutput;
 using ::mediapipe::tasks::text::language_detector::custom_ops::hash::
     MurmurHash64WithSeed;
-using ::tflite::GetString;
-using ::tflite::StringRef;
 
 constexpr int kInputMessage = 0;
 constexpr int kOutputLabel = 0;
@@ -85,52 +84,98 @@ class NGramHashParams {
         max_splits_(max_splits),
         lower_case_input_(lower_case_input) {}
 
-  TfLiteStatus PreprocessInput(const TfLiteTensor* input_t,
-                               TfLiteContext* context) {
-    if (input_t->bytes == 0) {
-      context->ReportError(context, "Empty input not supported.");
+  TfLiteStatus PreprocessInput(const TfLiteOpaqueTensor* input_t,
+                               TfLiteOpaqueContext* context) {
+    if (input_t == nullptr || TfLiteOpaqueTensorByteSize(input_t) == 0) {
+      TfLiteOpaqueContextReportError(context, "Empty input not supported.");
       return kTfLiteError;
     }
 
     // Do sanity checks on the input.
     if (ngram_lengths_.empty()) {
-      context->ReportError(context, "`ngram_lengths` must be non-empty.");
+      TfLiteOpaqueContextReportError(context,
+                                     "`ngram_lengths` must be non-empty.");
       return kTfLiteError;
     }
 
     if (vocab_sizes_.empty()) {
-      context->ReportError(context, "`vocab_sizes` must be non-empty.");
+      TfLiteOpaqueContextReportError(context,
+                                     "`vocab_sizes` must be non-empty.");
       return kTfLiteError;
     }
 
     if (ngram_lengths_.size() != vocab_sizes_.size()) {
-      context->ReportError(
+      TfLiteOpaqueContextReportError(
           context,
           "Sizes of `ngram_lengths` and `vocab_sizes` must be the same.");
       return kTfLiteError;
     }
 
     if (max_splits_ <= 0) {
-      context->ReportError(context, "`max_splits` must be > 0.");
+      TfLiteOpaqueContextReportError(context, "`max_splits` must be > 0.");
+      return kTfLiteError;
+    }
+
+    if (TfLiteOpaqueTensorType(input_t) != kTfLiteString) {
+      TfLiteOpaqueContextReportError(context,
+                                     "Input tensor must have type string.");
+      return kTfLiteError;
+    }
+    const auto* raw_input =
+        static_cast<const uint8_t*>(TfLiteOpaqueTensorData(input_t));
+    const size_t input_byte_size = TfLiteOpaqueTensorByteSize(input_t);
+    if (raw_input == nullptr || input_byte_size < 2 * sizeof(int32_t)) {
+      TfLiteOpaqueContextReportError(
+          context, "Input tensor buffer is null or undersized.");
+      return kTfLiteError;
+    }
+    const int num_strings = TfLiteOpaqueTensorGetStringCount(input_t);
+    if (num_strings <= 0 || static_cast<size_t>(num_strings) >
+                                (input_byte_size / sizeof(int32_t)) - 2) {
+      TfLiteOpaqueContextReportError(
+          context, "Input tensor string count is invalid or exceeds buffer.");
+      return kTfLiteError;
+    }
+    const size_t header_bytes =
+        (static_cast<size_t>(num_strings) + 2) * sizeof(int32_t);
+    int32_t str_start = 0;
+    int32_t str_end = 0;
+    std::memcpy(&str_start, raw_input + sizeof(int32_t), sizeof(int32_t));
+    std::memcpy(&str_end, raw_input + 2 * sizeof(int32_t), sizeof(int32_t));
+    if (str_start < 0 || str_end < str_start ||
+        static_cast<size_t>(str_start) < header_bytes ||
+        static_cast<size_t>(str_end) > input_byte_size) {
+      TfLiteOpaqueContextReportError(
+          context, "Input tensor string offsets are out of bounds.");
       return kTfLiteError;
     }
 
     // Obtain and tokenize the input.
-    StringRef inputref = GetString(input_t, /*string_index=*/0);
+    const char* input_str = nullptr;
+    int input_len = 0;
+    if (TfLiteOpaqueTensorGetString(input_t, /*index=*/0, &input_str,
+                                    &input_len) != kTfLiteOk ||
+        input_len < 0 || (input_len > 0 && input_str == nullptr)) {
+      TfLiteOpaqueContextReportError(context,
+                                     "Failed to read string from input.");
+      return kTfLiteError;
+    }
+    const char* safe_input_str = input_len == 0 ? "" : input_str;
     if (lower_case_input_) {
       std::string lower_cased_str;
-      LowercaseUnicodeStr(inputref.str, inputref.len, &lower_cased_str);
+      LowercaseUnicodeStr(safe_input_str, input_len, &lower_cased_str);
       if (lower_cased_str.size() > kMaxTokenizeInputLength) {
-        context->ReportError(context, "Lowercased input exceeds max length.");
+        TfLiteOpaqueContextReportError(context,
+                                       "Lowercased input exceeds max length.");
         return kTfLiteError;
       }
 
       tokenized_output_ =
-          Tokenize(lower_cased_str.c_str(),
+          Tokenize(lower_cased_str.data(),
                    static_cast<int>(lower_cased_str.size()), max_splits_,
                    /*exclude_nonalphaspace_tokens=*/true);
     } else {
-      tokenized_output_ = Tokenize(inputref.str, inputref.len, max_splits_,
+      tokenized_output_ = Tokenize(safe_input_str, input_len, max_splits_,
                                    /*exclude_nonalphaspace_tokens=*/true);
     }
     return kTfLiteOk;
@@ -186,7 +231,7 @@ void GetNGramHashIndices(NGramHashParams* params, int32_t* data) {
       // token.
       int num_bytes = 0;
       for (int i = start;
-           i < tokenized_output.tokens.size() && i < (start + ngram_length);
+           i < tokenized_output.tokens.size() && (i - start) < ngram_length;
            i++) {
         num_bytes += tokenized_output.tokens[i].second;
       }
@@ -204,15 +249,52 @@ void GetNGramHashIndices(NGramHashParams* params, int32_t* data) {
 
 }  // namespace
 
-void* Init(TfLiteContext* context, const char* buffer, size_t length) {
+void* Init(void* /*user_data*/, TfLiteOpaqueContext* context,
+           const char* buffer, size_t length) {
+  if (buffer == nullptr || length == 0) {
+    TfLiteOpaqueContextReportError(context, "NGramHash custom options empty.");
+    return nullptr;
+  }
   const uint8_t* buffer_t = reinterpret_cast<const uint8_t*>(buffer);
-  const Map& m = GetRoot(buffer_t, length).AsMap();
+  std::vector<uint8_t> reuse_tracker;
+  if (!flexbuffers::VerifyBuffer(buffer_t, length, &reuse_tracker)) {
+    TfLiteOpaqueContextReportError(
+        context, "NGramHash custom options FlexBuffer is invalid.");
+    return nullptr;
+  }
+  const flexbuffers::Reference root = GetRoot(buffer_t, length);
+  if (!root.IsMap()) {
+    TfLiteOpaqueContextReportError(
+        context, "NGramHash custom options root is not a map.");
+    return nullptr;
+  }
+  const Map m = root.AsMap();
+  if (!m["ngram_lengths"].IsTypedVector() ||
+      !m["vocab_sizes"].IsTypedVector()) {
+    TfLiteOpaqueContextReportError(
+        context, "NGramHash ngram_lengths/vocab_sizes must be typed vectors.");
+    return nullptr;
+  }
 
   const uint64_t seed = m["seed"].AsUInt64();
   const std::vector<int> ngram_lengths =
       GetIntVector(m["ngram_lengths"].AsTypedVector());
+  for (const int ngram_length : ngram_lengths) {
+    if (ngram_length <= 0) {
+      TfLiteOpaqueContextReportError(context,
+                                     "NGramHash ngram_lengths must be > 0.");
+      return nullptr;
+    }
+  }
   const std::vector<int> vocab_sizes =
       GetIntVector(m["vocab_sizes"].AsTypedVector());
+  for (const int vocab_size : vocab_sizes) {
+    if (vocab_size <= 0) {
+      TfLiteOpaqueContextReportError(context,
+                                     "NGramHash vocab_sizes must be > 0.");
+      return nullptr;
+    }
+  }
   const int max_splits =
       m["max_splits"].IsNull() ? kDefaultMaxSplits : m["max_splits"].AsInt32();
   const bool lowercase_input =
@@ -222,41 +304,77 @@ void* Init(TfLiteContext* context, const char* buffer, size_t length) {
                              lowercase_input);
 }
 
-void Free(TfLiteContext* context, void* buffer) {
+void Free(void* /*user_data*/, TfLiteOpaqueContext* context, void* buffer) {
   delete reinterpret_cast<NGramHashParams*>(buffer);
 }
 
-TfLiteStatus Resize(TfLiteContext* context, TfLiteNode* node) {
-  TfLiteTensor* output = tflite::GetOutput(context, node, kOutputLabel);
-  TF_LITE_ENSURE(context, output != nullptr);
-  tflite::SetTensorToDynamic(output);
+TfLiteStatus Resize(void* /*user_data*/, TfLiteOpaqueContext* context,
+                    TfLiteOpaqueNode* node) {
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputLabel);
+  if (output == nullptr) {
+    TfLiteOpaqueContextReportError(context, "Output tensor is null.");
+    return kTfLiteError;
+  }
+  TfLiteOpaqueTensorSetAllocationTypeToDynamic(output);
   return kTfLiteOk;
 }
 
-TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
-  NGramHashParams* params = reinterpret_cast<NGramHashParams*>(node->user_data);
-  TF_LITE_ENSURE_OK(
-      context, params->PreprocessInput(
-                   tflite::GetInput(context, node, kInputMessage), context));
+TfLiteStatus Eval(void* /*user_data*/, TfLiteOpaqueContext* context,
+                  TfLiteOpaqueNode* node) {
+  NGramHashParams* params =
+      reinterpret_cast<NGramHashParams*>(TfLiteOpaqueNodeGetUserData(node));
+  if (params == nullptr) {
+    TfLiteOpaqueContextReportError(context,
+                                   "NGramHash params are not initialized.");
+    return kTfLiteError;
+  }
+  const TfLiteStatus preprocess_status = params->PreprocessInput(
+      TfLiteOpaqueNodeGetInput(context, node, kInputMessage), context);
+  if (preprocess_status != kTfLiteOk) {
+    return preprocess_status;
+  }
 
-  TfLiteTensor* output = tflite::GetOutput(context, node, kOutputLabel);
-  TF_LITE_ENSURE(context, output != nullptr);
-  if (tflite::IsDynamicTensor(output)) {
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputLabel);
+  if (output == nullptr) {
+    TfLiteOpaqueContextReportError(context, "Output tensor is null.");
+    return kTfLiteError;
+  }
+  if (TfLiteOpaqueTensorGetAllocationType(output) == kTfLiteDynamic) {
     TfLiteIntArray* output_size = TfLiteIntArrayCreate(3);
+    if (output_size == nullptr) {
+      TfLiteOpaqueContextReportError(context,
+                                     "Failed to allocate output size array.");
+      return kTfLiteError;
+    }
     output_size->data[0] = 1;
     output_size->data[1] = params->GetNumNGrams();
     output_size->data[2] = params->GetNumTokens();
-    TF_LITE_ENSURE_OK(context,
-                      context->ResizeTensor(context, output, output_size));
+    const TfLiteStatus resize_status =
+        TfLiteOpaqueContextResizeTensor(context, output, output_size);
+    if (resize_status != kTfLiteOk) {
+      return resize_status;
+    }
   } else {
-    context->ReportError(context, "Output must by dynamic.");
+    TfLiteOpaqueContextReportError(context, "Output must by dynamic.");
     return kTfLiteError;
   }
 
-  if (output->type == kTfLiteInt32) {
-    GetNGramHashIndices(params, output->data.i32);
+  if (TfLiteOpaqueTensorType(output) == kTfLiteInt32) {
+    auto* output_data = static_cast<int32_t*>(TfLiteOpaqueTensorData(output));
+    const size_t total_elements = static_cast<size_t>(params->GetNumNGrams()) *
+                                  static_cast<size_t>(params->GetNumTokens());
+    if (total_elements > 0 &&
+        (output_data == nullptr ||
+         TfLiteOpaqueTensorByteSize(output) / sizeof(int32_t) <
+             total_elements)) {
+      TfLiteOpaqueContextReportError(context, "Output buffer is invalid.");
+      return kTfLiteError;
+    }
+    GetNGramHashIndices(params, output_data);
   } else {
-    context->ReportError(context, "Output type must be Int32.");
+    TfLiteOpaqueContextReportError(context, "Output type must be Int32.");
     return kTfLiteError;
   }
 
@@ -266,8 +384,18 @@ TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
 }  // namespace ngram_op
 
 TfLiteRegistration* Register_NGRAM_HASH() {
-  static TfLiteRegistration r = {ngram_op::Init, ngram_op::Free,
-                                 ngram_op::Resize, ngram_op::Eval};
+  static TfLiteRegistration r = []() {
+    TfLiteRegistration reg = {};
+    TfLiteOperator* op =
+        TfLiteOperatorCreate(kTfLiteBuiltinCustom, "NGramHash", /*version=*/1,
+                             /*user_data=*/nullptr);
+    TfLiteOperatorSetInitWithData(op, ngram_op::Init);
+    TfLiteOperatorSetFreeWithData(op, ngram_op::Free);
+    TfLiteOperatorSetPrepareWithData(op, ngram_op::Resize);
+    TfLiteOperatorSetInvokeWithData(op, ngram_op::Eval);
+    reg.registration_external = op;
+    return reg;
+  }();
   return &r;
 }
 

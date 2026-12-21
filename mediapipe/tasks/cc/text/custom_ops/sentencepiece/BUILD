@@ -137,17 +137,15 @@ cc_library(
     name = "sentencepiece_tokenizer_tflite",
     srcs = ["sentencepiece_tokenizer_tflite.cc"],
     hdrs = ["sentencepiece_tokenizer_tflite.h"],
-    deps =
-        [
-            ":optimized_encoder",
-            "@flatbuffers",
-            "@litert//tflite:framework",
-            "@litert//tflite:string_util",
-            "@litert//tflite/c:common",
-            "@litert//tflite/kernels:builtin_ops",
-            "@litert//tflite/kernels:kernel_util",
-            "@litert//tflite/kernels/internal:tensor",
-        ],
+    deps = [
+        ":encoder_config",
+        ":optimized_encoder",
+        "@com_google_absl//absl/algorithm:container",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/strings:string_view",
+        "@flatbuffers",
+        "@litert//litert/tflite_support/op_resolver:tflite_opaque_c_api",
+    ],
 )
 
 cc_test(

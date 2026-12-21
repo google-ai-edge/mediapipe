@@ -101,7 +101,7 @@ class InferenceRunnerLiteRt : public InferenceRunner {
       void* metal_helper = nullptr,
 #endif  // MEDIAPIPE_METAL_ENABLED
       std::optional<litert::Options> litert_options = std::nullopt,
-      LiteRtSystemHandles system_handles = {});
+      LiteRtSystemHandles system_handles = {}, Packet op_resolver_packet = {});
 
   absl::StatusOr<std::vector<Tensor>> Run(
       CalculatorContext* cc, const TensorSpan& tensor_span) override;
@@ -191,7 +191,7 @@ class InferenceRunnerLiteRt : public InferenceRunner {
       WebGpuService* webgpu_service,
 #endif  // __EMSCRIPTEN__
       std::shared_ptr<mediapipe::GlContext> gl_context,
-      api2::Packet<TfLiteModelPtr> model_packet,
+      api2::Packet<TfLiteModelPtr> model_packet, Packet op_resolver_packet,
       std::unique_ptr<litert::Environment> environment,
       std::unique_ptr<litert::CompiledModel> compiled_model, bool run_async,
       bool enable_dynamic_resize, bool has_dynamic_dimension, bool use_npu,
@@ -387,6 +387,9 @@ class InferenceRunnerLiteRt : public InferenceRunner {
   // Inference runner must own the model packet. LiteRt doesn't take ownership
   // of the model.
   api2::Packet<TfLiteModelPtr> model_packet_;
+  // Keep OP_RESOLVER / CUSTOM_OP_RESOLVER alive longer than `compiled_model_`
+  // when registered via `SetOpaqueOpResolver`.
+  Packet op_resolver_packet_;
   std::unique_ptr<litert::Environment> environment_;
   std::unique_ptr<litert::CompiledModel> compiled_model_;
   bool run_async_ = false;

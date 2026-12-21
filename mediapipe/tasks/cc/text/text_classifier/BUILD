@@ -119,10 +119,8 @@ cc_library(
         "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:str_format",
+        "@litert//litert/tflite_support/op_resolver:tflite_opaque_c_api",
         "@litert//tflite:mutable_op_resolver",
-        "@litert//tflite:string_util",
         "@litert//tflite:type_to_tflitetype",
-        "@litert//tflite/c:common",
-        "@litert//tflite/kernels:kernel_util",
     ],
 )

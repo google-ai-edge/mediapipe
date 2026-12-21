@@ -545,5 +545,53 @@ TEST(RaggedTensorToTensorTest, DynamicShapeAndInputValidation) {
     EXPECT_THAT(model.GetOutputShape(), testing::ElementsAreArray({2, 2, 0}));
   }
 }
+TEST(RaggedTensorToTensorTest, RejectsIncompatibleOutputShapeRank) {
+  RaggedTensorToTensorOpModel model(
+      1,      // output_shape_dims (mismatched with ragged_rank=1 + values=1)
+      {4},    // values_shape
+      {{3}},  // partition_tensors_shapes
+      std::vector<std::string>({"ROW_SPLITS"}));
+  EXPECT_EQ(model.InvokeFloatWithStatus(
+                {2}, {.1, .2, .3, .4}, 0.0f,
+                std::vector<std::vector<int>>({std::vector<int>({0, 2, 4})})),
+            kTfLiteError);
+}
+
+TEST(RaggedTensorToTensorTest, RejectsRowSplitsExceedingValuesSize) {
+  RaggedTensorToTensorOpModel model(2,      // output_shape_dims
+                                    {2},    // values_shape (only 2 elements)
+                                    {{3}},  // partition_tensors_shapes
+                                    std::vector<std::string>({"ROW_SPLITS"}));
+  EXPECT_EQ(model.InvokeFloatWithStatus(
+                {2, 4}, {.1, .2}, 0.0f,
+                std::vector<std::vector<int>>({std::vector<int>({0, 4, 8})})),
+            kTfLiteError);
+}
+
+TEST(RaggedTensorToTensorTest, RejectsDecreasingRowSplits) {
+  RaggedTensorToTensorOpModel model(2,      // output_shape_dims
+                                    {4},    // values_shape
+                                    {{3}},  // partition_tensors_shapes
+                                    std::vector<std::string>({"ROW_SPLITS"}));
+  EXPECT_EQ(model.InvokeFloatWithStatus(
+                {2, 2}, {.1, .2, .3, .4}, 0.0f,
+                std::vector<std::vector<int>>({std::vector<int>({0, 3, 1})})),
+            kTfLiteError);
+}
+
+TEST(RaggedTensorToTensorTest, TruncatedFirstDimWithHugeFirstDimSize) {
+  RaggedTensorToTensorOpModel model(
+      2,           // output_shape_dims
+      {2},         // values_shape
+      {{1}, {2}},  // partition_tensors_shapes
+      std::vector<std::string>({"FIRST_DIM_SIZE", "VALUE_ROWIDS"}));
+  model.InvokeFloat(
+      {2, 3}, {.1f, .2f}, 0.0f,
+      std::vector<std::vector<int>>(
+          {std::vector<int>({1000000000}), std::vector<int>({0, 100})}));
+  EXPECT_THAT(model.GetOutputShape(), testing::ElementsAreArray({2, 3}));
+  EXPECT_THAT(model.GetOutputFloat(),
+              testing::ElementsAreArray({.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}));
+}
 }  // namespace
 }  // namespace mediapipe::tflite_operations

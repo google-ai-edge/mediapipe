@@ -40,7 +40,11 @@
 #include "mediapipe/framework/port.h"
 #include "mediapipe/framework/port/ret_check.h"
 #include "mediapipe/util/tflite/tflite_model_loader.h"
+#if defined(LITERT_DYNAMIC_RUNTIME)
+#include "tflite/core/api/op_resolver.h"  // from @litert
+#else
 #include "tflite/mutable_op_resolver.h"  // from @litert
+#endif                                   // defined(LITERT_DYNAMIC_RUNTIME)
 
 #if !MEDIAPIPE_DISABLE_GPU
 #include "mediapipe/gpu/gl_calculator_helper.h"
@@ -83,11 +87,31 @@ bool UseGpu(const mediapipe::InferenceCalculatorOptions& options) {
   return options.delegate().litert().has_gpu();
 }
 
-#if !defined(LITERT_DYNAMIC_RUNTIME)
 namespace {
 
+#if defined(LITERT_DYNAMIC_RUNTIME)
+struct OpResolverWithOwner {
+  const tflite::OpResolver* resolver = nullptr;
+  mediapipe::Packet owner;
+};
+
+// Returns the OP_RESOLVER (or deprecated CUSTOM_OP_RESOLVER) side packet and
+// its owning Packet, or an empty struct if neither is connected.
+OpResolverWithOwner GetOpaqueOpResolver(CalculatorContext* cc) {
+  if (InferenceCalculator::kSideInOpResolver(cc).IsConnected()) {
+    return {&InferenceCalculator::kSideInOpResolver(cc).Get(),
+            cc->InputSidePackets().Tag("OP_RESOLVER")};
+  }
+  if (InferenceCalculator::kSideInCustomOpResolver(cc).IsConnected()) {
+    return {&InferenceCalculator::kSideInCustomOpResolver(cc).Get(),
+            cc->InputSidePackets().Tag("CUSTOM_OP_RESOLVER")};
+  }
+  return {};
+}
+#else
 // Returns the OP_RESOLVER (or deprecated CUSTOM_OP_RESOLVER) side packet, or
-// nullptr if not connected. LiteRT needs a tflite::MutableOpResolver.
+// nullptr if not connected. Static LiteRT SetOpResolver needs a
+// tflite::MutableOpResolver.
 absl::StatusOr<const tflite::MutableOpResolver*> GetOpResolver(
     CalculatorContext* cc) {
   if (InferenceCalculator::kSideInOpResolver(cc).IsConnected()) {
@@ -102,9 +126,9 @@ absl::StatusOr<const tflite::MutableOpResolver*> GetOpResolver(
   }
   return nullptr;
 }
+#endif  // defined(LITERT_DYNAMIC_RUNTIME)
 
 }  // namespace
-#endif  // !defined(LITERT_DYNAMIC_RUNTIME)
 
 absl::Status InferenceCalculatorLiteRtImpl::UpdateContract(
     CalculatorContract* cc) {
@@ -211,17 +235,36 @@ InferenceCalculatorLiteRtImpl::CreateInferenceRunner(CalculatorContext* cc) {
   };
 
   std::optional<litert::Options> litert_options;
-  // The OP_RESOLVER side packet replaces LiteRT's default builtin op resolver.
-  // A separate LiteRT runtime binary (system runtime or dynamic libLiteRt.so)
-  // cannot take a raw `tflite::MutableOpResolver*` via `SetOpResolver` because
-  // `LiteRtOptionsT` is not ABI-stable across shared library boundaries, so
-  // `OP_RESOLVER` is ignored in those modes.
+  mediapipe::Packet op_resolver_packet;
+  // Static in-process LiteRT uses `SetOpResolver`, which replaces the runtime's
+  // builtin op resolver, requires a `tflite::MutableOpResolver`, and supports
+  // legacy non-opaque `TfLiteRegistration`s.
+  //
+  // Dynamic LiteRT (`LITERT_DYNAMIC_RUNTIME`) uses `SetOpaqueOpResolver`, which
+  // chains ahead of the runtime's builtin op resolver, accepts any
+  // `tflite::OpResolver`, resolves `TfLiteOperator*` registrations
+  // (`registration_external != nullptr`), and ignores legacy registrations
+  // without `registration_external` (such custom ops fail at model creation
+  // with only a log).
+  //
+  // TODO: Remove this `LITERT_DYNAMIC_RUNTIME` / `SetOpResolver`
+  // split once the unified op resolver API (item 4) lands.
 #if !defined(LITERT_DYNAMIC_RUNTIME)
   // Copies only the ops of the op resolver, not TFLite's default XNNPACK
   // delegate, which would otherwise run on top of the LiteRT accelerators.
   // This copy must outlive InferenceRunnerLiteRt::Create().
   tflite::MutableOpResolver resolver_without_default_delegates;
+#endif  // !defined(LITERT_DYNAMIC_RUNTIME)
   if (system_handles.runtime == 0) {
+#if defined(LITERT_DYNAMIC_RUNTIME)
+    OpResolverWithOwner opaque_op_resolver = GetOpaqueOpResolver(cc);
+    if (opaque_op_resolver.resolver != nullptr) {
+      LITERT_ASSIGN_OR_RETURN(litert_options, litert::Options::Create());
+      LITERT_RETURN_IF_ERROR(litert::tflite_support::SetOpaqueOpResolver(
+          *litert_options, *opaque_op_resolver.resolver));
+      op_resolver_packet = std::move(opaque_op_resolver.owner);
+    }
+#else
     ABSL_ASSIGN_OR_RETURN(const tflite::MutableOpResolver* op_resolver,
                           GetOpResolver(cc));
     if (op_resolver != nullptr) {
@@ -242,16 +285,17 @@ InferenceCalculatorLiteRtImpl::CreateInferenceRunner(CalculatorContext* cc) {
             cpu_options.SetKernelMode(kLiteRtCpuKernelModeBuiltin));
       }
     }
-  }
-#else
-  if (InferenceCalculator::kSideInOpResolver(cc).IsConnected() ||
-      InferenceCalculator::kSideInCustomOpResolver(cc).IsConnected()) {
+#endif  // defined(LITERT_DYNAMIC_RUNTIME)
+  } else if (InferenceCalculator::kSideInOpResolver(cc).IsConnected() ||
+             InferenceCalculator::kSideInCustomOpResolver(cc).IsConnected()) {
+    // TODO: Wire `SetOpaqueOpResolver` for external system
+    // runtimes (item 2) once `TfLiteOpaque*` symbols resolve from the external
+    // system runtime rather than from a client-linked `c_api_opaque` /
+    // `libLiteRt.so`.
     ABSL_LOG_FIRST_N(WARNING, 1)
-        << "Ignoring OP_RESOLVER/CUSTOM_OP_RESOLVER side packet under dynamic "
-           "LiteRT runtime because SetOpResolver is not ABI-stable across "
-           "shared library boundaries.";
+        << "Ignoring OP_RESOLVER/CUSTOM_OP_RESOLVER side packet with external "
+           "LiteRT system runtime.";
   }
-#endif  // !defined(LITERT_DYNAMIC_RUNTIME)
 
   return InferenceRunnerLiteRt::Create(
       std::move(model_packet), litert,
@@ -264,7 +308,7 @@ InferenceCalculatorLiteRtImpl::CreateInferenceRunner(CalculatorContext* cc) {
 #if MEDIAPIPE_METAL_ENABLED
       metal_helper,
 #endif  // MEDIAPIPE_METAL_ENABLED
-      std::move(litert_options), system_handles);
+      std::move(litert_options), system_handles, std::move(op_resolver_packet));
 }
 
 }  // namespace api2

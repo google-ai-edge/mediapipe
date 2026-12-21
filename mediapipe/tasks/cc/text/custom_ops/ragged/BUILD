@@ -27,11 +27,7 @@ cc_library(
     hdrs = ["ragged_tensor_to_tensor_tflite.h"],
     deps = [
         "@flatbuffers",
-        "@litert//tflite:framework",
-        "@litert//tflite/c:common",
-        "@litert//tflite/kernels:builtin_ops",
-        "@litert//tflite/kernels:kernel_util",
-        "@litert//tflite/kernels/internal:tensor",
+        "@litert//litert/tflite_support/op_resolver:tflite_opaque_c_api",
         "@litert//tflite/kernels/internal:types",
         "@org_tensorflow//tensorflow/core/util:ragged_to_dense_util_common",
     ],

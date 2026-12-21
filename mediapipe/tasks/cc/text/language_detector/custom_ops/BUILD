@@ -26,11 +26,7 @@ cc_library(
     hdrs = ["kmeans_embedding_lookup.h"],
     copts = tflite_copts(),
     deps = [
-        "@litert//tflite/c:c_api_types",
-        "@litert//tflite/c:common",
-        "@litert//tflite/kernels:builtin_ops",
-        "@litert//tflite/kernels:kernel_util",
-        "@litert//tflite/kernels/internal:tensor",
+        "@litert//litert/tflite_support/op_resolver:tflite_opaque_c_api",
     ],
 )
 
@@ -58,11 +54,7 @@ cc_library(
         "//mediapipe/tasks/cc/text/language_detector/custom_ops/utils:ngram_hash_ops_utils",
         "//mediapipe/tasks/cc/text/language_detector/custom_ops/utils/hash:murmur",
         "@flatbuffers",
-        "@litert//tflite:string_util",
-        "@litert//tflite/c:c_api_types",
-        "@litert//tflite/c:common",
-        "@litert//tflite/kernels:builtin_ops",
-        "@litert//tflite/kernels:kernel_util",
+        "@litert//litert/tflite_support/op_resolver:tflite_opaque_c_api",
     ],
     alwayslink = 1,
 )

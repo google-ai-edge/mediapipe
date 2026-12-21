@@ -757,6 +757,7 @@ cc_library(
         "@litert//litert/cc/options:litert_cpu_options",
         "@litert//litert/tflite_support/op_resolver",
         "@litert//tflite:mutable_op_resolver",
+        "@litert//tflite/core/api:op_resolver",
     ] + select({
         # Metal is only available when GPU support is compiled in: with
         # --define=MEDIAPIPE_DISABLE_GPU=1, MEDIAPIPE_METAL_ENABLED is 0 and
