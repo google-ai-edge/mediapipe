@@ -19,16 +19,19 @@
 #include "mediapipe/util/tflite/operations/transpose_conv_bias.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 
+#include "tflite/builtin_ops.h"                     // from @litert
 #include "tflite/c/builtin_op_data.h"               // from @litert
+#include "tflite/c/c_api_opaque.h"                  // from @litert
 #include "tflite/c/c_api_types.h"                   // from @litert
 #include "tflite/c/common.h"                        // from @litert
 #include "tflite/kernels/internal/compatibility.h"  // from @litert
 #include "tflite/kernels/internal/runtime_shape.h"  // from @litert
-#include "tflite/kernels/internal/tensor_ctypes.h"  // from @litert
 #include "tflite/kernels/internal/types.h"          // from @litert
-#include "tflite/kernels/kernel_util.h"             // from @litert
-#include "tflite/kernels/padding.h"                 // from @litert
 
 namespace mediapipe {
 namespace tflite_operations {
@@ -38,6 +41,28 @@ constexpr int kWeightsTensor = 1;
 constexpr int kBiasTensor = 2;
 constexpr int kDataInputTensor = 0;
 constexpr int kOutputTensor = 0;
+
+::tflite::RuntimeShape GetOpaqueTensorShape(const TfLiteOpaqueTensor* tensor) {
+  const int num_dims = TfLiteOpaqueTensorNumDims(tensor);
+  if (num_dims < 0) {
+    return ::tflite::RuntimeShape();
+  }
+  ::tflite::RuntimeShape shape(num_dims);
+  for (int i = 0; i < num_dims; ++i) {
+    shape.SetDim(i, TfLiteOpaqueTensorDim(tensor, i));
+  }
+  return shape;
+}
+
+bool CheckedIntFlatSize(const ::tflite::RuntimeShape& shape, int* flat_size) {
+  size_t size = 0;
+  if (!shape.CheckedFlatSize(size) ||
+      size > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    return false;
+  }
+  *flat_size = static_cast<int>(size);
+  return true;
+}
 
 // These functions were copied from the following places:
 // https://github.com/tensorflow/tensorflow/blob/master/tensorflow/lite/kernels/internal/reference/reference_ops.h
@@ -124,58 +149,92 @@ inline void TransposeConvBias(
 
 // Start of copy from
 // https://github.com/tensorflow/tensorflow/blob/master/tensorflow/lite/kernels/transpose_conv.cc
-TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
-  TF_LITE_ENSURE_EQ(context, ::tflite::NumInputs(node), 3);
-  TF_LITE_ENSURE_EQ(context, ::tflite::NumOutputs(node), 1);
+bool ReadTransposeConvParams(const TfLiteOpaqueNode* node,
+                             TfLiteTransposeConvParams* params) {
+  constexpr int kMinTransposeConvParamsSize =
+      offsetof(TfLiteTransposeConvParams, stride_height) + sizeof(int);
+  const void* init_data = nullptr;
+  int init_data_size = 0;
+  if (TfLiteOpaqueNodeGetCustomInitialData(node, &init_data, &init_data_size) !=
+          kTfLiteOk ||
+      init_data == nullptr || init_data_size < kMinTransposeConvParamsSize) {
+    return false;
+  }
+  *params = TfLiteTransposeConvParams{};
+  std::memcpy(params, init_data,
+              std::min<size_t>(static_cast<size_t>(init_data_size),
+                               sizeof(TfLiteTransposeConvParams)));
+  return true;
+}
 
-  const TfLiteTensor* weights =
-      ::tflite::GetInput(context, node, kWeightsTensor);
-  TF_LITE_ENSURE(context, weights != nullptr);
-  const TfLiteTensor* bias = ::tflite::GetInput(context, node, kBiasTensor);
-  TF_LITE_ENSURE(context, bias != nullptr);
-  const TfLiteTensor* input =
-      ::tflite::GetInput(context, node, kDataInputTensor);
-  TF_LITE_ENSURE(context, input != nullptr);
-  TfLiteTensor* output = ::tflite::GetOutput(context, node, kOutputTensor);
-  TF_LITE_ENSURE(context, output != nullptr);
+TfLiteStatus Prepare(void* /*user_data*/, TfLiteOpaqueContext* context,
+                     TfLiteOpaqueNode* node) {
+  if (TfLiteOpaqueNodeNumberOfInputs(node) != 3 ||
+      TfLiteOpaqueNodeNumberOfOutputs(node) != 1) {
+    return kTfLiteError;
+  }
 
-  TF_LITE_ENSURE_EQ(context, ::tflite::NumDimensions(input), 4);
-  TF_LITE_ENSURE_EQ(context, ::tflite::NumDimensions(weights), 4);
-  TF_LITE_ENSURE_EQ(context, ::tflite::NumDimensions(bias), 1);
+  const TfLiteOpaqueTensor* weights =
+      TfLiteOpaqueNodeGetInput(context, node, kWeightsTensor);
+  const TfLiteOpaqueTensor* bias =
+      TfLiteOpaqueNodeGetInput(context, node, kBiasTensor);
+  const TfLiteOpaqueTensor* input =
+      TfLiteOpaqueNodeGetInput(context, node, kDataInputTensor);
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputTensor);
+  if (weights == nullptr || bias == nullptr || input == nullptr ||
+      output == nullptr) {
+    return kTfLiteError;
+  }
+
+  if (TfLiteOpaqueTensorNumDims(input) != 4 ||
+      TfLiteOpaqueTensorNumDims(weights) != 4 ||
+      TfLiteOpaqueTensorNumDims(bias) != 1) {
+    return kTfLiteError;
+  }
 
   // Start of MediaPipe modificiation.
-  TF_LITE_ENSURE_EQ(context, ::tflite::SizeOfDimension(weights, 0),
-                    ::tflite::SizeOfDimension(bias, 0));
+  if (TfLiteOpaqueTensorDim(weights, 0) != TfLiteOpaqueTensorDim(bias, 0)) {
+    return kTfLiteError;
+  }
 
   // Currently only supports float32.
-  const TfLiteType data_type = input->type;
-  TF_LITE_ENSURE(context, data_type == kTfLiteFloat32);
-  TF_LITE_ENSURE_EQ(context, output->type, data_type);
-  TF_LITE_ENSURE_EQ(context, weights->type, data_type);
-  TF_LITE_ENSURE_EQ(context, bias->type, data_type);
+  const TfLiteType data_type = TfLiteOpaqueTensorType(input);
+  if (data_type != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(output) != data_type ||
+      TfLiteOpaqueTensorType(weights) != data_type ||
+      TfLiteOpaqueTensorType(bias) != data_type) {
+    return kTfLiteError;
+  }
 
   // Ensure that weights and inputs have the same channel dimension.
   // Note: TOCO will reorder weights in the following format: OHWI.
-  TF_LITE_ENSURE_EQ(context, ::tflite::SizeOfDimension(input, 3),
-                    ::tflite::SizeOfDimension(weights, 3));
+  if (TfLiteOpaqueTensorDim(input, 3) != TfLiteOpaqueTensorDim(weights, 3)) {
+    return kTfLiteError;
+  }
 
   // Ensure that weights and bias have the same output channel dimension.
-  TF_LITE_ENSURE_EQ(context, ::tflite::SizeOfDimension(weights, 0),
-                    ::tflite::SizeOfDimension(bias, 0));
+  if (TfLiteOpaqueTensorDim(weights, 0) != TfLiteOpaqueTensorDim(bias, 0)) {
+    return kTfLiteError;
+  }
 
-  const auto* params = reinterpret_cast<const TfLiteTransposeConvParams*>(
-      node->custom_initial_data);
-  const int filter_width = ::tflite::SizeOfDimension(weights, 2);
-  const int filter_height = ::tflite::SizeOfDimension(weights, 1);
+  TfLiteTransposeConvParams params_storage;
+  if (!ReadTransposeConvParams(node, &params_storage)) {
+    return kTfLiteError;
+  }
+  const TfLiteTransposeConvParams* params = &params_storage;
+  const int filter_width = TfLiteOpaqueTensorDim(weights, 2);
+  const int filter_height = TfLiteOpaqueTensorDim(weights, 1);
   const int stride_width = params->stride_width;
   const int stride_height = params->stride_height;
-  const int in_width = ::tflite::SizeOfDimension(input, 2);
-  const int in_height = ::tflite::SizeOfDimension(input, 1);
-
-  // Get height and width of the output image.
-  TfLiteIntArray* output_shape_array = TfLiteIntArrayCreate(4);
-  output_shape_array->data[0] = ::tflite::SizeOfDimension(input, 0);
-  output_shape_array->data[3] = ::tflite::SizeOfDimension(weights, 0);
+  const int in_width = TfLiteOpaqueTensorDim(input, 2);
+  const int in_height = TfLiteOpaqueTensorDim(input, 1);
+  if (stride_width <= 0 || stride_height <= 0 || filter_width <= 0 ||
+      filter_height <= 0 || in_width <= 0 || in_height <= 0 ||
+      TfLiteOpaqueTensorDim(input, 0) < 0 ||
+      TfLiteOpaqueTensorDim(weights, 0) < 0) {
+    return kTfLiteError;
+  }
 
   TfLitePaddingValues padding_size{0, 0};
   if (params->padding == kTfLitePaddingSame) {
@@ -184,37 +243,74 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
     padding_size.width =
         std::max(0, filter_width - (in_width - 1) % stride_width - 1);
   }
-  output_shape_array->data[1] =
-      stride_height * (in_height - 1) + filter_height - padding_size.height;
-  output_shape_array->data[2] =
-      stride_width * (in_width - 1) + filter_width - padding_size.width;
-  TF_LITE_ENSURE_OK(context,
-                    context->ResizeTensor(context, output, output_shape_array));
+  const int64_t out_height =
+      static_cast<int64_t>(stride_height) * (in_height - 1) + filter_height -
+      padding_size.height;
+  const int64_t out_width =
+      static_cast<int64_t>(stride_width) * (in_width - 1) + filter_width -
+      padding_size.width;
+  if (out_height <= 0 || out_width <= 0 ||
+      out_height > std::numeric_limits<int>::max() ||
+      out_width > std::numeric_limits<int>::max()) {
+    return kTfLiteError;
+  }
+  int flat_size = 0;
+  if (!CheckedIntFlatSize(GetOpaqueTensorShape(input), &flat_size) ||
+      !CheckedIntFlatSize(GetOpaqueTensorShape(weights), &flat_size) ||
+      !CheckedIntFlatSize(GetOpaqueTensorShape(bias), &flat_size) ||
+      !CheckedIntFlatSize(
+          ::tflite::RuntimeShape(
+              {TfLiteOpaqueTensorDim(input, 0), static_cast<int>(out_height),
+               static_cast<int>(out_width), TfLiteOpaqueTensorDim(weights, 0)}),
+          &flat_size)) {
+    return kTfLiteError;
+  }
+
+  // Get height and width of the output image.
+  TfLiteIntArray* output_shape_array = TfLiteIntArrayCreate(4);
+  output_shape_array->data[0] = TfLiteOpaqueTensorDim(input, 0);
+  output_shape_array->data[1] = static_cast<int>(out_height);
+  output_shape_array->data[2] = static_cast<int>(out_width);
+  output_shape_array->data[3] = TfLiteOpaqueTensorDim(weights, 0);
+  if (TfLiteOpaqueContextResizeTensor(context, output, output_shape_array) !=
+      kTfLiteOk) {
+    return kTfLiteError;
+  }
   return kTfLiteOk;
   // End of MediaPipe modification.
 }
 
-TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
-  const TfLiteTensor* weights =
-      ::tflite::GetInput(context, node, kWeightsTensor);
-  TF_LITE_ENSURE(context, weights != nullptr);
-  const TfLiteTensor* bias = ::tflite::GetInput(context, node, kBiasTensor);
-  TF_LITE_ENSURE(context, bias != nullptr);
-  const TfLiteTensor* input =
-      ::tflite::GetInput(context, node, kDataInputTensor);
-  TF_LITE_ENSURE(context, input != nullptr);
-  TfLiteTensor* output = ::tflite::GetOutput(context, node, kOutputTensor);
-  TF_LITE_ENSURE(context, output != nullptr);
+TfLiteStatus Eval(void* /*user_data*/, TfLiteOpaqueContext* context,
+                  TfLiteOpaqueNode* node) {
+  const TfLiteOpaqueTensor* weights =
+      TfLiteOpaqueNodeGetInput(context, node, kWeightsTensor);
+  const TfLiteOpaqueTensor* bias =
+      TfLiteOpaqueNodeGetInput(context, node, kBiasTensor);
+  const TfLiteOpaqueTensor* input =
+      TfLiteOpaqueNodeGetInput(context, node, kDataInputTensor);
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputTensor);
+  if (weights == nullptr || bias == nullptr || input == nullptr ||
+      output == nullptr) {
+    return kTfLiteError;
+  }
 
-  const auto* params = reinterpret_cast<const TfLiteTransposeConvParams*>(
-      node->custom_initial_data);
+  TfLiteTransposeConvParams params_storage;
+  if (!ReadTransposeConvParams(node, &params_storage)) {
+    return kTfLiteError;
+  }
+  const TfLiteTransposeConvParams* params = &params_storage;
 
-  const int filter_width = ::tflite::SizeOfDimension(weights, 2);
-  const int filter_height = ::tflite::SizeOfDimension(weights, 1);
+  const int filter_width = TfLiteOpaqueTensorDim(weights, 2);
+  const int filter_height = TfLiteOpaqueTensorDim(weights, 1);
   const int stride_width = params->stride_width;
   const int stride_height = params->stride_height;
-  const int in_width = ::tflite::SizeOfDimension(input, 2);
-  const int in_height = ::tflite::SizeOfDimension(input, 1);
+  const int in_width = TfLiteOpaqueTensorDim(input, 2);
+  const int in_height = TfLiteOpaqueTensorDim(input, 1);
+  if (stride_width <= 0 || stride_height <= 0 || filter_width <= 0 ||
+      filter_height <= 0 || in_width <= 0 || in_height <= 0) {
+    return kTfLiteError;
+  }
 
   TfLitePaddingValues padding_size{0, 0};
   if (params->padding == kTfLitePaddingSame) {
@@ -227,7 +323,7 @@ TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
   // Start of MediaPipe modificiation.
 
   // Currently only support float32.
-  switch (input->type) {
+  switch (TfLiteOpaqueTensorType(input)) {
     case kTfLiteFloat32: {
       ::tflite::ConvParams op_params;
       op_params.padding_type = ::tflite::PaddingType::kSame;
@@ -236,26 +332,60 @@ TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
       op_params.stride_width = stride_width;
       op_params.stride_height = stride_height;
 
+      const ::tflite::RuntimeShape input_shape = GetOpaqueTensorShape(input);
+      const ::tflite::RuntimeShape weights_shape =
+          GetOpaqueTensorShape(weights);
+      const ::tflite::RuntimeShape bias_shape = GetOpaqueTensorShape(bias);
+      const ::tflite::RuntimeShape output_shape = GetOpaqueTensorShape(output);
+      int input_flat_size = 0;
+      int weights_flat_size = 0;
+      int bias_flat_size = 0;
+      int output_flat_size = 0;
+      if (input_shape.DimensionsCount() != 4 ||
+          weights_shape.DimensionsCount() != 4 ||
+          bias_shape.DimensionsCount() != 1 ||
+          output_shape.DimensionsCount() != 4 ||
+          !CheckedIntFlatSize(input_shape, &input_flat_size) ||
+          !CheckedIntFlatSize(weights_shape, &weights_flat_size) ||
+          !CheckedIntFlatSize(bias_shape, &bias_flat_size) ||
+          !CheckedIntFlatSize(output_shape, &output_flat_size) ||
+          TfLiteOpaqueTensorByteSize(input) / sizeof(float) <
+              static_cast<size_t>(input_flat_size) ||
+          TfLiteOpaqueTensorByteSize(weights) / sizeof(float) <
+              static_cast<size_t>(weights_flat_size) ||
+          TfLiteOpaqueTensorByteSize(bias) / sizeof(float) <
+              static_cast<size_t>(bias_flat_size) ||
+          TfLiteOpaqueTensorByteSize(output) / sizeof(float) <
+              static_cast<size_t>(output_flat_size)) {
+        return kTfLiteError;
+      }
+      float* output_data = static_cast<float*>(TfLiteOpaqueTensorData(output));
+      const float* input_data =
+          static_cast<const float*>(TfLiteOpaqueTensorData(input));
+      const float* weights_data =
+          static_cast<const float*>(TfLiteOpaqueTensorData(weights));
+      const float* bias_data =
+          static_cast<const float*>(TfLiteOpaqueTensorData(bias));
+      if (output_flat_size > 0 &&
+          (output_data == nullptr || input_data == nullptr ||
+           weights_data == nullptr || bias_data == nullptr)) {
+        return kTfLiteError;
+      }
       TransposeConvBias(
-          op_params, ::tflite::GetTensorShape(input),
-          ::tflite::GetTensorData<float>(input),
-          ::tflite::GetTensorShape(weights),
-          ::tflite::GetTensorData<float>(weights),
-          ::tflite::GetTensorShape(bias), ::tflite::GetTensorData<float>(bias),
-          ::tflite::GetTensorShape(output),
-          ::tflite::GetTensorData<float>(output),
+          op_params, input_shape, input_data, weights_shape, weights_data,
+          bias_shape, bias_data, output_shape, output_data,
           // Last two args specify im2col which reference_ops ignores.
           // (Note this does not lead to a performance regression, as the
           // previous optimized version was just a copy of the reference code.)
           // TODO: Allocate im2col tensors and switch to
           // optimized_ops.
-          ::tflite::GetTensorShape(output),
-          ::tflite::GetTensorData<float>(output));
+          output_shape, output_data);
       break;
     }
     default:
-      context->ReportError(context, "Type %d, not currently supported.",
-                           input->type);
+      TfLiteOpaqueContextReportError(context,
+                                     "Type %d, not currently supported.",
+                                     TfLiteOpaqueTensorType(input));
       return kTfLiteError;
   }
 
@@ -268,7 +398,16 @@ TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
 }  // namespace
 
 TfLiteRegistration* RegisterConvolution2DTransposeBias() {
-  static TfLiteRegistration reg = {nullptr, nullptr, Prepare, Eval};
+  static TfLiteRegistration reg = []() {
+    TfLiteRegistration r = {};
+    TfLiteOperator* op = TfLiteOperatorCreate(
+        kTfLiteBuiltinCustom, "Convolution2DTransposeBias", /*version=*/1,
+        /*user_data=*/nullptr);
+    TfLiteOperatorSetPrepareWithData(op, Prepare);
+    TfLiteOperatorSetInvokeWithData(op, Eval);
+    r.registration_external = op;
+    return r;
+  }();
   return &reg;
 }
 

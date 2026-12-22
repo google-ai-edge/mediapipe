@@ -19,17 +19,18 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstring>
 #include <limits>
 
+#include "tflite/builtin_ops.h"                     // from @litert
 #include "tflite/c/builtin_op_data.h"               // from @litert
+#include "tflite/c/c_api_opaque.h"                  // from @litert
 #include "tflite/c/c_api_types.h"                   // from @litert
 #include "tflite/c/common.h"                        // from @litert
 #include "tflite/kernels/internal/common.h"         // from @litert
 #include "tflite/kernels/internal/compatibility.h"  // from @litert
 #include "tflite/kernels/internal/runtime_shape.h"  // from @litert
-#include "tflite/kernels/internal/tensor_ctypes.h"  // from @litert
 #include "tflite/kernels/internal/types.h"          // from @litert
-#include "tflite/kernels/kernel_util.h"             // from @litert
 #include "tflite/kernels/padding.h"                 // from @litert
 
 namespace mediapipe {
@@ -39,6 +40,46 @@ namespace {
 constexpr int kDataInputTensor = 0;
 constexpr int kOutputTensor = 0;
 constexpr int kIndicesTensor = 1;
+
+::tflite::RuntimeShape GetOpaqueTensorShape(const TfLiteOpaqueTensor* tensor) {
+  const int num_dims = TfLiteOpaqueTensorNumDims(tensor);
+  if (num_dims < 0) {
+    return ::tflite::RuntimeShape();
+  }
+  ::tflite::RuntimeShape shape(num_dims);
+  for (int i = 0; i < num_dims; ++i) {
+    shape.SetDim(i, TfLiteOpaqueTensorDim(tensor, i));
+  }
+  return shape;
+}
+
+bool CheckedIntFlatSize(const ::tflite::RuntimeShape& shape, int* flat_size) {
+  size_t size = 0;
+  if (!shape.CheckedFlatSize(size) ||
+      size > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    return false;
+  }
+  *flat_size = static_cast<int>(size);
+  return true;
+}
+
+void CalculateActivationRangeFloat(TfLiteFusedActivation activation,
+                                   float* activation_min,
+                                   float* activation_max) {
+  if (activation == kTfLiteActRelu) {
+    *activation_min = 0.0f;
+    *activation_max = std::numeric_limits<float>::max();
+  } else if (activation == kTfLiteActRelu6) {
+    *activation_min = 0.0f;
+    *activation_max = 6.0f;
+  } else if (activation == kTfLiteActReluN1To1) {
+    *activation_min = -1.0f;
+    *activation_max = 1.0f;
+  } else {
+    *activation_min = std::numeric_limits<float>::lowest();
+    *activation_max = std::numeric_limits<float>::max();
+  }
+}
 
 // These functions were copied from the following places:
 // https://github.com/tensorflow/tensorflow/blob/master/tensorflow/lite/kernels/internal/reference/reference_ops.h
@@ -115,30 +156,75 @@ inline void MaxPoolArgmax(const ::tflite::PoolParams& params,
 // Start of copy from
 // https://github.com/tensorflow/tensorflow/blob/master/tensorflow/lite/kernels/pooling.cc
 // Start of MediaPipe modificiation.
-TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
-  auto* params =
-      reinterpret_cast<const TfLitePoolParams*>(node->custom_initial_data);
+bool ReadPoolParams(const TfLiteOpaqueNode* node, TfLitePoolParams* params) {
+  constexpr int kMinPoolParamsSize =
+      offsetof(TfLitePoolParams, activation) + sizeof(TfLiteFusedActivation);
+  const void* init_data = nullptr;
+  int init_data_size = 0;
+  if (TfLiteOpaqueNodeGetCustomInitialData(node, &init_data, &init_data_size) !=
+          kTfLiteOk ||
+      init_data == nullptr || init_data_size < kMinPoolParamsSize) {
+    return false;
+  }
+  *params = TfLitePoolParams{};
+  std::memcpy(params, init_data,
+              std::min<size_t>(static_cast<size_t>(init_data_size),
+                               sizeof(TfLitePoolParams)));
+  return true;
+}
+
+void* Init(void* /*user_data*/, TfLiteOpaqueContext*, const char*, size_t) {
+  return new TfLitePaddingValues();
+}
+
+void Free(void* /*user_data*/, TfLiteOpaqueContext*, void* buffer) {
+  delete reinterpret_cast<TfLitePaddingValues*>(buffer);
+}
+
+TfLiteStatus Prepare(void* /*user_data*/, TfLiteOpaqueContext* context,
+                     TfLiteOpaqueNode* node) {
+  TfLitePoolParams params_storage;
+  if (!ReadPoolParams(node, &params_storage)) {
+    return kTfLiteError;
+  }
+  const TfLitePoolParams* params = &params_storage;
   TfLitePaddingValues* data_padding =
-      reinterpret_cast<TfLitePaddingValues*>(node->user_data);
+      reinterpret_cast<TfLitePaddingValues*>(TfLiteOpaqueNodeGetUserData(node));
+  if (data_padding == nullptr || params->stride_width <= 0 ||
+      params->stride_height <= 0 || params->filter_width <= 0 ||
+      params->filter_height <= 0 ||
+      (params->padding != kTfLitePaddingSame &&
+       params->padding != kTfLitePaddingValid)) {
+    return kTfLiteError;
+  }
 
-  TF_LITE_ENSURE_EQ(context, ::tflite::NumInputs(node), 1);
-  TF_LITE_ENSURE_EQ(context, ::tflite::NumOutputs(node), 2);
-  TfLiteTensor* output = ::tflite::GetOutput(context, node, kOutputTensor);
-  TF_LITE_ENSURE(context, output != nullptr);
-  TfLiteTensor* indices = ::tflite::GetOutput(context, node, kIndicesTensor);
-  TF_LITE_ENSURE(context, indices != nullptr);
-  const TfLiteTensor* input =
-      ::tflite::GetInput(context, node, kDataInputTensor);
-  TF_LITE_ENSURE(context, input != nullptr);
-  TF_LITE_ENSURE_EQ(context, ::tflite::NumDimensions(input), 4);
-  TF_LITE_ENSURE_EQ(context, input->type, kTfLiteFloat32);
-  TF_LITE_ENSURE_EQ(context, output->type, kTfLiteFloat32);
-  TF_LITE_ENSURE_EQ(context, indices->type, kTfLiteFloat32);
+  if (TfLiteOpaqueNodeNumberOfInputs(node) != 1 ||
+      TfLiteOpaqueNodeNumberOfOutputs(node) != 2) {
+    return kTfLiteError;
+  }
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputTensor);
+  TfLiteOpaqueTensor* indices =
+      TfLiteOpaqueNodeGetOutput(context, node, kIndicesTensor);
+  const TfLiteOpaqueTensor* input =
+      TfLiteOpaqueNodeGetInput(context, node, kDataInputTensor);
+  if (output == nullptr || indices == nullptr || input == nullptr) {
+    return kTfLiteError;
+  }
+  if (TfLiteOpaqueTensorNumDims(input) != 4 ||
+      TfLiteOpaqueTensorType(input) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(output) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(indices) != kTfLiteFloat32) {
+    return kTfLiteError;
+  }
 
-  int batches = input->dims->data[0];
-  int height = input->dims->data[1];
-  int width = input->dims->data[2];
-  int channels_out = input->dims->data[3];
+  int batches = TfLiteOpaqueTensorDim(input, 0);
+  int height = TfLiteOpaqueTensorDim(input, 1);
+  int width = TfLiteOpaqueTensorDim(input, 2);
+  int channels_out = TfLiteOpaqueTensorDim(input, 3);
+  if (batches < 0 || height < 0 || width < 0 || channels_out < 0) {
+    return kTfLiteError;
+  }
 
   // Matching GetWindowedOutputSize in TensorFlow.
   auto padding = params->padding;
@@ -154,6 +240,17 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
       compute_out_size(width, params->filter_width, params->stride_width);
   int out_height =
       compute_out_size(height, params->filter_height, params->stride_height);
+  if (out_width < 0 || out_height < 0) {
+    return kTfLiteError;
+  }
+  int input_flat_size = 0;
+  int output_flat_size = 0;
+  if (!CheckedIntFlatSize(GetOpaqueTensorShape(input), &input_flat_size) ||
+      !CheckedIntFlatSize(::tflite::RuntimeShape(
+                              {batches, out_height, out_width, channels_out}),
+                          &output_flat_size)) {
+    return kTfLiteError;
+  }
 
   data_padding->height = ::tflite::ComputePadding(
       params->stride_height, 1, height, params->filter_height, out_height);
@@ -166,32 +263,70 @@ TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
   output_size->data[2] = out_width;
   output_size->data[3] = channels_out;
   TfLiteIntArray* indices_size = TfLiteIntArrayCopy(output_size);
-  if (context->ResizeTensor(context, output, output_size) != kTfLiteOk) {
+  if (TfLiteOpaqueContextResizeTensor(context, output, output_size) !=
+      kTfLiteOk) {
+    TfLiteIntArrayFree(indices_size);
     return kTfLiteError;
   }
-  if (context->ResizeTensor(context, indices, indices_size) != kTfLiteOk) {
+  if (TfLiteOpaqueContextResizeTensor(context, indices, indices_size) !=
+      kTfLiteOk) {
     return kTfLiteError;
   }
   return kTfLiteOk;
 }
 
-TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
-  auto* params =
-      reinterpret_cast<const TfLitePoolParams*>(node->custom_initial_data);
+TfLiteStatus Eval(void* /*user_data*/, TfLiteOpaqueContext* context,
+                  TfLiteOpaqueNode* node) {
+  TfLitePoolParams params_storage;
+  if (!ReadPoolParams(node, &params_storage)) {
+    return kTfLiteError;
+  }
+  const TfLitePoolParams* params = &params_storage;
   TfLitePaddingValues* data_padding =
-      reinterpret_cast<TfLitePaddingValues*>(node->user_data);
+      reinterpret_cast<TfLitePaddingValues*>(TfLiteOpaqueNodeGetUserData(node));
+  if (data_padding == nullptr || params->stride_width <= 0 ||
+      params->stride_height <= 0 || params->filter_width <= 0 ||
+      params->filter_height <= 0) {
+    return kTfLiteError;
+  }
 
-  TfLiteTensor* output = ::tflite::GetOutput(context, node, kOutputTensor);
-  TF_LITE_ENSURE(context, output != nullptr);
-  TfLiteTensor* indices = ::tflite::GetOutput(context, node, kIndicesTensor);
-  TF_LITE_ENSURE(context, indices != nullptr);
-  const TfLiteTensor* input =
-      ::tflite::GetInput(context, node, kDataInputTensor);
-  TF_LITE_ENSURE(context, input != nullptr);
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputTensor);
+  TfLiteOpaqueTensor* indices =
+      TfLiteOpaqueNodeGetOutput(context, node, kIndicesTensor);
+  const TfLiteOpaqueTensor* input =
+      TfLiteOpaqueNodeGetInput(context, node, kDataInputTensor);
+  if (output == nullptr || indices == nullptr || input == nullptr) {
+    return kTfLiteError;
+  }
+  const ::tflite::RuntimeShape input_shape = GetOpaqueTensorShape(input);
+  const ::tflite::RuntimeShape output_shape = GetOpaqueTensorShape(output);
+  const ::tflite::RuntimeShape indices_shape = GetOpaqueTensorShape(indices);
+  if (input_shape.DimensionsCount() != 4 ||
+      output_shape.DimensionsCount() != 4 || indices_shape != output_shape) {
+    return kTfLiteError;
+  }
+  int input_flat_size = 0;
+  int output_flat_size = 0;
+  if (!CheckedIntFlatSize(input_shape, &input_flat_size) ||
+      !CheckedIntFlatSize(output_shape, &output_flat_size) ||
+      TfLiteOpaqueTensorByteSize(input) / sizeof(float) <
+          static_cast<size_t>(input_flat_size) ||
+      TfLiteOpaqueTensorByteSize(output) / sizeof(float) <
+          static_cast<size_t>(output_flat_size) ||
+      TfLiteOpaqueTensorByteSize(indices) / sizeof(float) <
+          static_cast<size_t>(output_flat_size)) {
+    return kTfLiteError;
+  }
+  if ((input_flat_size > 0 && TfLiteOpaqueTensorData(input) == nullptr) ||
+      (output_flat_size > 0 && (TfLiteOpaqueTensorData(output) == nullptr ||
+                                TfLiteOpaqueTensorData(indices) == nullptr))) {
+    return kTfLiteError;
+  }
 
   float activation_min, activation_max;
-  ::tflite::CalculateActivationRange(params->activation, &activation_min,
-                                     &activation_max);
+  CalculateActivationRangeFloat(params->activation, &activation_min,
+                                &activation_max);
   ::tflite::PoolParams op_params;
   op_params.stride_height = params->stride_height;
   op_params.stride_width = params->stride_width;
@@ -201,11 +336,11 @@ TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
   op_params.padding_values.width = data_padding->width;
   op_params.float_activation_min = activation_min;
   op_params.float_activation_max = activation_max;
-  MaxPoolArgmax(op_params, ::tflite::GetTensorShape(input),
-                ::tflite::GetTensorData<float>(input),
-                ::tflite::GetTensorShape(output),
-                ::tflite::GetTensorData<float>(output),
-                ::tflite::GetTensorData<float>(indices));
+  MaxPoolArgmax(op_params, input_shape,
+                static_cast<const float*>(TfLiteOpaqueTensorData(input)),
+                output_shape,
+                static_cast<float*>(TfLiteOpaqueTensorData(output)),
+                static_cast<float*>(TfLiteOpaqueTensorData(indices)));
   return kTfLiteOk;
 }
 // End of MediaPipe modification.
@@ -214,14 +349,18 @@ TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
 }  // namespace
 
 TfLiteRegistration* RegisterMaxPoolingWithArgmax2D() {
-  static TfLiteRegistration reg = {
-      [](TfLiteContext*, const char*, size_t) -> void* {
-        return new TfLitePaddingValues();
-      },
-      [](TfLiteContext*, void* buffer) -> void {
-        delete reinterpret_cast<TfLitePaddingValues*>(buffer);
-      },
-      Prepare, Eval};
+  static TfLiteRegistration reg = []() {
+    TfLiteRegistration r = {};
+    TfLiteOperator* op = TfLiteOperatorCreate(
+        kTfLiteBuiltinCustom, "MaxPoolingWithArgmax2D", /*version=*/1,
+        /*user_data=*/nullptr);
+    TfLiteOperatorSetInitWithData(op, Init);
+    TfLiteOperatorSetFreeWithData(op, Free);
+    TfLiteOperatorSetPrepareWithData(op, Prepare);
+    TfLiteOperatorSetInvokeWithData(op, Eval);
+    r.registration_external = op;
+    return r;
+  }();
   return &reg;
 }
 

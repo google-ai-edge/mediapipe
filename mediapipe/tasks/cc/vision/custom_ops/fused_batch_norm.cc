@@ -17,17 +17,19 @@ limitations under the License.
 
 #include <stddef.h>
 
-#include "Eigen/Core"                               // from @eigen
-#include "tflite/c/common.h"                        // from @litert
-#include "tflite/kernels/internal/tensor_ctypes.h"  // from @litert
-#include "tflite/kernels/kernel_util.h"             // from @litert
-#include "unsupported/Eigen/CXX11/Tensor"           // from @eigen
+#include <cstdint>
+#include <limits>
+
+#include "Eigen/Core"                      // from @eigen
+#include "tflite/builtin_ops.h"            // from @litert
+#include "tflite/c/c_api_opaque.h"         // from @litert
+#include "tflite/c/c_api_types.h"          // from @litert
+#include "tflite/c/common.h"               // from @litert
+#include "unsupported/Eigen/CXX11/Tensor"  // from @eigen
 
 namespace mediapipe::tflite_operations {
 namespace vision::batch_norm {
 namespace {
-
-using tflite::GetTensorData;
 
 constexpr int kInputIndex = 0;
 constexpr int kInputScaleIndex = 1;
@@ -46,6 +48,9 @@ struct TTypes {
   // Rank-<NDIMS> tensor of scalar type T.
   typedef Eigen::TensorMap<Eigen::Tensor<T, NDIMS, Eigen::RowMajor, IndexType>>
       Tensor;
+  typedef Eigen::TensorMap<
+      Eigen::Tensor<const T, NDIMS, Eigen::RowMajor, IndexType>>
+      ConstTensor;
 
   // Rank-1 tensor (vector) of scalar type T.
   typedef Eigen::TensorMap<Eigen::Tensor<T, 1, Eigen::RowMajor, IndexType>> Vec;
@@ -55,42 +60,51 @@ struct TTypes {
 };
 
 template <typename T, typename U>
-void FusedBarchNorm(TfLiteContext* context, TfLiteTensor* x_input,
-                    TfLiteTensor* scale_input, TfLiteTensor* offset_input,
-                    TfLiteTensor* running_mean_input,
-                    TfLiteTensor* running_variance_input,
-                    TfLiteTensor* y_output, TfLiteTensor* running_mean_output,
-                    TfLiteTensor* running_var_output,
-                    TfLiteTensor* saved_batch_mean_output,
-                    TfLiteTensor* saved_batch_var_output,
+void FusedBarchNorm(const TfLiteOpaqueTensor* x_input,
+                    const TfLiteOpaqueTensor* scale_input,
+                    const TfLiteOpaqueTensor* offset_input,
+                    const TfLiteOpaqueTensor* running_mean_input,
+                    const TfLiteOpaqueTensor* running_variance_input,
+                    TfLiteOpaqueTensor* y_output,
+                    TfLiteOpaqueTensor* running_mean_output,
+                    TfLiteOpaqueTensor* running_var_output,
+                    TfLiteOpaqueTensor* saved_batch_mean_output,
+                    TfLiteOpaqueTensor* saved_batch_var_output,
                     U exponential_avg_factor, U epsilon) {
-  const int batches = x_input->dims->data[0];
-  const int height = x_input->dims->data[1];
-  const int width = x_input->dims->data[2];
-  const int depth = x_input->dims->data[3];
+  const int batches = TfLiteOpaqueTensorDim(x_input, 0);
+  const int height = TfLiteOpaqueTensorDim(x_input, 1);
+  const int width = TfLiteOpaqueTensorDim(x_input, 2);
+  const int depth = TfLiteOpaqueTensorDim(x_input, 3);
 
   Eigen::array<Eigen::DenseIndex, 4> x_dims = {batches, height, width, depth};
   Eigen::array<Eigen::DenseIndex, 1> depth_dims = {depth};
 
   const int rest_size = batches * height * width;
 
-  typename TTypes<T, 4>::Tensor x(GetTensorData<T>(x_input), x_dims);
-  typename TTypes<U>::ConstVec scale(GetTensorData<U>(scale_input), depth_dims);
-  typename TTypes<U>::ConstVec offset(GetTensorData<U>(offset_input),
-                                      depth_dims);
-  typename TTypes<U>::ConstVec old_mean(GetTensorData<U>(running_mean_input),
-                                        depth_dims);
+  typename TTypes<T, 4>::ConstTensor x(
+      static_cast<const T*>(TfLiteOpaqueTensorData(x_input)), x_dims);
+  typename TTypes<U>::ConstVec scale(
+      static_cast<const U*>(TfLiteOpaqueTensorData(scale_input)), depth_dims);
+  typename TTypes<U>::ConstVec offset(
+      static_cast<const U*>(TfLiteOpaqueTensorData(offset_input)), depth_dims);
+  typename TTypes<U>::ConstVec old_mean(
+      static_cast<const U*>(TfLiteOpaqueTensorData(running_mean_input)),
+      depth_dims);
   typename TTypes<U>::ConstVec old_variance(
-      GetTensorData<U>(running_variance_input), depth_dims);
-  typename TTypes<T, 4>::Tensor y(GetTensorData<T>(y_output), x_dims);
-  typename TTypes<U>::Vec new_mean(GetTensorData<U>(running_mean_output),
-                                   depth_dims);
-  typename TTypes<U>::Vec new_variance(GetTensorData<U>(running_var_output),
-                                       depth_dims);
+      static_cast<const U*>(TfLiteOpaqueTensorData(running_variance_input)),
+      depth_dims);
+  typename TTypes<T, 4>::Tensor y(
+      static_cast<T*>(TfLiteOpaqueTensorData(y_output)), x_dims);
+  typename TTypes<U>::Vec new_mean(
+      static_cast<U*>(TfLiteOpaqueTensorData(running_mean_output)), depth_dims);
+  typename TTypes<U>::Vec new_variance(
+      static_cast<U*>(TfLiteOpaqueTensorData(running_var_output)), depth_dims);
   typename TTypes<U>::Vec saved_batch_mean(
-      GetTensorData<U>(saved_batch_mean_output), depth_dims);
+      static_cast<U*>(TfLiteOpaqueTensorData(saved_batch_mean_output)),
+      depth_dims);
   typename TTypes<U>::Vec saved_batch_var(
-      GetTensorData<U>(saved_batch_var_output), depth_dims);
+      static_cast<U*>(TfLiteOpaqueTensorData(saved_batch_var_output)),
+      depth_dims);
 
   Eigen::DSizes<Eigen::Index, 2> rest_by_depth(rest_size, depth);
   Eigen::DSizes<Eigen::Index, 4> tensor_shape(batches, height, width, depth);
@@ -145,138 +159,227 @@ void FusedBarchNorm(TfLiteContext* context, TfLiteTensor* x_input,
 }  // namespace
 
 // Initializes FusedBatchNorm object from serialized parameters.
-void* Initialize(TfLiteContext* /*context*/, const char* /*buffer*/,
-                 size_t /*length*/) {
+void* Initialize(void* /*user_data*/, TfLiteOpaqueContext* /*context*/,
+                 const char* /*buffer*/, size_t /*length*/) {
   return nullptr;
 }
 
-void Free(TfLiteContext* /*context*/, void* /*buffer*/) {}
+void Free(void* /*user_data*/, TfLiteOpaqueContext* /*context*/,
+          void* /*buffer*/) {}
 
-TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
-  TF_LITE_ENSURE_EQ(context, tflite::NumInputs(node), 5);
-  TF_LITE_ENSURE_EQ(context, tflite::NumOutputs(node), 6);
+TfLiteStatus Prepare(void* /*user_data*/, TfLiteOpaqueContext* context,
+                     TfLiteOpaqueNode* node) {
+  if (TfLiteOpaqueNodeNumberOfInputs(node) != 5 ||
+      TfLiteOpaqueNodeNumberOfOutputs(node) != 6) {
+    return kTfLiteError;
+  }
 
-  TfLiteTensor* output = tflite::GetOutput(context, node, kOutputIndex);
-  TF_LITE_ENSURE(context, output != nullptr);
-  TfLiteTensor* batch_mean =
-      tflite::GetOutput(context, node, kOutputBatchMeanIndex);
-  TF_LITE_ENSURE(context, batch_mean != nullptr);
-  TfLiteTensor* batch_var =
-      tflite::GetOutput(context, node, kOutputBatchVarIndex);
-  TF_LITE_ENSURE(context, batch_var != nullptr);
-  TfLiteTensor* saved_mean =
-      tflite::GetOutput(context, node, kOutputSavedMeanIndex);
-  TF_LITE_ENSURE(context, saved_mean != nullptr);
-  TfLiteTensor* saved_var =
-      tflite::GetOutput(context, node, kOutputSavedVarIndex);
-  TF_LITE_ENSURE(context, saved_var != nullptr);
-  TfLiteTensor* dummy_reserve_space = tflite::GetOutput(context, node, 5);
-  TF_LITE_ENSURE(context, dummy_reserve_space != nullptr);
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputIndex);
+  TfLiteOpaqueTensor* batch_mean =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputBatchMeanIndex);
+  TfLiteOpaqueTensor* batch_var =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputBatchVarIndex);
+  TfLiteOpaqueTensor* saved_mean =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputSavedMeanIndex);
+  TfLiteOpaqueTensor* saved_var =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputSavedVarIndex);
+  TfLiteOpaqueTensor* dummy_reserve_space =
+      TfLiteOpaqueNodeGetOutput(context, node, 5);
+  if (output == nullptr || batch_mean == nullptr || batch_var == nullptr ||
+      saved_mean == nullptr || saved_var == nullptr ||
+      dummy_reserve_space == nullptr) {
+    return kTfLiteError;
+  }
 
-  const TfLiteTensor* input = tflite::GetInput(context, node, kInputIndex);
-  TF_LITE_ENSURE(context, input != nullptr);
-  const TfLiteTensor* scale = tflite::GetInput(context, node, kInputScaleIndex);
-  TF_LITE_ENSURE(context, scale != nullptr);
-  const TfLiteTensor* offset =
-      tflite::GetInput(context, node, kInputOffsetIndex);
-  TF_LITE_ENSURE(context, offset != nullptr);
-  const TfLiteTensor* estimated_mean =
-      tflite::GetInput(context, node, kInputEstimatedMeanIndex);
-  TF_LITE_ENSURE(context, estimated_mean != nullptr);
-  const TfLiteTensor* estimated_var =
-      tflite::GetInput(context, node, kInputEstimatedVarIndex);
-  TF_LITE_ENSURE(context, estimated_var != nullptr);
+  const TfLiteOpaqueTensor* input =
+      TfLiteOpaqueNodeGetInput(context, node, kInputIndex);
+  const TfLiteOpaqueTensor* scale =
+      TfLiteOpaqueNodeGetInput(context, node, kInputScaleIndex);
+  const TfLiteOpaqueTensor* offset =
+      TfLiteOpaqueNodeGetInput(context, node, kInputOffsetIndex);
+  const TfLiteOpaqueTensor* estimated_mean =
+      TfLiteOpaqueNodeGetInput(context, node, kInputEstimatedMeanIndex);
+  const TfLiteOpaqueTensor* estimated_var =
+      TfLiteOpaqueNodeGetInput(context, node, kInputEstimatedVarIndex);
+  if (input == nullptr || scale == nullptr || offset == nullptr ||
+      estimated_mean == nullptr || estimated_var == nullptr) {
+    return kTfLiteError;
+  }
 
-  TF_LITE_ENSURE_EQ(context, tflite::NumDimensions(input), 4);
-  TF_LITE_ENSURE_EQ(context, tflite::NumDimensions(scale), 1);
-  TF_LITE_ENSURE_EQ(context, tflite::NumDimensions(offset), 1);
-  TF_LITE_ENSURE_EQ(context, tflite::NumDimensions(estimated_mean), 1);
-  TF_LITE_ENSURE_EQ(context, tflite::NumDimensions(estimated_var), 1);
-  TF_LITE_ENSURE_EQ(context, input->type, kTfLiteFloat32);
-  TF_LITE_ENSURE_EQ(context, output->type, kTfLiteFloat32);
-  TF_LITE_ENSURE_EQ(context, scale->type, kTfLiteFloat32);
-  TF_LITE_ENSURE_EQ(context, offset->type, kTfLiteFloat32);
+  if (TfLiteOpaqueTensorNumDims(input) != 4 ||
+      TfLiteOpaqueTensorNumDims(scale) != 1 ||
+      TfLiteOpaqueTensorNumDims(offset) != 1 ||
+      TfLiteOpaqueTensorNumDims(estimated_mean) != 1 ||
+      TfLiteOpaqueTensorNumDims(estimated_var) != 1 ||
+      TfLiteOpaqueTensorType(input) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(output) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(scale) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(offset) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(estimated_mean) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(estimated_var) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(batch_mean) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(batch_var) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(saved_mean) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(saved_var) != kTfLiteFloat32) {
+    return kTfLiteError;
+  }
 
-  int batches = input->dims->data[0];
-  int height = input->dims->data[1];
-  int width = input->dims->data[2];
-  int depth = input->dims->data[3];
+  int batches = TfLiteOpaqueTensorDim(input, 0);
+  int height = TfLiteOpaqueTensorDim(input, 1);
+  int width = TfLiteOpaqueTensorDim(input, 2);
+  int depth = TfLiteOpaqueTensorDim(input, 3);
+  if (batches <= 0 || height <= 0 || width <= 0 || depth <= 0 ||
+      TfLiteOpaqueTensorDim(scale, 0) != depth ||
+      TfLiteOpaqueTensorDim(offset, 0) != depth ||
+      TfLiteOpaqueTensorDim(estimated_mean, 0) != depth ||
+      TfLiteOpaqueTensorDim(estimated_var, 0) != depth ||
+      static_cast<int64_t>(batches) * height >
+          std::numeric_limits<int>::max() / width ||
+      static_cast<int64_t>(batches) * height * width >
+          std::numeric_limits<int>::max() / depth) {
+    return kTfLiteError;
+  }
   TfLiteIntArray* output_size = TfLiteIntArrayCreate(4);
   output_size->data[0] = batches;
   output_size->data[1] = height;
   output_size->data[2] = width;
   output_size->data[3] = depth;
-  if (context->ResizeTensor(context, output, output_size) != kTfLiteOk) {
+  if (TfLiteOpaqueContextResizeTensor(context, output, output_size) !=
+      kTfLiteOk) {
     return kTfLiteError;
   }
   TfLiteIntArray* batch_mean_size = TfLiteIntArrayCreate(1);
   batch_mean_size->data[0] = depth;
-  if (context->ResizeTensor(context, batch_mean, batch_mean_size) !=
+  if (TfLiteOpaqueContextResizeTensor(context, batch_mean, batch_mean_size) !=
       kTfLiteOk) {
     return kTfLiteError;
   }
   TfLiteIntArray* batch_var_size = TfLiteIntArrayCreate(1);
   batch_var_size->data[0] = depth;
-  if (context->ResizeTensor(context, batch_var, batch_var_size) != kTfLiteOk) {
+  if (TfLiteOpaqueContextResizeTensor(context, batch_var, batch_var_size) !=
+      kTfLiteOk) {
     return kTfLiteError;
   }
   TfLiteIntArray* saved_mean_size = TfLiteIntArrayCreate(1);
   saved_mean_size->data[0] = depth;
-  if (context->ResizeTensor(context, saved_mean, saved_mean_size) !=
+  if (TfLiteOpaqueContextResizeTensor(context, saved_mean, saved_mean_size) !=
       kTfLiteOk) {
     return kTfLiteError;
   }
   TfLiteIntArray* saved_var_size = TfLiteIntArrayCreate(1);
   saved_var_size->data[0] = depth;
-  if (context->ResizeTensor(context, saved_var, saved_var_size) != kTfLiteOk) {
+  if (TfLiteOpaqueContextResizeTensor(context, saved_var, saved_var_size) !=
+      kTfLiteOk) {
     return kTfLiteError;
   }
   TfLiteIntArray* dummy_reserve_size = TfLiteIntArrayCreate(1);
   dummy_reserve_size->data[0] = 1;
-  if (context->ResizeTensor(context, dummy_reserve_space, dummy_reserve_size) !=
-      kTfLiteOk) {
+  if (TfLiteOpaqueContextResizeTensor(context, dummy_reserve_space,
+                                      dummy_reserve_size) != kTfLiteOk) {
     return kTfLiteError;
   }
 
   return kTfLiteOk;
 }
 
-TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
-  const TfLiteTensor* input = tflite::GetInput(context, node, kInputIndex);
-  TF_LITE_ENSURE(context, input != nullptr);
-  const TfLiteTensor* scale = tflite::GetInput(context, node, kInputScaleIndex);
-  TF_LITE_ENSURE(context, scale != nullptr);
-  const TfLiteTensor* offset =
-      tflite::GetInput(context, node, kInputOffsetIndex);
-  TF_LITE_ENSURE(context, offset != nullptr);
-  const TfLiteTensor* estimated_mean =
-      tflite::GetInput(context, node, kInputEstimatedMeanIndex);
-  TF_LITE_ENSURE(context, estimated_mean != nullptr);
-  const TfLiteTensor* estimated_var =
-      tflite::GetInput(context, node, kInputEstimatedVarIndex);
-  TF_LITE_ENSURE(context, estimated_var != nullptr);
+TfLiteStatus Eval(void* /*user_data*/, TfLiteOpaqueContext* context,
+                  TfLiteOpaqueNode* node) {
+  const TfLiteOpaqueTensor* input =
+      TfLiteOpaqueNodeGetInput(context, node, kInputIndex);
+  const TfLiteOpaqueTensor* scale =
+      TfLiteOpaqueNodeGetInput(context, node, kInputScaleIndex);
+  const TfLiteOpaqueTensor* offset =
+      TfLiteOpaqueNodeGetInput(context, node, kInputOffsetIndex);
+  const TfLiteOpaqueTensor* estimated_mean =
+      TfLiteOpaqueNodeGetInput(context, node, kInputEstimatedMeanIndex);
+  const TfLiteOpaqueTensor* estimated_var =
+      TfLiteOpaqueNodeGetInput(context, node, kInputEstimatedVarIndex);
+  if (input == nullptr || scale == nullptr || offset == nullptr ||
+      estimated_mean == nullptr || estimated_var == nullptr) {
+    return kTfLiteError;
+  }
 
-  TfLiteTensor* output = tflite::GetOutput(context, node, kOutputIndex);
-  TF_LITE_ENSURE(context, output != nullptr);
-  TfLiteTensor* batch_mean =
-      tflite::GetOutput(context, node, kOutputBatchMeanIndex);
-  TF_LITE_ENSURE(context, batch_mean != nullptr);
-  TfLiteTensor* batch_var =
-      tflite::GetOutput(context, node, kOutputBatchVarIndex);
-  TF_LITE_ENSURE(context, batch_var != nullptr);
-  TfLiteTensor* saved_mean =
-      tflite::GetOutput(context, node, kOutputSavedMeanIndex);
-  TF_LITE_ENSURE(context, saved_mean != nullptr);
-  TfLiteTensor* saved_var =
-      tflite::GetOutput(context, node, kOutputSavedVarIndex);
-  TF_LITE_ENSURE(context, saved_var != nullptr);
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputIndex);
+  TfLiteOpaqueTensor* batch_mean =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputBatchMeanIndex);
+  TfLiteOpaqueTensor* batch_var =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputBatchVarIndex);
+  TfLiteOpaqueTensor* saved_mean =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputSavedMeanIndex);
+  TfLiteOpaqueTensor* saved_var =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputSavedVarIndex);
+  if (output == nullptr || batch_mean == nullptr || batch_var == nullptr ||
+      saved_mean == nullptr || saved_var == nullptr ||
+      TfLiteOpaqueTensorNumDims(input) != 4 ||
+      TfLiteOpaqueTensorNumDims(output) != 4 ||
+      TfLiteOpaqueTensorNumDims(scale) != 1 ||
+      TfLiteOpaqueTensorNumDims(offset) != 1 ||
+      TfLiteOpaqueTensorNumDims(estimated_mean) != 1 ||
+      TfLiteOpaqueTensorNumDims(estimated_var) != 1 ||
+      TfLiteOpaqueTensorNumDims(batch_mean) != 1 ||
+      TfLiteOpaqueTensorNumDims(batch_var) != 1 ||
+      TfLiteOpaqueTensorNumDims(saved_mean) != 1 ||
+      TfLiteOpaqueTensorNumDims(saved_var) != 1) {
+    return kTfLiteError;
+  }
+
+  const int batches = TfLiteOpaqueTensorDim(input, 0);
+  const int height = TfLiteOpaqueTensorDim(input, 1);
+  const int width = TfLiteOpaqueTensorDim(input, 2);
+  const int depth = TfLiteOpaqueTensorDim(input, 3);
+  if (batches <= 0 || height <= 0 || width <= 0 || depth <= 0 ||
+      TfLiteOpaqueTensorDim(output, 0) != batches ||
+      TfLiteOpaqueTensorDim(output, 1) != height ||
+      TfLiteOpaqueTensorDim(output, 2) != width ||
+      TfLiteOpaqueTensorDim(output, 3) != depth ||
+      TfLiteOpaqueTensorDim(scale, 0) != depth ||
+      TfLiteOpaqueTensorDim(offset, 0) != depth ||
+      TfLiteOpaqueTensorDim(estimated_mean, 0) != depth ||
+      TfLiteOpaqueTensorDim(estimated_var, 0) != depth ||
+      TfLiteOpaqueTensorDim(batch_mean, 0) != depth ||
+      TfLiteOpaqueTensorDim(batch_var, 0) != depth ||
+      TfLiteOpaqueTensorDim(saved_mean, 0) != depth ||
+      TfLiteOpaqueTensorDim(saved_var, 0) != depth ||
+      static_cast<int64_t>(batches) * height >
+          std::numeric_limits<int>::max() / width ||
+      static_cast<int64_t>(batches) * height * width >
+          std::numeric_limits<int>::max() / depth) {
+    return kTfLiteError;
+  }
+
+  const size_t x_elements =
+      static_cast<size_t>(batches) * height * width * depth;
+  const size_t depth_elements = static_cast<size_t>(depth);
+  if (TfLiteOpaqueTensorData(input) == nullptr ||
+      TfLiteOpaqueTensorData(scale) == nullptr ||
+      TfLiteOpaqueTensorData(offset) == nullptr ||
+      TfLiteOpaqueTensorData(estimated_mean) == nullptr ||
+      TfLiteOpaqueTensorData(estimated_var) == nullptr ||
+      TfLiteOpaqueTensorData(output) == nullptr ||
+      TfLiteOpaqueTensorData(batch_mean) == nullptr ||
+      TfLiteOpaqueTensorData(batch_var) == nullptr ||
+      TfLiteOpaqueTensorData(saved_mean) == nullptr ||
+      TfLiteOpaqueTensorData(saved_var) == nullptr ||
+      TfLiteOpaqueTensorByteSize(input) / sizeof(float) < x_elements ||
+      TfLiteOpaqueTensorByteSize(output) / sizeof(float) < x_elements ||
+      TfLiteOpaqueTensorByteSize(scale) / sizeof(float) < depth_elements ||
+      TfLiteOpaqueTensorByteSize(offset) / sizeof(float) < depth_elements ||
+      TfLiteOpaqueTensorByteSize(estimated_mean) / sizeof(float) <
+          depth_elements ||
+      TfLiteOpaqueTensorByteSize(estimated_var) / sizeof(float) <
+          depth_elements ||
+      TfLiteOpaqueTensorByteSize(batch_mean) / sizeof(float) < depth_elements ||
+      TfLiteOpaqueTensorByteSize(batch_var) / sizeof(float) < depth_elements ||
+      TfLiteOpaqueTensorByteSize(saved_mean) / sizeof(float) < depth_elements ||
+      TfLiteOpaqueTensorByteSize(saved_var) / sizeof(float) < depth_elements) {
+    return kTfLiteError;
+  }
 
   FusedBarchNorm<float, float>(
-      context, const_cast<TfLiteTensor*>(input),
-      const_cast<TfLiteTensor*>(scale), const_cast<TfLiteTensor*>(offset),
-      const_cast<TfLiteTensor*>(estimated_mean),
-      const_cast<TfLiteTensor*>(estimated_var), output, batch_mean, batch_var,
-      saved_mean, saved_var, /*exponential_avg_factor=*/0.001f,
+      input, scale, offset, estimated_mean, estimated_var, output, batch_mean,
+      batch_var, saved_mean, saved_var, /*exponential_avg_factor=*/0.001f,
       /*epsilon=*/0.001f);
 
   return kTfLiteOk;
@@ -284,9 +387,18 @@ TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
 }  // namespace vision::batch_norm
 
 TfLiteRegistration* Register_FusedBatchNorm() {
-  static TfLiteRegistration r = {
-      vision::batch_norm::Initialize, vision::batch_norm::Free,
-      vision::batch_norm::Prepare, vision::batch_norm::Eval};
+  static TfLiteRegistration r = []() {
+    TfLiteRegistration reg = {};
+    TfLiteOperator* op = TfLiteOperatorCreate(kTfLiteBuiltinCustom,
+                                              "FusedBatchNormV3", /*version=*/1,
+                                              /*user_data=*/nullptr);
+    TfLiteOperatorSetInitWithData(op, vision::batch_norm::Initialize);
+    TfLiteOperatorSetFreeWithData(op, vision::batch_norm::Free);
+    TfLiteOperatorSetPrepareWithData(op, vision::batch_norm::Prepare);
+    TfLiteOperatorSetInvokeWithData(op, vision::batch_norm::Eval);
+    reg.registration_external = op;
+    return reg;
+  }();
   return &r;
 }
 

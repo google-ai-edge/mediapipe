@@ -13,6 +13,7 @@
 # limitations under the License.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -25,10 +26,18 @@ cc_library(
     deps =
         [
             "@eigen//:eigen3",
-            "@litert//tflite:framework",
-            "@litert//tflite/c:common",
-            "@litert//tflite/core/c:private_common",
-            "@litert//tflite/kernels:kernel_util",
-            "@litert//tflite/kernels/internal:tensor",
+            "@litert//litert/tflite_support/op_resolver:tflite_opaque_c_api",
         ],
+)
+
+cc_test(
+    name = "fused_batch_norm_test",
+    srcs = ["fused_batch_norm_test.cc"],
+    deps = [
+        ":fused_batch_norm",
+        "//mediapipe/framework/port:gtest_main",
+        "@litert//tflite/c:c_api_types",
+        "@litert//tflite/kernels:test_util",
+        "@litert//tflite/schema:schema_fbs",
+    ],
 )

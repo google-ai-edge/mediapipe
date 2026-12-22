@@ -14,15 +14,24 @@
 
 #include "mediapipe/util/tflite/operations/landmarks_to_transform_matrix.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
 #include <vector>
 
+#include "flatbuffers/flexbuffers.h"  // from @flatbuffers
+#include "tflite/builtin_ops.h"       // from @litert
+#include "tflite/c/c_api_opaque.h"    // from @litert
+#include "tflite/c/c_api_types.h"     // from @litert
+#include "tflite/c/common.h"          // from @litert
 #include "tflite/delegates/gpu/common/mediapipe/landmarks_to_transform_matrix.h"  // from @litert
 #include "tflite/delegates/gpu/common/types.h"      // from @litert
 #include "tflite/kernels/internal/common.h"         // from @litert
 #include "tflite/kernels/internal/compatibility.h"  // from @litert
-#include "tflite/kernels/internal/tensor.h"         // from @litert
-#include "tflite/kernels/padding.h"                 // from @litert
-#include "tflite/schema/schema_generated.h"         // from @litert
+#include "tflite/kernels/internal/runtime_shape.h"  // from @litert
 
 using ::tflite::gpu::BHWC;
 using ::tflite::gpu::float2;
@@ -32,13 +41,6 @@ using ::tflite::gpu::int3;
 using ::tflite::gpu::LandmarksToTransformMatrixV1Attributes;
 using ::tflite::gpu::LandmarksToTransformMatrixV2Attributes;
 
-using ::tflite::GetInput;
-using ::tflite::GetOutput;
-using ::tflite::GetTensorData;
-using ::tflite::GetTensorShape;
-using ::tflite::NumDimensions;
-using ::tflite::NumInputs;
-using ::tflite::NumOutputs;
 using ::tflite::RuntimeShape;
 
 namespace mediapipe {
@@ -49,18 +51,42 @@ constexpr int kDataInputTensor = 0;
 constexpr int kOutputTensor = 0;
 constexpr int3 kTensformMatrixShape(1, 4, 4);
 
+RuntimeShape GetOpaqueTensorShape(const TfLiteOpaqueTensor* tensor) {
+  const int num_dims = TfLiteOpaqueTensorNumDims(tensor);
+  if (num_dims < 0) {
+    return RuntimeShape();
+  }
+  RuntimeShape shape(num_dims);
+  for (int i = 0; i < num_dims; ++i) {
+    shape.SetDim(i, TfLiteOpaqueTensorDim(tensor, i));
+  }
+  return shape;
+}
+
+bool CheckedIntFlatSize(const RuntimeShape& shape, int* flat_size) {
+  size_t size = 0;
+  if (!shape.CheckedFlatSize(size) ||
+      size > static_cast<size_t>(std::numeric_limits<int>::max())) {
+    return false;
+  }
+  *flat_size = static_cast<int>(size);
+  return true;
+}
+
 float2 Read3DLandmarkXY(const float* data, int idx) {
+  const size_t base = static_cast<size_t>(idx) * 3;
   float2 result;
-  result.x = data[idx * 3];
-  result.y = data[idx * 3 + 1];
+  result.x = data[base];
+  result.y = data[base + 1];
   return result;
 }
 
 float3 Read3DLandmarkXYZ(const float* data, int idx) {
+  const size_t base = static_cast<size_t>(idx) * 3;
   float3 result;
-  result.x = data[idx * 3];
-  result.y = data[idx * 3 + 1];
-  result.z = data[idx * 3 + 2];
+  result.x = data[base];
+  result.y = data[base + 1];
+  result.z = data[base + 2];
   return result;
 }
 
@@ -217,105 +243,150 @@ inline void LandmarksToTransformMatrixV1(
   output_data[15] = 1.0;
 }
 
-TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
-  TF_LITE_ENSURE_EQ(context, NumInputs(node), 1);
-  TF_LITE_ENSURE_EQ(context, NumOutputs(node), 1);
-  const TfLiteTensor* input = GetInput(context, node, kDataInputTensor);
-  TF_LITE_ENSURE(context, input != nullptr);
-  TfLiteTensor* output = GetOutput(context, node, kOutputTensor);
-  TF_LITE_ENSURE(context, output != nullptr);
+TfLiteStatus Prepare(void* /*user_data*/, TfLiteOpaqueContext* context,
+                     TfLiteOpaqueNode* node) {
+  if (TfLiteOpaqueNodeNumberOfInputs(node) != 1 ||
+      TfLiteOpaqueNodeNumberOfOutputs(node) != 1) {
+    return kTfLiteError;
+  }
+  const TfLiteOpaqueTensor* input =
+      TfLiteOpaqueNodeGetInput(context, node, kDataInputTensor);
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputTensor);
+  if (input == nullptr || output == nullptr) {
+    return kTfLiteError;
+  }
 
-  TF_LITE_ENSURE_EQ(context, NumDimensions(input), 4);
-  TF_LITE_ENSURE_EQ(context, input->type, kTfLiteFloat32);
-  TF_LITE_ENSURE_EQ(context, output->type, kTfLiteFloat32);
+  if (TfLiteOpaqueTensorNumDims(input) != 4 ||
+      TfLiteOpaqueTensorType(input) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(output) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorDim(input, 0) != 1 ||
+      TfLiteOpaqueTensorDim(input, 1) != 1 ||
+      TfLiteOpaqueTensorDim(input, 2) != 1 ||
+      TfLiteOpaqueTensorDim(input, 3) < 3) {
+    return kTfLiteError;
+  }
 
   TfLiteIntArray* output_size = TfLiteIntArrayCreate(3);
   output_size->data[0] = kTensformMatrixShape.x;
   output_size->data[1] = kTensformMatrixShape.y;
   output_size->data[2] = kTensformMatrixShape.z;
 
-  return context->ResizeTensor(context, output, output_size);
+  return TfLiteOpaqueContextResizeTensor(context, output, output_size);
 }
 
-TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
+TfLiteStatus Eval(void* /*user_data*/, TfLiteOpaqueContext* context,
+                  TfLiteOpaqueNode* node) {
+  const void* init_data = nullptr;
+  int init_data_size = 0;
+  if (TfLiteOpaqueNodeGetCustomInitialData(node, &init_data, &init_data_size) !=
+          kTfLiteOk ||
+      init_data == nullptr || init_data_size <= 0 ||
+      !flexbuffers::VerifyBuffer(static_cast<const uint8_t*>(init_data),
+                                 static_cast<size_t>(init_data_size))) {
+    TfLiteOpaqueContextReportError(
+        context, "Invalid or missing custom_options FlexBuffer.");
+    return kTfLiteError;
+  }
   LandmarksToTransformMatrixV1Attributes op_params;
   BHWC output_shape;
   auto status = tflite::gpu::ParseLandmarksToTransformMatrixV1Attributes(
-      node->custom_initial_data, node->custom_initial_data_size, &op_params,
-      &output_shape);
+      init_data, init_data_size, &op_params, &output_shape);
   if (!status.ok()) {
-    context->ReportError(context, status.message().data());
+    TfLiteOpaqueContextReportError(context, "%.*s",
+                                   static_cast<int>(status.message().size()),
+                                   status.message().data());
     return kTfLiteError;
   }
 
   if (op_params.bbox_size_multiplier == 0) {
-    context->ReportError(context, "Incorrect bbox_size_multiplier: %d",
-                         op_params.bbox_size_multiplier);
+    TfLiteOpaqueContextReportError(context,
+                                   "Incorrect bbox_size_multiplier: %f",
+                                   op_params.bbox_size_multiplier);
     return kTfLiteError;
   }
 
   if (op_params.dimensions != 3) {
-    context->ReportError(context, "Incorrect dimensions: %d",
-                         op_params.dimensions);
+    TfLiteOpaqueContextReportError(context, "Incorrect dimensions: %d",
+                                   op_params.dimensions);
     return kTfLiteError;
   }
 
   if (op_params.input_hw.h <= 0 || op_params.input_hw.w <= 0) {
-    context->ReportError(context, "Incorrect input_hw: h = %d w = %d",
-                         op_params.input_hw.h, op_params.input_hw.w);
+    TfLiteOpaqueContextReportError(context, "Incorrect input_hw: h = %d w = %d",
+                                   op_params.input_hw.h, op_params.input_hw.w);
     return kTfLiteError;
   }
 
   if (op_params.output_hw.h <= 0 || op_params.output_hw.w <= 0) {
-    context->ReportError(context, "Incorrect output_hw: h = %d w = %d",
-                         op_params.output_hw.h, op_params.output_hw.w);
+    TfLiteOpaqueContextReportError(
+        context, "Incorrect output_hw: h = %d w = %d", op_params.output_hw.h,
+        op_params.output_hw.w);
     return kTfLiteError;
   }
 
   if (op_params.landmarks_range <= 0) {
-    context->ReportError(context, "Incorrect landmarks_range: %d",
-                         op_params.landmarks_range);
+    TfLiteOpaqueContextReportError(context, "Incorrect landmarks_range: %d",
+                                   op_params.landmarks_range);
     return kTfLiteError;
   }
 
-  if (op_params.left_rotation_idx < 0) {
-    context->ReportError(context, "Incorrect left_rotation_idx: %d",
-                         op_params.left_rotation_idx);
+  const TfLiteOpaqueTensor* input0 =
+      TfLiteOpaqueNodeGetInput(context, node, kDataInputTensor);
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputTensor);
+  if (input0 == nullptr || output == nullptr ||
+      TfLiteOpaqueTensorNumDims(input0) != 4 ||
+      TfLiteOpaqueTensorDim(input0, 0) != 1 ||
+      TfLiteOpaqueTensorDim(input0, 1) != 1 ||
+      TfLiteOpaqueTensorDim(input0, 2) != 1 ||
+      TfLiteOpaqueTensorDim(input0, 3) < 3 ||
+      TfLiteOpaqueTensorData(input0) == nullptr ||
+      TfLiteOpaqueTensorData(output) == nullptr ||
+      TfLiteOpaqueTensorByteSize(input0) / sizeof(float) <
+          static_cast<size_t>(TfLiteOpaqueTensorDim(input0, 3)) ||
+      TfLiteOpaqueTensorByteSize(output) < 16 * sizeof(float)) {
+    return kTfLiteError;
+  }
+  const int num_landmarks = TfLiteOpaqueTensorDim(input0, 3) / 3;
+
+  if (op_params.left_rotation_idx < 0 ||
+      op_params.left_rotation_idx >= num_landmarks) {
+    TfLiteOpaqueContextReportError(context, "Incorrect left_rotation_idx: %d",
+                                   op_params.left_rotation_idx);
     return kTfLiteError;
   }
 
-  if (op_params.right_rotation_idx < 0) {
-    context->ReportError(context, "Incorrect right_rotation_idx: %d",
-                         op_params.right_rotation_idx);
+  if (op_params.right_rotation_idx < 0 ||
+      op_params.right_rotation_idx >= num_landmarks) {
+    TfLiteOpaqueContextReportError(context, "Incorrect right_rotation_idx: %d",
+                                   op_params.right_rotation_idx);
     return kTfLiteError;
   }
 
   if (op_params.subset.empty()) {
-    context->ReportError(context, "Subset parameter is empty");
+    TfLiteOpaqueContextReportError(context, "Subset parameter is empty");
     return kTfLiteError;
   }
 
   int counter = 0;
   for (auto& val : op_params.subset) {
     for (int i = 0; i < 2; i++) {
-      if (val[i] < 0) {
-        context->ReportError(context,
-                             "Incorrect subset value: index = %d, value = %d",
-                             counter, val[i]);
+      if (val[i] < 0 || val[i] >= num_landmarks) {
+        TfLiteOpaqueContextReportError(
+            context, "Incorrect subset value: index = %d, value = %d", counter,
+            val[i]);
         return kTfLiteError;
       }
       counter++;
     }
   }
 
-  const TfLiteTensor* input0 = GetInput(context, node, kDataInputTensor);
-  TF_LITE_ENSURE(context, input0 != nullptr);
-  TfLiteTensor* output = GetOutput(context, node, kOutputTensor);
-  TF_LITE_ENSURE(context, output != nullptr);
-
   LandmarksToTransformMatrixV1(
-      op_params, GetTensorShape(input0), GetTensorData<float>(input0),
-      GetTensorShape(output), GetTensorData<float>(output));
+      op_params, GetOpaqueTensorShape(input0),
+      static_cast<const float*>(TfLiteOpaqueTensorData(input0)),
+      GetOpaqueTensorShape(output),
+      static_cast<float*>(TfLiteOpaqueTensorData(output)));
   return kTfLiteOk;
 }
 }  // namespace v1
@@ -431,92 +502,150 @@ inline void LandmarksToTransformMatrixV2(
   // clang-format on
 }
 
-TfLiteStatus Prepare(TfLiteContext* context, TfLiteNode* node) {
-  TF_LITE_ENSURE_EQ(context, NumInputs(node), 1);
-  TF_LITE_ENSURE_EQ(context, NumOutputs(node), 1);
-  const TfLiteTensor* input = GetInput(context, node, kDataInputTensor);
-  TF_LITE_ENSURE(context, input != nullptr);
-  TfLiteTensor* output = GetOutput(context, node, kOutputTensor);
-  TF_LITE_ENSURE(context, output != nullptr);
+TfLiteStatus Prepare(void* /*user_data*/, TfLiteOpaqueContext* context,
+                     TfLiteOpaqueNode* node) {
+  if (TfLiteOpaqueNodeNumberOfInputs(node) != 1 ||
+      TfLiteOpaqueNodeNumberOfOutputs(node) != 1) {
+    return kTfLiteError;
+  }
+  const TfLiteOpaqueTensor* input =
+      TfLiteOpaqueNodeGetInput(context, node, kDataInputTensor);
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputTensor);
+  if (input == nullptr || output == nullptr) {
+    return kTfLiteError;
+  }
 
-  TF_LITE_ENSURE_EQ(context, NumDimensions(input), 3);
-  TF_LITE_ENSURE_EQ(context, input->type, kTfLiteFloat32);
-  TF_LITE_ENSURE_EQ(context, output->type, kTfLiteFloat32);
+  if (TfLiteOpaqueTensorNumDims(input) != 3 ||
+      TfLiteOpaqueTensorType(input) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorType(output) != kTfLiteFloat32 ||
+      TfLiteOpaqueTensorDim(input, 0) != 1 ||
+      TfLiteOpaqueTensorDim(input, 1) <= 0 ||
+      TfLiteOpaqueTensorDim(input, 1) > std::numeric_limits<int>::max() / 3 ||
+      TfLiteOpaqueTensorDim(input, 2) < 3) {
+    return kTfLiteError;
+  }
+  int input_flat_size = 0;
+  if (!CheckedIntFlatSize(GetOpaqueTensorShape(input), &input_flat_size)) {
+    return kTfLiteError;
+  }
 
   TfLiteIntArray* output_size = TfLiteIntArrayCreate(3);
   output_size->data[0] = kTensformMatrixShape.x;
   output_size->data[1] = kTensformMatrixShape.y;
   output_size->data[2] = kTensformMatrixShape.z;
 
-  return context->ResizeTensor(context, output, output_size);
+  return TfLiteOpaqueContextResizeTensor(context, output, output_size);
 }
 
-TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
+TfLiteStatus Eval(void* /*user_data*/, TfLiteOpaqueContext* context,
+                  TfLiteOpaqueNode* node) {
+  const void* init_data = nullptr;
+  int init_data_size = 0;
+  if (TfLiteOpaqueNodeGetCustomInitialData(node, &init_data, &init_data_size) !=
+          kTfLiteOk ||
+      init_data == nullptr || init_data_size <= 0 ||
+      !flexbuffers::VerifyBuffer(static_cast<const uint8_t*>(init_data),
+                                 static_cast<size_t>(init_data_size))) {
+    TfLiteOpaqueContextReportError(
+        context, "Invalid or missing custom_options FlexBuffer.");
+    return kTfLiteError;
+  }
   LandmarksToTransformMatrixV2Attributes op_params;
   BHWC output_shape;
   auto status = tflite::gpu::ParseLandmarksToTransformMatrixV2Attributes(
-      node->custom_initial_data, node->custom_initial_data_size, &op_params,
-      &output_shape);
+      init_data, init_data_size, &op_params, &output_shape);
   if (!status.ok()) {
-    context->ReportError(context, status.message().data());
+    TfLiteOpaqueContextReportError(context, "%.*s",
+                                   static_cast<int>(status.message().size()),
+                                   status.message().data());
     return kTfLiteError;
   }
 
-  if (op_params.left_rotation_idx < 0) {
-    context->ReportError(context, "Incorrect left_rotation_idx: %d",
-                         op_params.left_rotation_idx);
+  const TfLiteOpaqueTensor* input0 =
+      TfLiteOpaqueNodeGetInput(context, node, kDataInputTensor);
+  TfLiteOpaqueTensor* output =
+      TfLiteOpaqueNodeGetOutput(context, node, kOutputTensor);
+  if (input0 == nullptr || output == nullptr ||
+      TfLiteOpaqueTensorNumDims(input0) != 3 ||
+      TfLiteOpaqueTensorDim(input0, 0) != 1 ||
+      TfLiteOpaqueTensorDim(input0, 1) <= 0 ||
+      TfLiteOpaqueTensorDim(input0, 1) > std::numeric_limits<int>::max() / 3 ||
+      TfLiteOpaqueTensorDim(input0, 2) < 3 ||
+      TfLiteOpaqueTensorData(input0) == nullptr ||
+      TfLiteOpaqueTensorData(output) == nullptr ||
+      TfLiteOpaqueTensorByteSize(output) < 16 * sizeof(float)) {
+    return kTfLiteError;
+  }
+  int input0_flat_size = 0;
+  if (!CheckedIntFlatSize(GetOpaqueTensorShape(input0), &input0_flat_size) ||
+      TfLiteOpaqueTensorByteSize(input0) / sizeof(float) <
+          static_cast<size_t>(input0_flat_size)) {
+    return kTfLiteError;
+  }
+  const int num_landmarks = TfLiteOpaqueTensorDim(input0, 1);
+
+  if (op_params.left_rotation_idx < 0 ||
+      op_params.left_rotation_idx >= num_landmarks) {
+    TfLiteOpaqueContextReportError(context, "Incorrect left_rotation_idx: %d",
+                                   op_params.left_rotation_idx);
     return kTfLiteError;
   }
 
-  if (op_params.right_rotation_idx < 0) {
-    context->ReportError(context, "Incorrect right_rotation_idx: %d",
-                         op_params.right_rotation_idx);
+  if (op_params.right_rotation_idx < 0 ||
+      op_params.right_rotation_idx >= num_landmarks) {
+    TfLiteOpaqueContextReportError(context, "Incorrect right_rotation_idx: %d",
+                                   op_params.right_rotation_idx);
     return kTfLiteError;
   }
 
   if (op_params.output_height <= 0) {
-    context->ReportError(context, "Incorrect output_height: %d",
-                         op_params.output_height);
+    TfLiteOpaqueContextReportError(context, "Incorrect output_height: %d",
+                                   op_params.output_height);
     return kTfLiteError;
   }
 
   if (op_params.output_width <= 0) {
-    context->ReportError(context, "Incorrect output_width: %d",
-                         op_params.output_width);
+    TfLiteOpaqueContextReportError(context, "Incorrect output_width: %d",
+                                   op_params.output_width);
     return kTfLiteError;
   }
 
   if (op_params.scale_x <= 0) {
-    context->ReportError(context, "Incorrect scale_x: %d", op_params.scale_x);
+    TfLiteOpaqueContextReportError(context, "Incorrect scale_x: %f",
+                                   op_params.scale_x);
     return kTfLiteError;
   }
 
   if (op_params.scale_y <= 0) {
-    context->ReportError(context, "Incorrect scale_y: %d", op_params.scale_y);
+    TfLiteOpaqueContextReportError(context, "Incorrect scale_y: %f",
+                                   op_params.scale_y);
+    return kTfLiteError;
+  }
+
+  if (op_params.subset_idxs.empty()) {
+    TfLiteOpaqueContextReportError(context, "Subset parameter is empty");
     return kTfLiteError;
   }
 
   int counter = 0;
   for (auto& val : op_params.subset_idxs) {
     for (int i = 0; i < 2; i++) {
-      if (val[i] < 0) {
-        context->ReportError(context,
-                             "Incorrect subset value: index = %d, value = %d",
-                             counter, val[i]);
+      if (val[i] < 0 || val[i] >= num_landmarks) {
+        TfLiteOpaqueContextReportError(
+            context, "Incorrect subset value: index = %d, value = %d", counter,
+            val[i]);
         return kTfLiteError;
       }
       counter++;
     }
   }
 
-  const TfLiteTensor* input0 = GetInput(context, node, kDataInputTensor);
-  TF_LITE_ENSURE(context, input0 != nullptr);
-  TfLiteTensor* output = GetOutput(context, node, kOutputTensor);
-  TF_LITE_ENSURE(context, output != nullptr);
-
   LandmarksToTransformMatrixV2(
-      op_params, GetTensorShape(input0), GetTensorData<float>(input0),
-      GetTensorShape(output), GetTensorData<float>(output));
+      op_params, GetOpaqueTensorShape(input0),
+      static_cast<const float*>(TfLiteOpaqueTensorData(input0)),
+      GetOpaqueTensorShape(output),
+      static_cast<float*>(TfLiteOpaqueTensorData(output)));
   return kTfLiteOk;
 }
 
@@ -525,29 +654,29 @@ TfLiteStatus Eval(TfLiteContext* context, TfLiteNode* node) {
 }  // namespace
 
 TfLiteRegistration* RegisterLandmarksToTransformMatrixV1() {
-  static TfLiteRegistration reg = {
-      /*.init=*/nullptr,
-      /*.free=*/nullptr,
-      /*.prepare=*/v1::Prepare,
-      /*.invoke=*/v1::Eval,
-      /*.profiling_string=*/nullptr,
-      /*.builtin_code=*/tflite::BuiltinOperator_CUSTOM,
-      /*.custom_name=*/"Landmarks2TransformMatrix",
-      /*.version=*/1,
-  };
+  static TfLiteRegistration reg = []() {
+    TfLiteRegistration r = {};
+    TfLiteOperator* op =
+        TfLiteOperatorCreate(kTfLiteBuiltinCustom, "Landmarks2TransformMatrix",
+                             /*version=*/1, /*user_data=*/nullptr);
+    TfLiteOperatorSetPrepareWithData(op, v1::Prepare);
+    TfLiteOperatorSetInvokeWithData(op, v1::Eval);
+    r.registration_external = op;
+    return r;
+  }();
   return &reg;
 }
 TfLiteRegistration* RegisterLandmarksToTransformMatrixV2() {
-  static TfLiteRegistration reg = {
-      /*.init=*/nullptr,
-      /*.free=*/nullptr,
-      /*.prepare=*/v2::Prepare,
-      /*.invoke=*/v2::Eval,
-      /*.profiling_string=*/nullptr,
-      /*.builtin_code=*/tflite::BuiltinOperator_CUSTOM,
-      /*.custom_name=*/"Landmarks2TransformMatrix",
-      /*.version=*/2,
-  };
+  static TfLiteRegistration reg = []() {
+    TfLiteRegistration r = {};
+    TfLiteOperator* op =
+        TfLiteOperatorCreate(kTfLiteBuiltinCustom, "Landmarks2TransformMatrix",
+                             /*version=*/2, /*user_data=*/nullptr);
+    TfLiteOperatorSetPrepareWithData(op, v2::Prepare);
+    TfLiteOperatorSetInvokeWithData(op, v2::Eval);
+    r.registration_external = op;
+    return r;
+  }();
   return &reg;
 }
 
