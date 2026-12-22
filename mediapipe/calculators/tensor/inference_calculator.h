@@ -32,6 +32,9 @@
 #include "mediapipe/framework/api2/node.h"
 #include "mediapipe/framework/api2/packet.h"
 #include "mediapipe/framework/api2/port.h"
+#if defined(LITERT_DYNAMIC_RUNTIME)
+#include "mediapipe/framework/api3/any.h"
+#endif  // defined(LITERT_DYNAMIC_RUNTIME)
 #include "mediapipe/framework/api3/contract.h"
 #include "mediapipe/framework/api3/node.h"
 #include "mediapipe/framework/calculator_framework.h"
@@ -39,7 +42,9 @@
 #include "mediapipe/framework/resources.h"
 #include "mediapipe/util/tflite/tflite_model_loader.h"
 #include "tflite/core/api/op_resolver.h"  // from @litert
-#include "tflite/kernels/register.h"      // from @litert
+#if !defined(LITERT_DYNAMIC_RUNTIME)
+#include "tflite/kernels/register.h"  // from @litert
+#endif                                // !defined(LITERT_DYNAMIC_RUNTIME)
 
 namespace mediapipe {
 
@@ -62,8 +67,12 @@ struct InferenceNode : Node<"InferenceCalculator"> {
     // Deprecated. Prefer to use "OP_RESOLVER" input side packet instead.
     // TODO: Removes the "CUSTOM_OP_RESOLVER" side input after the
     // migration.
+#if defined(LITERT_DYNAMIC_RUNTIME)
+    Optional<SideInput<S, Any>> custom_op_resolver{"CUSTOM_OP_RESOLVER"};
+#else
     Optional<SideInput<S, tflite::ops::builtin::BuiltinOpResolver>>
         custom_op_resolver{"CUSTOM_OP_RESOLVER"};
+#endif  // defined(LITERT_DYNAMIC_RUNTIME)
     Optional<SideInput<S, tflite::OpResolver>> op_resolver{"OP_RESOLVER"};
     Optional<SideInput<S, TfLiteModelPtr>> model{"MODEL"};
     Optional<SideInput<S, mediapipe::InferenceCalculatorOptions::Delegate>>
@@ -168,8 +177,13 @@ class InferenceCalculator : public NodeIntf {
   // Deprecated. Prefers to use "OP_RESOLVER" input side packet instead.
   // TODO: Removes the "CUSTOM_OP_RESOLVER" side input after the
   // migration.
+#if defined(LITERT_DYNAMIC_RUNTIME)
+  static constexpr SideInput<AnyType>::Optional kSideInCustomOpResolver{
+      "CUSTOM_OP_RESOLVER"};
+#else
   static constexpr SideInput<tflite::ops::builtin::BuiltinOpResolver>::Optional
       kSideInCustomOpResolver{"CUSTOM_OP_RESOLVER"};
+#endif  // defined(LITERT_DYNAMIC_RUNTIME)
   static constexpr SideInput<tflite::OpResolver>::Optional kSideInOpResolver{
       "OP_RESOLVER"};
   static constexpr SideInput<TfLiteModelPtr>::Optional kSideInModel{"MODEL"};

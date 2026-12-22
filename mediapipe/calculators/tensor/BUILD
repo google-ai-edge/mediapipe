@@ -472,9 +472,18 @@ config_setting(
 # :inference_calculator.
 # In all cases, use "InferenceCalculator" in your graphs.
 cc_library_with_tflite(
-    name = "inference_calculator_interface",
+    name = "inference_calculator_interface_base",
     srcs = ["inference_calculator.cc"],
     hdrs = ["inference_calculator.h"],
+    defines = select({
+        "@litert//litert:litert_runtime_link_mode_dynamic": [
+            "LITERT_DYNAMIC_RUNTIME",
+        ],
+        "@litert//litert:litert_runtime_link_mode_none": [
+            "LITERT_DYNAMIC_RUNTIME",
+        ],
+        "//conditions:default": [],
+    }),
     local_defines = select({
         ":force_cpu_inference": ["MEDIAPIPE_FORCE_CPU_INFERENCE=1"],
         "//conditions:default": ["MEDIAPIPE_FORCE_CPU_INFERENCE=0"],
@@ -487,7 +496,15 @@ cc_library_with_tflite(
         ":inference_io_mapper",
         "//mediapipe/util/tflite:tflite_model_loader",
         "@litert//tflite:framework_stable",
-        "@litert//tflite/kernels:builtin_ops",
+    ],
+    tflite_deps_selects = [
+        {
+            "@litert//litert:litert_runtime_link_mode_dynamic": [],
+            "@litert//litert:litert_runtime_link_mode_none": [],
+            "//conditions:default": [
+                "@litert//tflite/kernels:builtin_ops",
+            ],
+        },
     ],
     deps = [
         ":inference_calculator_cc_proto",
@@ -499,6 +516,7 @@ cc_library_with_tflite(
         "//mediapipe/framework/api2:node",
         "//mediapipe/framework/api2:packet",
         "//mediapipe/framework/api2:port",
+        "//mediapipe/framework/api3:any",
         "//mediapipe/framework/api3:contract",
         "//mediapipe/framework/api3:node",
         "//mediapipe/framework/formats:tensor",
@@ -519,6 +537,38 @@ cc_library_with_tflite(
     alwayslink = 1,
 )
 
+cc_library_with_tflite(
+    name = "inference_calculator_interface",
+    srcs = ["inference_calculator_op_resolver.cc"],
+    hdrs = ["inference_calculator.h"],
+    tflite_deps = [
+        ":inference_calculator_interface_base",
+        ":inference_io_mapper",
+        "//mediapipe/util/tflite:tflite_model_loader",
+        "@litert//tflite:framework_stable",
+        "@litert//tflite/kernels:builtin_ops",
+    ],
+    deps = [
+        ":inference_calculator_cc_proto",
+        ":tensor_span",
+        "//mediapipe/framework:calculator_framework",
+        "//mediapipe/framework:resources",
+        "//mediapipe/framework/api2:node",
+        "//mediapipe/framework/api2:packet",
+        "//mediapipe/framework/api2:port",
+        "//mediapipe/framework/api3:any",
+        "//mediapipe/framework/api3:contract",
+        "//mediapipe/framework/api3:node",
+        "//mediapipe/framework/formats:tensor",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@litert//tflite:mutable_op_resolver",
+        "@litert//tflite/core/api:op_resolver",
+    ],
+    alwayslink = 1,
+)
+
 # Helper utility to more easily iterate over a collection of Tensor references
 cc_library(
     name = "tensor_span",
@@ -534,7 +584,6 @@ cc_library_with_tflite(
     tflite_deps = [
         "@litert//tflite/c:c_api_types",
         "@litert//tflite:framework_stable",
-        "@litert//tflite/kernels:builtin_ops",
         "//mediapipe/util/tflite:tflite_signature_reader",
     ],
     deps = [
@@ -594,7 +643,6 @@ cc_library_with_tflite(
         "@litert//tflite:framework_stable",
         "@litert//tflite:namespace",
         "@litert//tflite/c:common",
-        "@litert//tflite/kernels:builtin_ops",
     ],
     deps = [
         ":inference_calculator_cc_proto",
@@ -673,6 +721,7 @@ cc_library(
         "@com_google_absl//absl/time",
         "@litert//tflite:framework_stable",
         "@litert//tflite/core:framework",
+        "@litert//tflite/core/api:op_resolver",
         "@litert//tflite/delegates/gpu:gl_delegate",
     ],
     alwayslink = 1,
@@ -701,10 +750,10 @@ cc_library(
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/status:status_macros",
         "@com_google_absl//absl/status:statusor",
-        "@com_google_absl//absl/strings",
         "@com_google_absl//absl/strings:string_view",
         "@com_google_absl//absl/time",
         "@litert//tflite:framework_stable",
+        "@litert//tflite/core/api:op_resolver",
     ],
     alwayslink = 1,
 )
@@ -732,8 +781,7 @@ cc_library(
         "//conditions:default": [],
     }),
     deps = [
-        ":inference_calculator_interface",
-        ":inference_interpreter_delegate_runner",
+        ":inference_calculator_interface_base",
         ":inference_runner",
         ":inference_runner_litert",
         ":tensor_span",
@@ -861,7 +909,6 @@ cc_library(
         "@litert//tflite:framework_stable",
         "@litert//tflite:namespace",
         "@litert//tflite/c:common",
-        "@litert//tflite/kernels:builtin_ops",
     ],
 )
 
@@ -884,7 +931,7 @@ cc_library(
     }),
     deps = [
         ":inference_calculator_cc_proto",
-        ":inference_calculator_interface",
+        ":inference_calculator_interface_base",
         ":inference_calculator_utils",
         ":inference_feedback_manager_litert",
         ":inference_io_mapper",

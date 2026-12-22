@@ -37,6 +37,7 @@
 #include "mediapipe/gpu/gl_context.h"
 #include "mediapipe/util/tflite/tflite_gpu_runner.h"
 #include "mediapipe/util/tflite/tflite_model_loader.h"
+#include "tflite/core/api/op_resolver.h"  // from @litert
 
 namespace mediapipe {
 namespace api2 {
@@ -221,23 +222,13 @@ InferenceCalculatorGlAdvancedImpl::GpuInferenceRunner::InitTFLiteGPURunner(
       break;
     }
   }
-  if (kSideInOpResolver(cc).IsConnected()) {
-    const tflite::OpResolver& op_resolver = kSideInOpResolver(cc).Get();
-    ABSL_RETURN_IF_ERROR(tflite_gpu_runner_->InitializeWithModel(
-        model, op_resolver, /*allow_quant_ops=*/true));
-    ABSL_ASSIGN_OR_RETURN(input_output_tensor_names_,
-                          InferenceIoMapper::GetInputOutputTensorNamesFromModel(
-                              model, op_resolver));
-  } else {
-    tflite::ops::builtin::BuiltinOpResolver op_resolver =
-        kSideInCustomOpResolver(cc).GetOr(
-            tflite::ops::builtin::BuiltinOpResolverWithoutDefaultDelegates());
-    ABSL_RETURN_IF_ERROR(tflite_gpu_runner_->InitializeWithModel(
-        model, op_resolver, /*allow_quant_ops=*/true));
-    ABSL_ASSIGN_OR_RETURN(input_output_tensor_names_,
-                          InferenceIoMapper::GetInputOutputTensorNamesFromModel(
-                              model, op_resolver));
-  }
+  ABSL_ASSIGN_OR_RETURN(auto op_resolver_packet, GetOpResolverAsPacket(cc));
+  const tflite::OpResolver& op_resolver = op_resolver_packet.Get();
+  ABSL_RETURN_IF_ERROR(tflite_gpu_runner_->InitializeWithModel(
+      model, op_resolver, /*allow_quant_ops=*/true));
+  ABSL_ASSIGN_OR_RETURN(input_output_tensor_names_,
+                        InferenceIoMapper::GetInputOutputTensorNamesFromModel(
+                            model, op_resolver));
 
   // Create and bind OpenGL buffers for outputs.
   // The buffers are created once and their ids are passed to calculator outputs

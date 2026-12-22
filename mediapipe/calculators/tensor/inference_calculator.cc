@@ -37,8 +37,6 @@
 #include "mediapipe/framework/resources.h"
 #include "mediapipe/framework/tool/subgraph_expansion.h"
 #include "mediapipe/util/tflite/tflite_model_loader.h"
-#include "tflite/core/api/op_resolver.h"  // from @litert
-#include "tflite/kernels/register.h"      // from @litert
 
 namespace mediapipe {
 namespace api2 {
@@ -169,18 +167,6 @@ InferenceCalculator::GetModelPacketWithResource(
   }
   return absl::Status(absl::StatusCode::kNotFound,
                       "Must specify TFLite model as path or loaded model.");
-}
-
-absl::StatusOr<Packet<tflite::OpResolver>>
-InferenceCalculator::GetOpResolverAsPacket(CalculatorContext* cc) {
-  if (kSideInOpResolver(cc).IsConnected()) {
-    return kSideInOpResolver(cc).As<tflite::OpResolver>();
-  } else if (kSideInCustomOpResolver(cc).IsConnected()) {
-    return kSideInCustomOpResolver(cc).As<tflite::OpResolver>();
-  }
-  return PacketAdopting<tflite::OpResolver>(
-      std::make_unique<
-          tflite::ops::builtin::BuiltinOpResolverWithoutDefaultDelegates>());
 }
 
 void InferenceCalculator::WarnFeedbackTensorsUnsupported(

@@ -42,9 +42,8 @@
 #include "mediapipe/util/tflite/tflite_model_loader.h"
 #if defined(LITERT_DYNAMIC_RUNTIME)
 #include "tflite/core/api/op_resolver.h"  // from @litert
-#else
-#include "tflite/mutable_op_resolver.h"  // from @litert
-#endif                                   // defined(LITERT_DYNAMIC_RUNTIME)
+#endif                                    // defined(LITERT_DYNAMIC_RUNTIME)
+#include "tflite/mutable_op_resolver.h"   // from @litert
 
 #if !MEDIAPIPE_DISABLE_GPU
 #include "mediapipe/gpu/gl_calculator_helper.h"
@@ -96,17 +95,31 @@ struct OpResolverWithOwner {
 };
 
 // Returns the OP_RESOLVER (or deprecated CUSTOM_OP_RESOLVER) side packet and
-// its owning Packet, or an empty struct if neither is connected.
-OpResolverWithOwner GetOpaqueOpResolver(CalculatorContext* cc) {
+// its owning Packet, or an empty struct if neither is connected. Returns
+// InvalidArgumentError if CUSTOM_OP_RESOLVER holds an unsupported concrete
+// packet type (Packet::ValidateAsType requires exact TypeId equality).
+absl::StatusOr<OpResolverWithOwner> GetOpaqueOpResolver(CalculatorContext* cc) {
   if (InferenceCalculator::kSideInOpResolver(cc).IsConnected()) {
-    return {&InferenceCalculator::kSideInOpResolver(cc).Get(),
-            cc->InputSidePackets().Tag("OP_RESOLVER")};
+    return OpResolverWithOwner{
+        &InferenceCalculator::kSideInOpResolver(cc).Get(),
+        cc->InputSidePackets().Tag("OP_RESOLVER")};
   }
   if (InferenceCalculator::kSideInCustomOpResolver(cc).IsConnected()) {
-    return {&InferenceCalculator::kSideInCustomOpResolver(cc).Get(),
-            cc->InputSidePackets().Tag("CUSTOM_OP_RESOLVER")};
+    const mediapipe::Packet& packet =
+        cc->InputSidePackets().Tag("CUSTOM_OP_RESOLVER");
+    if (packet.ValidateAsType<tflite::OpResolver>().ok()) {
+      return OpResolverWithOwner{&packet.Get<tflite::OpResolver>(), packet};
+    }
+    if (packet.ValidateAsType<tflite::MutableOpResolver>().ok()) {
+      return OpResolverWithOwner{&packet.Get<tflite::MutableOpResolver>(),
+                                 packet};
+    }
+    return absl::InvalidArgumentError(
+        "CUSTOM_OP_RESOLVER side packet has unsupported concrete type under "
+        "dynamic LiteRT runtime; pass OP_RESOLVER (tflite::OpResolver) or "
+        "tflite::MutableOpResolver instead.");
   }
-  return {};
+  return OpResolverWithOwner{};
 }
 #else
 // Returns the OP_RESOLVER (or deprecated CUSTOM_OP_RESOLVER) side packet, or
@@ -257,7 +270,8 @@ InferenceCalculatorLiteRtImpl::CreateInferenceRunner(CalculatorContext* cc) {
 #endif  // !defined(LITERT_DYNAMIC_RUNTIME)
   if (system_handles.runtime == 0) {
 #if defined(LITERT_DYNAMIC_RUNTIME)
-    OpResolverWithOwner opaque_op_resolver = GetOpaqueOpResolver(cc);
+    ABSL_ASSIGN_OR_RETURN(OpResolverWithOwner opaque_op_resolver,
+                          GetOpaqueOpResolver(cc));
     if (opaque_op_resolver.resolver != nullptr) {
       LITERT_ASSIGN_OR_RETURN(litert_options, litert::Options::Create());
       LITERT_RETURN_IF_ERROR(litert::tflite_support::SetOpaqueOpResolver(

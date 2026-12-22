@@ -35,7 +35,6 @@
 #include "tflite/core/api/op_resolver.h"  // from @litert
 #include "tflite/interpreter.h"           // from @litert
 #include "tflite/interpreter_builder.h"   // from @litert
-#include "tflite/kernels/register.h"      // from @litert
 #include "tflite/model_builder.h"         // from @litert
 
 namespace mediapipe {
@@ -45,7 +44,6 @@ namespace {
 using ::tflite::FlatBufferModel;
 using ::tflite::Interpreter;
 using ::tflite::InterpreterBuilder;
-using ::tflite::ops::builtin::BuiltinOpResolverWithoutDefaultDelegates;
 
 // Checks for duplicate indices in a TensorIndicesMap.
 absl::StatusOr<std::vector<int>> GenerateAndValidateTensorList(

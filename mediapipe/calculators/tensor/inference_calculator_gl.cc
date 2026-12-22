@@ -38,6 +38,7 @@
 #include "mediapipe/gpu/gl_calculator_helper.h"
 #include "mediapipe/gpu/gl_context.h"
 #include "mediapipe/util/tflite/tflite_model_loader.h"
+#include "tflite/core/api/op_resolver.h"       // from @litert
 #include "tflite/core/interpreter_builder.h"   // from @litert
 #include "tflite/delegates/gpu/gl_delegate.h"  // from @litert
 #include "tflite/interpreter.h"                // from @litert
@@ -168,15 +169,9 @@ absl::Status InferenceCalculatorGlImpl::GpuInferenceRunner::LoadModel(
     CalculatorContext* cc) {
   ABSL_ASSIGN_OR_RETURN(model_packet_, GetModelAsPacket(cc));
   const auto& model = *model_packet_.Get();
-  if (kSideInOpResolver(cc).IsConnected()) {
-    const tflite::OpResolver& op_resolver = kSideInOpResolver(cc).Get();
-    tflite::InterpreterBuilder(model, op_resolver)(&interpreter_);
-  } else {
-    tflite::ops::builtin::BuiltinOpResolver op_resolver =
-        kSideInCustomOpResolver(cc).GetOr(
-            tflite::ops::builtin::BuiltinOpResolverWithoutDefaultDelegates());
-    tflite::InterpreterBuilder(model, op_resolver)(&interpreter_);
-  }
+  ABSL_ASSIGN_OR_RETURN(auto op_resolver_packet, GetOpResolverAsPacket(cc));
+  const tflite::OpResolver& op_resolver = op_resolver_packet.Get();
+  tflite::InterpreterBuilder(model, op_resolver)(&interpreter_);
   RET_CHECK(interpreter_);
   ABSL_ASSIGN_OR_RETURN(
       input_output_tensor_names_,

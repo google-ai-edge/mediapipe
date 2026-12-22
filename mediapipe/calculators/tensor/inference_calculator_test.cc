@@ -20,6 +20,8 @@
 #include <vector>
 
 #include "absl/log/absl_check.h"       // from @com_google_absl
+#include "absl/status/status.h"        // from @com_google_absl
+#include "absl/status/statusor.h"      // from @com_google_absl
 #include "absl/strings/match.h"        // from @com_google_absl
 #include "absl/strings/str_cat.h"      // from @com_google_absl
 #include "absl/strings/str_replace.h"  // from @com_google_absl
@@ -41,10 +43,17 @@
 #include "mediapipe/framework/port/parse_text_proto.h"
 #include "mediapipe/framework/port/status_matchers.h"  // NOLINT
 #include "mediapipe/framework/tool/validate_type.h"
-#include "tflite/error_reporter.h"    // from @litert
-#include "tflite/kernels/register.h"  // from @litert
-#include "tflite/model.h"             // from @litert
-#include "tflite/util.h"              // from @litert
+#include "tflite/c/common.h"                    // from @litert
+#include "tflite/error_reporter.h"              // from @litert
+#include "tflite/kernels/builtin_op_kernels.h"  // from @litert
+#include "tflite/kernels/register.h"            // from @litert
+#include "tflite/model.h"                       // from @litert
+#include "tflite/schema/schema_generated.h"     // from @litert
+#include "tflite/util.h"                        // from @litert
+#if defined(LITERT_DYNAMIC_RUNTIME)
+#include "tflite/core/api/op_resolver.h"  // from @litert
+#include "tflite/mutable_op_resolver.h"   // from @litert
+#endif                                    // defined(LITERT_DYNAMIC_RUNTIME)
 
 #ifdef __APPLE__
 #include <CoreFoundation/CoreFoundation.h>
@@ -52,6 +61,9 @@
 
 namespace mediapipe {
 namespace {
+
+using ::testing::Each;
+using ::testing::FloatEq;
 
 constexpr int kTensorWidth = 8;
 constexpr int kTensorHeight = 8;
@@ -319,6 +331,130 @@ TEST(InferenceCalculatorTest, SmokeTestTfliteWithTensorAlignment) {
           {{"$delegate", "delegate { tflite {} }"}, {"$mmap", "false"}}),
       /*use_vectors=*/true, /*apply_default_tflite_tensor_alignment=*/true);
 }
+
+constexpr char kGraphWithCustomOpResolver[] = R"(
+    input_stream: "tensor_in"
+    node {
+      calculator: "InferenceCalculator"
+      input_stream: "TENSORS:tensor_in"
+      output_stream: "TENSORS:tensor_out"
+      input_side_packet: "CUSTOM_OP_RESOLVER:op_resolver"
+      options {
+        [mediapipe.InferenceCalculatorOptions.ext] {
+          model_path: "mediapipe/calculators/tensor/testdata/add.bin"
+          delegate { tflite {} }
+        }
+      }
+    }
+  )";
+
+int g_custom_add_invoke_calls = 0;
+
+TfLiteRegistration* CountingAddRegistration() {
+  static TfLiteRegistration reg = []() {
+    TfLiteRegistration r = *tflite::ops::builtin::Register_ADD();
+    r.invoke = [](TfLiteContext* context, TfLiteNode* node) -> TfLiteStatus {
+      ++g_custom_add_invoke_calls;
+      return tflite::ops::builtin::Register_ADD()->invoke(context, node);
+    };
+    return r;
+  }();
+  return &reg;
+}
+
+std::unique_ptr<tflite::ops::builtin::BuiltinOpResolver>
+CreateCountingAddBuiltinOpResolver() {
+  auto resolver = std::make_unique<
+      tflite::ops::builtin::BuiltinOpResolverWithoutDefaultDelegates>();
+  resolver->AddBuiltin(tflite::BuiltinOperator_ADD, CountingAddRegistration());
+  return resolver;
+}
+
+absl::StatusOr<std::vector<float>> RunGraphWithCustomOpResolver(
+    Packet custom_op_resolver_packet) {
+  CalculatorGraphConfig graph_config =
+      ParseTextProtoOrDie<CalculatorGraphConfig>(kGraphWithCustomOpResolver);
+  std::vector<Packet> output_packets;
+  tool::AddVectorSink("tensor_out", &graph_config, &output_packets);
+
+  CalculatorGraph graph;
+  if (absl::Status status = graph.Initialize(graph_config); !status.ok()) {
+    return status;
+  }
+  if (absl::Status status = graph.StartRun(
+          {{"op_resolver", std::move(custom_op_resolver_packet)}});
+      !status.ok()) {
+    return status;
+  }
+
+  std::vector<Tensor> input_vec;
+  input_vec.emplace_back(CreateInputTensor(
+      /*apply_default_tflite_tensor_alignment=*/true, /*fill_value=*/1.0f));
+  if (absl::Status status = graph.AddPacketToInputStream(
+          "tensor_in", Adopt(new std::vector<Tensor>(std::move(input_vec)))
+                           .At(Timestamp(0)));
+      !status.ok()) {
+    return status;
+  }
+  if (absl::Status status = graph.CloseAllInputStreams(); !status.ok()) {
+    return status;
+  }
+  if (absl::Status status = graph.WaitUntilDone(); !status.ok()) {
+    return status;
+  }
+
+  if (output_packets.size() != 1) {
+    return absl::InternalError("Expected exactly one output packet.");
+  }
+  const auto& output_tensors = output_packets[0].Get<std::vector<Tensor>>();
+  if (output_tensors.size() != 1) {
+    return absl::InternalError("Expected exactly one output tensor.");
+  }
+  auto view = output_tensors[0].GetCpuReadView();
+  const float* output_buffer = view.buffer<float>();
+  return std::vector<float>(
+      output_buffer, output_buffer + output_tensors[0].shape().num_elements());
+}
+
+TEST(InferenceCalculatorTest, CustomOpResolverAcceptsBuiltinOpResolver) {
+  g_custom_add_invoke_calls = 0;
+  MP_ASSERT_OK_AND_ASSIGN(std::vector<float> output,
+                          RunGraphWithCustomOpResolver(Adopt(
+                              CreateCountingAddBuiltinOpResolver().release())));
+  EXPECT_THAT(output, Each(FloatEq(3.0f)));
+  // testdata/add.bin executes two ADD ops: (x + x) + x.
+  EXPECT_EQ(g_custom_add_invoke_calls, 2);
+}
+
+#if defined(LITERT_DYNAMIC_RUNTIME)
+TEST(InferenceCalculatorTest,
+     CustomOpResolverAcceptsMutableAndBaseOpResolverInDynamicMode) {
+  g_custom_add_invoke_calls = 0;
+  auto mutable_resolver = std::make_unique<tflite::MutableOpResolver>();
+  mutable_resolver->AddBuiltin(tflite::BuiltinOperator_ADD,
+                               CountingAddRegistration());
+  MP_ASSERT_OK_AND_ASSIGN(
+      std::vector<float> mutable_output,
+      RunGraphWithCustomOpResolver(Adopt(mutable_resolver.release())));
+  EXPECT_THAT(mutable_output, Each(FloatEq(3.0f)));
+  EXPECT_EQ(g_custom_add_invoke_calls, 2);
+
+  g_custom_add_invoke_calls = 0;
+  std::unique_ptr<tflite::OpResolver> base_resolver =
+      CreateCountingAddBuiltinOpResolver();
+  MP_ASSERT_OK_AND_ASSIGN(
+      std::vector<float> base_output,
+      RunGraphWithCustomOpResolver(Adopt(base_resolver.release())));
+  EXPECT_THAT(base_output, Each(FloatEq(3.0f)));
+  EXPECT_EQ(g_custom_add_invoke_calls, 2);
+}
+
+TEST(InferenceCalculatorTest,
+     CustomOpResolverRejectsUnsupportedPacketTypeInDynamicMode) {
+  EXPECT_THAT(RunGraphWithCustomOpResolver(MakePacket<int>(42)),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+#endif  // defined(LITERT_DYNAMIC_RUNTIME)
 
 void BM_InitializeCalculator(benchmark::State& state) {
   mediapipe::InferenceCalculatorOptions::Delegate delegate;

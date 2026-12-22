@@ -32,10 +32,14 @@ limitations under the License.
 #include "mediapipe/util/tflite/error_reporter.h"
 #include "tflite/core/api/error_reporter.h"  // from @litert
 #include "tflite/core/api/op_resolver.h"     // from @litert
-#include "tflite/kernels/register.h"         // from @litert
-#include "tflite/model.h"                    // from @litert
-#include "tflite/model_builder.h"            // from @litert
-#include "tflite/tools/verifier.h"           // from @litert
+#if defined(LITERT_DYNAMIC_RUNTIME)
+#include "tflite/mutable_op_resolver.h"  // from @litert
+#else
+#include "tflite/kernels/register.h"  // from @litert
+#endif                                // defined(LITERT_DYNAMIC_RUNTIME)
+#include "tflite/model.h"             // from @litert
+#include "tflite/model_builder.h"     // from @litert
+#include "tflite/tools/verifier.h"    // from @litert
 
 namespace mediapipe {
 namespace tasks {
@@ -61,7 +65,11 @@ class ModelResources {
   static absl::StatusOr<std::unique_ptr<ModelResources>> Create(
       const std::string& tag, std::unique_ptr<proto::ExternalFile> model_file,
       std::unique_ptr<tflite::OpResolver> op_resolver =
+#if defined(LITERT_DYNAMIC_RUNTIME)
+          absl::make_unique<tflite::MutableOpResolver>());
+#else
           absl::make_unique<tflite::ops::builtin::BuiltinOpResolver>());
+#endif  // defined(LITERT_DYNAMIC_RUNTIME)
 
   // Takes the ownership of the provided ExternalFile proto and creates
   // ModelResources from the proto and an op resolver mediapipe packet. A
