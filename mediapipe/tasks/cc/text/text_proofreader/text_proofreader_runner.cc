@@ -248,6 +248,15 @@ void TextProofreaderRunner::Cancel() {
   }
 }
 
+void TextProofreaderRunner::ResetConversation() {
+  LiteRtLmConversationPtr old_conversation;
+  {
+    absl::MutexLock lock(mutex_);
+    old_conversation = std::move(conversation_);
+  }
+  old_conversation.reset();
+}
+
 absl::Status TextProofreaderRunner::Close() {
   LiteRtLmConversationPtr old_conversation;
   {

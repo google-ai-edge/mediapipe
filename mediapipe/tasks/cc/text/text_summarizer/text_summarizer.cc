@@ -39,6 +39,7 @@ limitations under the License.
 #include "c/engine.h"                       // from @litert_lm
 #include "c/error_reporter.h"               // from @litert_lm
 #include "mediapipe/framework/port/logging.h"
+#include "mediapipe/framework/port/threadpool.h"
 #include "mediapipe/framework/timestamp.h"
 #include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/core/logging/factory/logging_factory.h"
@@ -109,76 +110,83 @@ void UnlockEngine(absl::Mutex* mutex, bool* is_active) {
   *is_active = false;
 }
 
-struct StreamContext {
+}  // namespace
+
+struct TextSummarizer::StreamContext {
+  TextSummarizer* summarizer = nullptr;
   absl::AnyInvocable<void(absl::StatusOr<TextSummarizerStreamResult>)> callback;
   std::string input_msg;
   bool trim_leading_whitespace = true;
-  absl::Mutex* mutex = nullptr;
-  bool* is_active = nullptr;
-  bool* cancelled = nullptr;
-  tasks::core::logging::TasksLogger* tasks_logger = nullptr;
   mediapipe::Timestamp task_logger_ts;
 };
 
 // Helper to finish the stream.
-// - Move the callback out of the context
-// - Delete the context and release the engine.
-// - Invoke the callback.
-void FinishStream(StreamContext* context,
-                  absl::StatusOr<TextSummarizerStreamResult> result) {
-  context->tasks_logger->RecordInvocationEnd(context->task_logger_ts);
-  auto callback = std::move(context->callback);
-  // Capture mutex and active flag pointers before deleting context.
-  absl::Mutex* mutex = context->mutex;
-  bool* is_active = context->is_active;
-
-  UnlockEngine(mutex, is_active);
-
-  // Delete context.
-  delete context;
-  callback(result);
+// - Releases the conversation off LiteRT-LM's callback thread to avoid
+//   deadlocking ~Conversation()::WaitUntilDone().
+// - Moves the callback out of the context, deletes the context, and unlocks the
+//   engine.
+// - Invokes the callback.
+void TextSummarizer::FinishStream(
+    StreamContext* context, absl::StatusOr<TextSummarizerStreamResult> result) {
+  auto complete = [this, context, result = std::move(result)]() mutable {
+    if (thread_pool_ != nullptr) {
+      ResetConversation();
+    }
+    tasks_logger_->RecordInvocationEnd(context->task_logger_ts);
+    auto callback = std::move(context->callback);
+    UnlockEngine(&mutex_, &is_active_);
+    delete context;
+    callback(std::move(result));
+  };
+  if (thread_pool_ != nullptr) {
+    thread_pool_->Schedule(std::move(complete));
+  } else {
+    complete();
+  }
 }
 
 // Internal callback for the engine.
-void StaticStreamCallback(void* callback_data,
-                          const LiteRtLmStreamChunk* chunk) {
+void TextSummarizer::StaticStreamCallback(void* callback_data,
+                                          const LiteRtLmStreamChunk* chunk) {
   if (!callback_data) {
     ABSL_LOG(ERROR)
         << "TextSummarizer failed: The callback_data should not be null.";
     return;
   }
   auto* context = reinterpret_cast<StreamContext*>(callback_data);
+  TextSummarizer* summarizer = context->summarizer;
 
   const char* error_msg = nullptr;
   if (litert_lm_stream_chunk_get_error(chunk, &error_msg) !=
       kLiteRtLmStatusOk) {
-    FinishStream(context,
-                 absl::InternalError("Failed to read stream chunk error."));
+    summarizer->FinishStream(
+        context, absl::InternalError("Failed to read stream chunk error."));
     return;
   }
   if (error_msg) {
     bool was_cancelled = false;
     {
-      absl::MutexLock lock(*context->mutex);
-      was_cancelled = context->cancelled != nullptr && *context->cancelled;
+      absl::MutexLock lock(summarizer->mutex_);
+      was_cancelled = summarizer->cancelled_;
     }
-    FinishStream(context, was_cancelled ? absl::CancelledError(error_msg)
-                                        : absl::InternalError(error_msg));
+    summarizer->FinishStream(context, was_cancelled
+                                          ? absl::CancelledError(error_msg)
+                                          : absl::InternalError(error_msg));
     return;
   }
 
   std::string output_chunk;
   const char* text = nullptr;
   if (litert_lm_stream_chunk_get_text(chunk, &text) != kLiteRtLmStatusOk) {
-    FinishStream(context,
-                 absl::InternalError("Failed to read stream chunk text."));
+    summarizer->FinishStream(
+        context, absl::InternalError("Failed to read stream chunk text."));
     return;
   }
   if (text) {
     auto processed_chunk =
         PostProcessResponse(text, context->trim_leading_whitespace);
     if (!processed_chunk.ok()) {
-      FinishStream(context, processed_chunk.status());
+      summarizer->FinishStream(context, processed_chunk.status());
       return;
     }
     output_chunk = *processed_chunk;
@@ -191,20 +199,19 @@ void StaticStreamCallback(void* callback_data,
 
   bool is_final = false;
   if (litert_lm_stream_chunk_is_final(chunk, &is_final) != kLiteRtLmStatusOk) {
-    FinishStream(context,
-                 absl::InternalError("Failed to read stream chunk state."));
+    summarizer->FinishStream(
+        context, absl::InternalError("Failed to read stream chunk state."));
     return;
   }
   if (is_final) {
-    FinishStream(context, TextSummarizerStreamResult{
-                              .chunk = std::move(output_chunk), .done = true});
+    summarizer->FinishStream(
+        context, TextSummarizerStreamResult{.chunk = std::move(output_chunk),
+                                            .done = true});
   } else {
     context->callback(TextSummarizerStreamResult{
         .chunk = std::move(output_chunk), .done = false});
   }
 }
-
-}  // namespace
 
 absl::StatusOr<std::unique_ptr<TextSummarizer>> TextSummarizer::Create(
     std::unique_ptr<TextSummarizerOptions> options) {
@@ -333,7 +340,13 @@ TextSummarizer::TextSummarizer(
       mode_(mode),
       max_num_tokens_(max_num_tokens),
       cache_dir_(cache_dir),
-      tasks_logger_(std::move(tasks_logger)) {}
+      tasks_logger_(std::move(tasks_logger)) {
+#ifndef __EMSCRIPTEN__
+  thread_pool_ =
+      std::make_unique<::mediapipe::ThreadPool>("summarizer_pool", 1);
+  thread_pool_->StartWorkers();
+#endif  // __EMSCRIPTEN__
+}
 
 TextSummarizer::~TextSummarizer() { Close().IgnoreError(); }
 
@@ -341,7 +354,8 @@ absl::StatusOr<TextSummarizerResult> TextSummarizer::Summarize(
     absl::string_view text) {
   ABSL_RETURN_IF_ERROR(
       TryLockEngine(&mutex_, /*is_active=*/&is_active_, &cancelled_));
-  absl::Cleanup failure_cleanup = [this] {
+  absl::Cleanup cleanup = [this] {
+    ResetConversation();
     UnlockEngine(&mutex_, &is_active_);
   };
 
@@ -401,6 +415,7 @@ absl::Status TextSummarizer::SummarizeStreaming(
   ABSL_RETURN_IF_ERROR(
       TryLockEngine(&mutex_, /*is_active=*/&is_active_, &cancelled_));
   absl::Cleanup failure_cleanup = [this] {
+    ResetConversation();
     UnlockEngine(&mutex_, &is_active_);
   };
 
@@ -414,13 +429,10 @@ absl::Status TextSummarizer::SummarizeStreaming(
   };
 
   auto context = std::make_unique<StreamContext>();
+  context->summarizer = this;
   context->callback = std::move(callback);
   context->input_msg =
       CreateConversationTextUserMessage(text, ModeToString(mode_));
-  context->mutex = &mutex_;
-  context->is_active = &is_active_;
-  context->cancelled = &cancelled_;
-  context->tasks_logger = tasks_logger_.get();
   context->task_logger_ts = task_logger_ts;
 
   {
@@ -474,7 +486,12 @@ absl::Status TextSummarizer::SummarizeStreaming(
   }
 
 #ifdef __EMSCRIPTEN__
-  if (litert_lm_conversation_wait_until_done(conversation_ptr) != 0) {
+  int wait_status = litert_lm_conversation_wait_until_done(conversation_ptr);
+  // Release the in-flight send guard before resetting `conversation_`, since
+  // `ResetConversation()` waits for `in_flight_cancels_ == 0`.
+  std::move(release_send_guard).Invoke();
+  ResetConversation();
+  if (wait_status != 0) {
     // The streaming callback may never run, so release the engine here to
     // avoid blocking `Close()` on `is_active_` forever.
     UnlockEngine(&mutex_, &is_active_);
@@ -531,7 +548,21 @@ absl::Status TextSummarizer::Close() {
   old_conversation.reset();
   tasks_logger_->LogSessionEnd();
   engine_.reset();
+  // Joins the worker thread so that the final streaming callback has returned
+  // before Close() does. Nothing schedules new work once the engine is gone.
+  thread_pool_.reset();
   return absl::OkStatus();
+}
+
+void TextSummarizer::ResetConversation() {
+  LiteRtLmConversationPtr old_conversation;
+  {
+    absl::MutexLock lock(mutex_);
+    mutex_.Await(absl::Condition(
+        +[](int* cancels) { return *cancels == 0; }, &in_flight_cancels_));
+    old_conversation = std::move(conversation_);
+  }
+  old_conversation.reset();
 }
 
 absl::StatusOr<LiteRtLmConversation*>

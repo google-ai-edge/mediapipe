@@ -156,6 +156,9 @@ class StreamingSession : public std::enable_shared_from_this<StreamingSession> {
   }
 
   void RunNextChunk() {
+    if (finished_) {
+      return;
+    }
     if (check_cancelled_()) {
       Finish(absl::CancelledError("Cancelled."));
       return;
@@ -178,7 +181,14 @@ class StreamingSession : public std::enable_shared_from_this<StreamingSession> {
         [self, sep = chunk.trailing_separator](
             absl::StatusOr<absl::string_view> result, bool is_final) {
           if (!result.ok()) {
-            self->Finish(result.status());
+            // Defer Finish() off LiteRT-LM's stream callback thread so
+            // ResetConversation() does not deadlock ~Conversation().
+            if (self->thread_pool_ != nullptr) {
+              self->thread_pool_->Schedule(
+                  [self, status = result.status()]() { self->Finish(status); });
+            } else {
+              self->pending_error_ = result.status();
+            }
             return;
           }
 
@@ -203,10 +213,20 @@ class StreamingSession : public std::enable_shared_from_this<StreamingSession> {
         });
     if (!status.ok()) {
       Finish(status);
+    } else if (!pending_error_.ok()) {
+      Finish(pending_error_);
     }
   }
 
   void Finish(absl::StatusOr<TextProofreaderStreamResult> result) {
+    if (finished_) {
+      return;
+    }
+    finished_ = true;
+    has_more_chunks_ = false;
+    if (runner_) {
+      runner_->ResetConversation();
+    }
     if (tasks_logger_) {
       tasks_logger_->RecordInvocationEnd(task_logger_ts_);
     }
@@ -242,6 +262,8 @@ class StreamingSession : public std::enable_shared_from_this<StreamingSession> {
   TextProofreaderRunner* runner_ = nullptr;
   mediapipe::ThreadPool* thread_pool_ = nullptr;
   bool has_more_chunks_ = true;
+  bool finished_ = false;
+  absl::Status pending_error_;
   absl::AnyInvocable<bool() const> check_cancelled_;
   absl::AnyInvocable<void()> on_done_;
 };
@@ -301,7 +323,10 @@ absl::StatusOr<TextProofreaderResult> TextProofreader::Proofread(
     absl::MutexLock lock(mutex_);
     cancelled_ = false;
   }
-  absl::Cleanup failure_cleanup = [this] { UnlockEngine(mutex_, &is_active_); };
+  absl::Cleanup cleanup = [this] {
+    runner_->ResetConversation();
+    UnlockEngine(mutex_, &is_active_);
+  };
 
   mediapipe::Timestamp task_logger_ts(tasks_logger_timestamp_++);
   tasks_logger_->RecordCpuInputArrival(task_logger_ts);
@@ -395,10 +420,11 @@ absl::Status TextProofreader::Close() {
   if (tasks_logger_) {
     tasks_logger_->LogSessionEnd();
   }
-  if (runner_) {
-    ABSL_RETURN_IF_ERROR(runner_->Close());
-  }
-  return absl::OkStatus();
+  absl::Status status = runner_ ? runner_->Close() : absl::OkStatus();
+  // Joins the worker thread so that the final streaming callback has returned
+  // before Close() does. Nothing schedules new work once the runner is closed.
+  thread_pool_.reset();
+  return status;
 }
 
 }  // namespace mediapipe::tasks::text::text_proofreader

@@ -71,9 +71,14 @@ class TextProofreaderRunner {
 
   void Cancel() ABSL_LOCKS_EXCLUDED(mutex_);
 
+  // Releases any active conversation to free session state and KV cache memory.
+  // Must not be called from LiteRT-LM's stream callback thread.
+  void ResetConversation() ABSL_LOCKS_EXCLUDED(mutex_);
+
   absl::Status Close();
 
  private:
+  friend class TextProofreaderTestPeer;
   using LiteRtLmEnginePtr =
       std::unique_ptr<LiteRtLmEngine,
                       internal_text_proofreader::LiteRtLmEngineDeleter>;

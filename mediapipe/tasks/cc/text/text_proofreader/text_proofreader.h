@@ -130,7 +130,9 @@ class TextProofreader {
   // Cancels the active proofreading streaming session, if any.
   void Cancel() ABSL_LOCKS_EXCLUDED(mutex_);
 
-  // Shuts down the TextProofreader when all the work is done.
+  // Shuts down the TextProofreader when all the work is done. Returns after the
+  // callback of the last streaming request has returned.
+  // Must be called from outside the streaming callback.
   absl::Status Close();
 
  private:

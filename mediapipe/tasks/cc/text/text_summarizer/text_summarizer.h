@@ -28,6 +28,7 @@ limitations under the License.
 #include "absl/synchronization/mutex.h"     // from @com_google_absl
 #include "c/conversation.h"                 // from @litert_lm
 #include "c/engine.h"                       // from @litert_lm
+#include "mediapipe/framework/port/threadpool.h"
 #include "mediapipe/tasks/cc/core/base_options.h"
 #include "mediapipe/tasks/cc/core/logging/tasks_logger.h"
 
@@ -140,11 +141,25 @@ class TextSummarizer {
   // Must be called from outside the streaming callback.
   absl::Status Cancel() ABSL_LOCKS_EXCLUDED(mutex_);
 
-  // Shuts down the TextSummarizer when all the work is done.
+  // Shuts down the TextSummarizer when all the work is done. Returns after the
+  // callback of the last streaming request has returned.
+  // Must be called from outside the streaming callback.
   absl::Status Close();
 
  private:
   friend class TextSummarizerLoggerTest;
+  friend class TextSummarizerTestPeer;
+
+  struct StreamContext;
+
+  static void StaticStreamCallback(void* callback_data,
+                                   const LiteRtLmStreamChunk* chunk);
+
+  void FinishStream(StreamContext* context,
+                    absl::StatusOr<TextSummarizerStreamResult> result)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
+  void ResetConversation() ABSL_LOCKS_EXCLUDED(mutex_);
 
   static absl::StatusOr<std::unique_ptr<TextSummarizer>> Create(
       std::unique_ptr<TextSummarizerOptions> options,
@@ -186,6 +201,10 @@ class TextSummarizer {
 
   std::unique_ptr<tasks::core::logging::TasksLogger> tasks_logger_;
   uint64_t tasks_logger_timestamp_ = 0;
+
+  // Single-threaded pool used to release the conversation off LiteRT-LM's
+  // stream callback thread on non-Emscripten platforms.
+  std::unique_ptr<::mediapipe::ThreadPool> thread_pool_;
 };
 
 }  // namespace mediapipe::tasks::text::text_summarizer
