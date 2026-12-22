@@ -202,7 +202,8 @@ struct MPImageTests {
         && pbImage.sampleBuffer == nil)
 
     try pbImage.withCImage { cImage in
-      #expect(MpImageGetWidth(cImage) == 4 && MpImageGetHeight(cImage) == 2)
+      #expect(MpImageGetWidth(cImage) == 4)
+      #expect(MpImageGetHeight(cImage) == 2)
       #expect(MpImageGetFormat(cImage) == kMpImageFormatSrgba)
     }
 
@@ -239,7 +240,73 @@ struct MPImageTests {
     let sbImage = try MPImage(sampleBuffer: try #require(sampleBufferOut))
     #expect(sbImage.imageSourceType == .sampleBuffer && sbImage.sampleBuffer != nil)
     try sbImage.withCImage { cImage in
-      #expect(MpImageGetWidth(cImage) == 4 && MpImageGetHeight(cImage) == 2)
+      #expect(MpImageGetWidth(cImage) == 4)
+      #expect(MpImageGetHeight(cImage) == 2)
+    }
+  }
+
+  @Test
+  func `MpImageCreateFromCVPixelBuffer wraps IOSurface 32BGRA and rejects invalid buffers`() throws
+  {
+    let ioSurfaceAttrs: [CFString: Any] = [
+      kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any](),
+      kCVPixelBufferMetalCompatibilityKey: true,
+    ]
+    var ioSurfacePBOut: CVPixelBuffer?
+    #expect(
+      CVPixelBufferCreate(
+        kCFAllocatorDefault, 4, 2, kCVPixelFormatType_32BGRA, ioSurfaceAttrs as CFDictionary,
+        &ioSurfacePBOut) == kCVReturnSuccess)
+    let ioSurfacePB = try #require(ioSurfacePBOut)
+
+    var cImageOut: MpImagePtr?
+    try MpStatus.check(defaultMessage: "Failed to wrap IOSurface CVPixelBuffer.") { err in
+      MpImageCreateFromCVPixelBuffer(
+        Unmanaged.passUnretained(ioSurfacePB).toOpaque(), &cImageOut, &err)
+    }
+    let cImage = try #require(cImageOut)
+    defer { MpImageFree(cImage) }
+    #expect(MpImageUsesGpu(cImage))
+    #expect(MpImageGetWidth(cImage) == 4)
+    #expect(MpImageGetHeight(cImage) == 2)
+    #expect(MpImageGetFormat(cImage) == kMpImageFormatSrgba)
+    let retainedPtr = try #require(MpImageRetainCVPixelBuffer(cImage))
+    let retained = Unmanaged<CVPixelBuffer>.fromOpaque(retainedPtr).takeRetainedValue()
+    #expect(retained === ioSurfacePB)
+
+    // Null output/input pointers, non-IOSurface buffers, and non-32BGRA formats are rejected.
+    var rejected: MpImagePtr?
+    #expect(MpImageCreateFromCVPixelBuffer(nil, &rejected, nil) == kMpInvalidArgument)
+    #expect(rejected == nil)
+
+    var nonIOSurfacePBOut: CVPixelBuffer?
+    #expect(
+      CVPixelBufferCreate(
+        kCFAllocatorDefault, 4, 2, kCVPixelFormatType_32BGRA, nil, &nonIOSurfacePBOut)
+        == kCVReturnSuccess)
+    let nonIOSurfacePB = try #require(nonIOSurfacePBOut)
+    #expect(
+      MpImageCreateFromCVPixelBuffer(
+        Unmanaged.passUnretained(nonIOSurfacePB).toOpaque(), &rejected, nil) == kMpInvalidArgument)
+    #expect(rejected == nil)
+
+    var floatPBOut: CVPixelBuffer?
+    #expect(
+      CVPixelBufferCreate(
+        kCFAllocatorDefault, 4, 2, kCVPixelFormatType_OneComponent32Float,
+        ioSurfaceAttrs as CFDictionary, &floatPBOut) == kCVReturnSuccess)
+    let floatPB = try #require(floatPBOut)
+    #expect(
+      MpImageCreateFromCVPixelBuffer(
+        Unmanaged.passUnretained(floatPB).toOpaque(), &rejected, nil) == kMpInvalidArgument)
+    #expect(rejected == nil)
+
+    // CPU-backed MpImage and nil return nil from MpImageRetainCVPixelBuffer.
+    #expect(MpImageRetainCVPixelBuffer(nil) == nil)
+    let cpuImage = try MPImage(
+      rgbaData: [UInt8](repeating: 255, count: 4 * 2 * 4), width: 4, height: 2)
+    try cpuImage.withCImage { cpuCImage in
+      #expect(MpImageRetainCVPixelBuffer(cpuCImage) == nil)
     }
   }
 }

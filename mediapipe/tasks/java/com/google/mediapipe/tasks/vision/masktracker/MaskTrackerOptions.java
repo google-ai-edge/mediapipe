@@ -106,6 +106,17 @@ public abstract class MaskTrackerOptions {
    */
   public abstract long glContextHandle();
 
+  /**
+   * Advanced: when {@code true}, returns GPU-resident output masks as {@link
+   * com.google.mediapipe.framework.TextureFrame} instances in {@link
+   * MaskTrackerResult#maskTextures()} (leaving {@link MaskTrackerResult#masks()} empty) instead of
+   * reading mask pixels back to CPU memory. Requires a non-zero {@link #glContextHandle()} and a
+   * {@link #maskType()} other than {@link MaskType#RAW_LOGITS}. Callers must call {@link
+   * com.google.mediapipe.framework.TextureFrame#release()} on each returned frame (on the consuming
+   * GL thread after sampling) before closing the tracker or tearing down the EGL context.
+   */
+  public abstract boolean outputMaskAsTexture();
+
   /** LIVE_STREAM only: receives results on an internal thread. */
   public abstract Optional<ResultListener<MaskTrackerResult, MPImage>> resultListener();
 
@@ -121,7 +132,8 @@ public abstract class MaskTrackerOptions {
         .setMaskType(MaskType.OBJECT_MASKS)
         .setMaskColors(ImmutableList.of())
         .setEnableRoiTracking(true)
-        .setGlContextHandle(0L);
+        .setGlContextHandle(0L)
+        .setOutputMaskAsTexture(false);
   }
 
   /** Builder for {@link MaskTrackerOptions}. */
@@ -138,6 +150,8 @@ public abstract class MaskTrackerOptions {
     public abstract Builder setEnableRoiTracking(boolean enableRoiTracking);
 
     public abstract Builder setGlContextHandle(long glContextHandle);
+
+    public abstract Builder setOutputMaskAsTexture(boolean outputMaskAsTexture);
 
     public abstract Builder setResultListener(
         ResultListener<MaskTrackerResult, MPImage> resultListener);
@@ -164,6 +178,14 @@ public abstract class MaskTrackerOptions {
       if (options.runningMode() != RunningMode.LIVE_STREAM && options.errorListener().isPresent()) {
         throw new IllegalArgumentException(
             "An error listener can only be set if the running mode is LIVE_STREAM.");
+      }
+      if (options.outputMaskAsTexture() && options.glContextHandle() == 0L) {
+        throw new IllegalArgumentException(
+            "outputMaskAsTexture requires a non-zero glContextHandle.");
+      }
+      if (options.outputMaskAsTexture() && options.maskType() == MaskType.RAW_LOGITS) {
+        throw new IllegalArgumentException(
+            "outputMaskAsTexture is not supported with MaskType.RAW_LOGITS.");
       }
       return options;
     }

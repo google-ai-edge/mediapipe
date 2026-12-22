@@ -45,7 +45,18 @@ IMAGE_DEPS = [
     "//mediapipe/tasks/c/core:mp_status",
     "//mediapipe/tasks/c/core:mp_status_converter",
     "@stblib//:stb_image",
-]
+] + select({
+    "//mediapipe/gpu:disable_gpu": [],
+    "//conditions:default": [
+        "//mediapipe/gpu:gpu_buffer",
+    ],
+}) + select({
+    "//mediapipe/gpu:platform_apple_with_gpu": [
+        "//third_party/apple_frameworks:CoreVideo",
+        "//mediapipe/gpu:gpu_buffer_storage_cv_pixel_buffer",
+    ],
+    "//conditions:default": [],
+})
 
 cc_library(
     name = "image",
@@ -80,6 +91,10 @@ cc_test(
         "//mediapipe/gpu:disable_gpu": [],
         "//conditions:default": [
         ],
+    }) + select({
+        "//mediapipe/gpu:platform_apple_with_gpu": [
+        ],
+        "//conditions:default": [],
     }),
 )
 

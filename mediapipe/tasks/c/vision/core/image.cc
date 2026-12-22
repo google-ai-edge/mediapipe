@@ -33,6 +33,12 @@
 #include "mediapipe/framework/formats/image.h"
 #include "mediapipe/framework/formats/image_frame.h"
 #include "mediapipe/framework/formats/image_header_util.h"
+#if !MEDIAPIPE_DISABLE_GPU && MEDIAPIPE_GPU_BUFFER_USE_CV_PIXEL_BUFFER
+#include <CoreVideo/CoreVideo.h>
+
+#include "mediapipe/gpu/gpu_buffer.h"
+#include "mediapipe/gpu/gpu_buffer_storage_cv_pixel_buffer.h"
+#endif
 #include "mediapipe/tasks/c/core/common.h"
 #include "mediapipe/tasks/c/core/mp_status.h"
 #include "mediapipe/tasks/c/core/mp_status_converter.h"
@@ -582,6 +588,73 @@ MP_EXPORT MpStatus MpImageGetValueFloat32(const MpImagePtr image, int* pos,
     *out = *value;
   }
   return HandleStatus(value.status(), error_msg);
+}
+
+MP_EXPORT MpStatus MpImageCreateFromCVPixelBuffer(void* pixel_buffer,
+                                                  MpImagePtr* out,
+                                                  char** error_msg) {
+  if (!out) {
+    return HandleStatus(absl::InvalidArgumentError("Output pointer is null"),
+                        error_msg);
+  }
+  *out = nullptr;
+  if (!pixel_buffer) {
+    return HandleStatus(absl::InvalidArgumentError("Pixel buffer is null"),
+                        error_msg);
+  }
+#if !MEDIAPIPE_DISABLE_GPU && MEDIAPIPE_GPU_BUFFER_USE_CV_PIXEL_BUFFER
+  auto cv_pixel_buffer = static_cast<CVPixelBufferRef>(pixel_buffer);
+  if (CVPixelBufferIsPlanar(cv_pixel_buffer) ||
+      CVPixelBufferGetPixelFormatType(cv_pixel_buffer) !=
+          kCVPixelFormatType_32BGRA) {
+    return HandleStatus(
+        absl::InvalidArgumentError(
+            "Unsupported CVPixelBuffer format; expected non-planar 32BGRA"),
+        error_msg);
+  }
+  const size_t width = CVPixelBufferGetWidth(cv_pixel_buffer);
+  const size_t height = CVPixelBufferGetHeight(cv_pixel_buffer);
+  const auto max_dim = static_cast<size_t>(std::numeric_limits<int>::max());
+  if (width == 0 || height == 0 || width > max_dim || height > max_dim) {
+    return HandleStatus(
+        absl::InvalidArgumentError("CVPixelBuffer dimensions are invalid"),
+        error_msg);
+  }
+  if (CVPixelBufferGetIOSurface(cv_pixel_buffer) == nullptr) {
+    return HandleStatus(
+        absl::InvalidArgumentError("CVPixelBuffer must be IOSurface-backed"),
+        error_msg);
+  }
+  auto mp_image = std::make_unique<MpImageInternal>();
+  mp_image->image = Image(cv_pixel_buffer);
+  *out = mp_image.release();
+  return kMpOk;
+#else
+  return HandleStatus(
+      absl::UnimplementedError(
+          "CVPixelBuffer input is only supported on Apple GPU builds"),
+      error_msg);
+#endif
+}
+
+MP_EXPORT void* MpImageRetainCVPixelBuffer(MpImagePtr image) {
+#if !MEDIAPIPE_DISABLE_GPU && MEDIAPIPE_GPU_BUFFER_USE_CV_PIXEL_BUFFER
+  if (!image || !image->image || !image->image.UsesGpu()) {
+    return nullptr;
+  }
+  const std::shared_ptr<mediapipe::GpuBufferStorageCvPixelBuffer> storage =
+      image->image.GetGpuBuffer(/*upload_to_gpu=*/false)
+          .internal_storage<mediapipe::GpuBufferStorageCvPixelBuffer>();
+  if (!storage || **storage == nullptr) {
+    return nullptr;
+  }
+  CVPixelBufferRef pixel_buffer = **storage;
+  CVPixelBufferRetain(pixel_buffer);
+  return pixel_buffer;
+#else
+  (void)image;
+  return nullptr;
+#endif
 }
 
 MP_EXPORT void MpImageFree(MpImagePtr image) { delete image; }

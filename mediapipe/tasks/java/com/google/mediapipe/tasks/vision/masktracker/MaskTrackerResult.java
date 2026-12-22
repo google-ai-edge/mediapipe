@@ -16,8 +16,11 @@ package com.google.mediapipe.tasks.vision.masktracker;
 
 import android.graphics.RectF;
 import androidx.annotation.Keep;
+import androidx.annotation.Nullable;
 import com.google.auto.value.AutoValue;
 import com.google.common.collect.ImmutableList;
+import com.google.mediapipe.framework.GraphTextureFrame;
+import com.google.mediapipe.framework.TextureFrame;
 import com.google.mediapipe.framework.image.ByteBufferImageBuilder;
 import com.google.mediapipe.framework.image.MPImage;
 import com.google.mediapipe.tasks.core.TaskResult;
@@ -63,6 +66,15 @@ public abstract class MaskTrackerResult implements TaskResult {
    */
   public abstract ImmutableList<MPImage> masks();
 
+  /**
+   * GPU-resident output masks when {@link MaskTrackerOptions#outputMaskAsTexture()} is {@code true}
+   * and masks are produced on the GPU (empty otherwise). Each frame uses deferred GPU sync: call
+   * {@link TextureFrame#getTextureName()} on the consuming GL thread to wait on the producer fence,
+   * then call {@link TextureFrame#release()} on that GL thread once drawing is submitted (or on any
+   * thread if {@code getTextureName()} was never called).
+   */
+  public abstract ImmutableList<TextureFrame> maskTextures();
+
   /** Region of interest used for tracking the next frame, in normalized coordinates. */
   public RectF roi() {
     return new RectF(rawRoi());
@@ -96,35 +108,65 @@ public abstract class MaskTrackerResult implements TaskResult {
       float[] scores,
       float[] ious,
       float[] boxes,
-      ByteBuffer[] maskBuffers,
+      @Nullable ByteBuffer[] maskBuffers,
+      @Nullable long[] maskTextureHandles,
       int maskWidth,
       int maskHeight,
       int maskFormat,
       float[] roi,
       float[] prevRoi,
       long timestampMs) {
-    ImmutableList.Builder<TrackedObject> objects =
-        ImmutableList.builderWithExpectedSize(ids.length);
-    for (int i = 0; i < ids.length; ++i) {
-      objects.add(
-          TrackedObject.create(
-              ids[i],
-              scores[i],
-              ious[i],
-              new RectF(boxes[4 * i], boxes[4 * i + 1], boxes[4 * i + 2], boxes[4 * i + 3])));
-    }
-    ImmutableList.Builder<MPImage> masks = ImmutableList.builder();
-    if (maskBuffers != null) {
-      for (ByteBuffer buffer : maskBuffers) {
-        buffer.order(ByteOrder.nativeOrder());
-        masks.add(new ByteBufferImageBuilder(buffer, maskWidth, maskHeight, maskFormat).build());
+    ImmutableList.Builder<TextureFrame> maskTextures =
+        ImmutableList.builderWithExpectedSize(
+            maskTextureHandles != null ? maskTextureHandles.length : 0);
+    boolean ownershipTransferred = false;
+    int wrappedCount = 0;
+    try {
+      if (maskTextureHandles != null) {
+        long timestampUs = timestampMs * 1000L;
+        for (long handle : maskTextureHandles) {
+          GraphTextureFrame frame =
+              new GraphTextureFrame(handle, timestampUs, /* deferredSync= */ true);
+          maskTextures.add(frame);
+          wrappedCount++;
+        }
+      }
+      ImmutableList.Builder<TrackedObject> objects =
+          ImmutableList.builderWithExpectedSize(ids.length);
+      for (int i = 0; i < ids.length; ++i) {
+        objects.add(
+            TrackedObject.create(
+                ids[i],
+                scores[i],
+                ious[i],
+                new RectF(boxes[4 * i], boxes[4 * i + 1], boxes[4 * i + 2], boxes[4 * i + 3])));
+      }
+      ImmutableList.Builder<MPImage> masks = ImmutableList.builder();
+      if (maskBuffers != null) {
+        for (ByteBuffer buffer : maskBuffers) {
+          buffer.order(ByteOrder.nativeOrder());
+          masks.add(new ByteBufferImageBuilder(buffer, maskWidth, maskHeight, maskFormat).build());
+        }
+      }
+      MaskTrackerResult result =
+          new AutoValue_MaskTrackerResult(
+              objects.build(),
+              masks.build(),
+              maskTextures.build(),
+              new RectF(roi[0], roi[1], roi[2], roi[3]),
+              new RectF(prevRoi[0], prevRoi[1], prevRoi[2], prevRoi[3]),
+              timestampMs);
+      ownershipTransferred = true;
+      return result;
+    } finally {
+      if (!ownershipTransferred && maskTextureHandles != null) {
+        for (TextureFrame frame : maskTextures.build()) {
+          frame.release();
+        }
+        for (int i = wrappedCount; i < maskTextureHandles.length; ++i) {
+          MaskTracker.nativeReleaseMaskTexture(maskTextureHandles[i]);
+        }
       }
     }
-    return new AutoValue_MaskTrackerResult(
-        objects.build(),
-        masks.build(),
-        new RectF(roi[0], roi[1], roi[2], roi[3]),
-        new RectF(prevRoi[0], prevRoi[1], prevRoi[2], prevRoi[3]),
-        timestampMs);
   }
 }

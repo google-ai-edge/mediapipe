@@ -131,7 +131,8 @@ public final class MaskTracker implements AutoCloseable {
             toNativeMaskType(options.maskType()),
             toMaskColorFloats(options.maskColors()),
             options.enableRoiTracking(),
-            options.glContextHandle());
+            options.glContextHandle(),
+            options.outputMaskAsTexture());
     if (handle == 0) {
       throw new MediaPipeException(
           MediaPipeException.StatusCode.INTERNAL, "Error creating MaskTracker.");
@@ -770,7 +771,10 @@ public final class MaskTracker implements AutoCloseable {
       int maskType,
       float[] maskColors,
       boolean enableRoiTracking,
-      long glContextHandle);
+      long glContextHandle,
+      boolean outputMaskAsTexture);
+
+  static native void nativeReleaseMaskTexture(long nativeHandle);
 
   private static native void nativeAddObject(
       long handle, int id, float[] positiveCoords, float[] negativeCoords, float[] box);

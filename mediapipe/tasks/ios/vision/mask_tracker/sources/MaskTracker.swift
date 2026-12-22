@@ -12,6 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+import CoreMedia
+import CoreVideo
 import Foundation
 package import third_party_mediapipe_tasks_c_core_mp_status
 package import third_party_mediapipe_tasks_c_vision_core_image
@@ -33,6 +35,10 @@ public final class MaskTracker {
   /// Receives live-stream results. The C task keeps an unretained pointer to it until
   /// `MpMaskTrackerClose` returns in `deinit`.
   private let liveStreamContext: VisionLiveStreamContext<MpMaskTrackerResult>?
+  /// Whether GPU-backed `32BGRA` `CVPixelBuffer` masks can be retained zero-copy in
+  /// `MaskTrackerResult.masks` (only safe for opaque mask formats where straight and premultiplied
+  /// alpha are identical).
+  private let retainPixelBufferMasks: Bool
 
   /// Whether the model has stroke inputs. If so, strokes are used as drawn, and strokes passed to
   /// `updateObject(id:strokes:)` refine the latest mask of the object. Otherwise (for example
@@ -52,11 +58,22 @@ public final class MaskTracker {
       runningMode: options.runningMode,
       hasLiveStreamHandler: options.liveStreamResultHandler != nil
     )
+    let retainPixelBufferMasks: Bool =
+      switch options.maskType {
+      case .objectMasks:
+        true
+      case .categoryMask:
+        options.maskColors.allSatisfy { $0.a >= 1.0 }
+      case .none, .packedBinaryMasks, .rawLogits:
+        false
+      }
     let liveStreamContext = options.liveStreamResultHandler.map { handler in
       VisionLiveStreamContext<MpMaskTrackerResult>(
         queueLabelSuffix: "maskTracker",
         decode: { cResult, _, _ in
-          try MaskTrackerResult(cResult: cResult.pointee)
+          try MaskTrackerResult(
+            cResult: cResult.pointee,
+            retainPixelBufferMasks: retainPixelBufferMasks)
         },
         handler: handler
       )
@@ -91,6 +108,7 @@ public final class MaskTracker {
     self.cTracker = cTracker
     self.runner = runner
     self.liveStreamContext = liveStreamContext
+    self.retainPixelBufferMasks = retainPixelBufferMasks
   }
 
   /// Creates a mask tracker in `.video` mode from a local `.task` or `.xpak` model file path.
@@ -228,16 +246,22 @@ public final class MaskTracker {
     let cTimestamp = try runner.cTimestamp(timestampInMilliseconds)
     var cResult = MpMaskTrackerResult()
     defer { MpMaskTrackerCloseResult(&cResult) }
-    try videoFrame.withCImage { cImage in
+    try Self.withCInputImage(videoFrame) { cImage in
       try MpStatus.check(defaultMessage: "Failed to track video frame.") { errorMessage in
         MpMaskTrackerTrackForVideo(cTracker, cImage, cTimestamp, &cResult, &errorMessage)
       }
     }
-    return try MaskTrackerResult(cResult: cResult)
+    return try MaskTrackerResult(
+      cResult: cResult,
+      retainPixelBufferMasks: retainPixelBufferMasks)
   }
 
   /// Sends a live-stream frame at monotonically increasing `timestampInMilliseconds` for
   /// asynchronous tracking in `.liveStream` running mode.
+  ///
+  /// On non-macOS Apple platforms, non-planar IOSurface-backed `32BGRA` `CVPixelBuffer` inputs are
+  /// retained zero-copy instead of copied to CPU RGBA bytes; callers must not mutate the pixel
+  /// buffer while tracking is in flight.
   ///
   /// Results are delivered to `MaskTrackerOptions.liveStreamResultHandler`.
   public func trackAsync(
@@ -247,11 +271,45 @@ public final class MaskTracker {
     try runner.validate(runningMode: .liveStream)
     try Self.validateOrientation(of: image)
     let cTimestamp = try runner.cTimestamp(timestampInMilliseconds)
-    try image.withCImage { cImage in
+    try Self.withCInputImage(image) { cImage in
       try MpStatus.check(defaultMessage: "Failed to send frame to MaskTracker.") { errorMessage in
         MpMaskTrackerTrackAsync(cTracker, cImage, cTimestamp, &errorMessage)
       }
     }
+  }
+
+  /// Wraps `image` as a C `MpImagePtr`, retaining non-planar IOSurface-backed `32BGRA`
+  /// `CVPixelBuffer`s (including `CMSampleBuffer` camera frames) directly on non-macOS Apple
+  /// platforms to avoid a per-frame CPU BGRA-to-RGBA copy and re-upload.
+  private static func withCInputImage<Result>(
+    _ image: MPImage,
+    _ body: (MpImagePtr) throws -> Result
+  ) throws -> Result {
+    #if !os(macOS)
+      if let pixelBuffer = image.pixelBuffer
+        ?? image.sampleBuffer.flatMap(CMSampleBufferGetImageBuffer),
+        !CVPixelBufferIsPlanar(pixelBuffer),
+        CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_32BGRA,
+        CVPixelBufferGetIOSurface(pixelBuffer) != nil
+      {
+        var cImage: MpImagePtr?
+        var errorMessage: UnsafeMutablePointer<CChar>?
+        let status = MpImageCreateFromCVPixelBuffer(
+          Unmanaged.passUnretained(pixelBuffer).toOpaque(), &cImage, &errorMessage)
+        if status == kMpUnimplemented {
+          if let errorMessage { free(errorMessage) }
+        } else {
+          try status.check(
+            errorMessage: errorMessage,
+            defaultMessage: "Failed to wrap CVPixelBuffer in MpImage.")
+          if let cImage {
+            defer { MpImageFree(cImage) }
+            return try body(cImage)
+          }
+        }
+      }
+    #endif
+    return try image.withCImage(body)
   }
 
   private static func cObjectId(_ id: Int) throws -> Int32 {

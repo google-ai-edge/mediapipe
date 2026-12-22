@@ -13,6 +13,7 @@
 // limitations under the License.
 
 import CoreGraphics
+import CoreVideo
 import Foundation
 package import third_party_mediapipe_tasks_c_components_containers_rect
 package import third_party_mediapipe_tasks_c_core_mp_status
@@ -77,6 +78,12 @@ public struct MaskTrackerResult: Sendable {
 
   /// Output masks in the format configured by `MaskTrackerOptions.maskType` (empty when
   /// `maskType == .none` or when no objects are tracked).
+  ///
+  /// For guaranteed-opaque mask formats (`.objectMasks`, and `.categoryMask` when all colors have
+  /// `a >= 1.0`) on GPU-accelerated Apple builds, masks may retain a GPU-backed `32BGRA`
+  /// `CVPixelBuffer` (`mask.pixelBuffer != nil`, `mask.rgbaData == nil`) to avoid a per-frame CPU
+  /// readback. `.packedBinaryMasks`, translucent `.categoryMask`, and CPU/macOS masks are copied
+  /// into `mask.rgbaData`; `.rawLogits` masks are copied into `mask.floatData`.
   public let masks: [MPImage]
 
   /// Region of interest used for tracking the next frame, in normalized coordinates (origin
@@ -105,9 +112,16 @@ public struct MaskTrackerResult: Sendable {
     self.timestampInMilliseconds = timestampInMilliseconds
   }
 
-  /// Deep-copies all tracked objects and masks out of a C `MpMaskTrackerResult`, so the result
-  /// stays valid after `MpMaskTrackerCloseResult`.
-  package init(cResult: MpMaskTrackerResult) throws {
+  /// Decodes all tracked objects and masks out of a C `MpMaskTrackerResult`, so the result stays
+  /// valid after `MpMaskTrackerCloseResult`.
+  ///
+  /// When `retainPixelBufferMasks` is `true` and a C `SRGBA` mask is backed by a `32BGRA`
+  /// `CVPixelBuffer`, the pixel buffer is retained zero-copy in `MPImage(pixelBuffer:)`; otherwise
+  /// mask pixels are copied into CPU `rgbaData`/`floatData` storage.
+  package init(
+    cResult: MpMaskTrackerResult,
+    retainPixelBufferMasks: Bool = true
+  ) throws {
     let objects: [TrackedObject]
     if let cObjects = cResult.objects, cResult.objects_count > 0 {
       objects = UnsafeBufferPointer(
@@ -128,7 +142,8 @@ public struct MaskTrackerResult: Sendable {
       masks.reserveCapacity(Int(cResult.masks_count))
       for cMask in UnsafeBufferPointer(start: cMasks, count: Int(cResult.masks_count)) {
         if let cMask {
-          masks.append(try Self.copyMaskImage(cMask))
+          masks.append(
+            try Self.decodeMaskImage(cMask, retainPixelBufferMasks: retainPixelBufferMasks))
         }
       }
     }
@@ -150,7 +165,10 @@ public struct MaskTrackerResult: Sendable {
     )
   }
 
-  private static func copyMaskImage(_ cImage: MpImagePtr) throws -> MPImage {
+  private static func decodeMaskImage(
+    _ cImage: MpImagePtr,
+    retainPixelBufferMasks: Bool
+  ) throws -> MPImage {
     let width = Int(MpImageGetWidth(cImage))
     let height = Int(MpImageGetHeight(cImage))
     let (pixelCount, pixelOverflow) = width.multipliedReportingOverflow(by: height)
@@ -160,6 +178,13 @@ public struct MaskTrackerResult: Sendable {
     let format = MpImageGetFormat(cImage)
     switch format {
     case kMpImageFormatSrgba:
+      if retainPixelBufferMasks, let retainedPtr = MpImageRetainCVPixelBuffer(cImage) {
+        let pixelBuffer = Unmanaged<CVPixelBuffer>.fromOpaque(retainedPtr).takeRetainedValue()
+        let pixelFormat = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        if pixelFormat == kCVPixelFormatType_32BGRA {
+          return try MPImage(pixelBuffer: pixelBuffer)
+        }
+      }
       let (byteCount, byteOverflow) = pixelCount.multipliedReportingOverflow(by: 4)
       guard !byteOverflow else {
         throw TasksError.internalError(

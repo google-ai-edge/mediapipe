@@ -533,4 +533,36 @@ TEST(ImageTest, CreateFromFileRejectsUnsupportedPicFormat) {
   std::free(error_msg);
 }
 
+TEST(ImageTest, RetainCVPixelBufferReturnsNullForNullAndCpuImage) {
+  EXPECT_EQ(MpImageRetainCVPixelBuffer(nullptr), nullptr);
+
+  const std::vector<uint8_t> pixels(4 * 4 * 4, 255);
+  MpImagePtr cpu_ptr = nullptr;
+  ASSERT_EQ(MpImageCreateFromUint8Data(kMpImageFormatSrgba, 4, 4, pixels.data(),
+                                       pixels.size(), &cpu_ptr,
+                                       /*error_msg=*/nullptr),
+            kMpOk);
+  auto cpu_image = ScopedMpImage{cpu_ptr};
+  EXPECT_EQ(MpImageRetainCVPixelBuffer(cpu_image.get()), nullptr);
+
+  MpImagePtr out = nullptr;
+  char* err = nullptr;
+  EXPECT_EQ(MpImageCreateFromCVPixelBuffer(nullptr, nullptr, &err),
+            kMpInvalidArgument);
+  std::free(err);
+  err = nullptr;
+  EXPECT_EQ(MpImageCreateFromCVPixelBuffer(nullptr, &out, &err),
+            kMpInvalidArgument);
+  EXPECT_EQ(out, nullptr);
+  std::free(err);
+#if MEDIAPIPE_DISABLE_GPU || !MEDIAPIPE_GPU_BUFFER_USE_CV_PIXEL_BUFFER
+  int dummy = 0;
+  err = nullptr;
+  EXPECT_EQ(MpImageCreateFromCVPixelBuffer(&dummy, &out, &err),
+            kMpUnimplemented);
+  EXPECT_EQ(out, nullptr);
+  std::free(err);
+#endif
+}
+
 }  // namespace

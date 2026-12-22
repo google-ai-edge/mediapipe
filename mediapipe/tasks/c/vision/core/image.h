@@ -191,6 +191,24 @@ MP_EXPORT MpStatus MpImageGetValueFloat32(MpImagePtr image, int* pos,
                                           int pos_size, float* out,
                                           char** error_msg);
 
+// On Apple GPU builds, wraps an existing non-planar, IOSurface-backed 32BGRA
+// CVPixelBufferRef (passed as void*) in a new GPU-backed MpImage without
+// copying pixels. The returned MpImage retains the pixel buffer until freed
+// with MpImageFree(); the caller retains ownership of its own reference and
+// must not mutate the buffer while the MpImage (or any async task holding it)
+// is alive. Returns kMpUnimplemented on non-Apple or GPU-disabled builds, and
+// kMpInvalidArgument for null, non-IOSurface, or unsupported buffers.
+MP_EXPORT MpStatus MpImageCreateFromCVPixelBuffer(void* pixel_buffer,
+                                                  MpImagePtr* out,
+                                                  char** error_msg);
+
+// On Apple platforms, returns a retained CVPixelBufferRef (as void*; the caller
+// owns the reference and must release it with CVPixelBufferRelease/CFRelease)
+// when `image` is backed by a GPU CVPixelBuffer, without copying pixels to the
+// CPU. Returns NULL on non-Apple platforms or when `image` is not backed by a
+// CVPixelBuffer.
+MP_EXPORT void* MpImageRetainCVPixelBuffer(MpImagePtr image);
+
 // Frees an MpImage.
 MP_EXPORT void MpImageFree(MpImagePtr image);
 

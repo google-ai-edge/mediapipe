@@ -26,17 +26,22 @@ package import third_party_mediapipe_tasks_c_vision_mask_tracker_mask_tracker_li
   /// No masks, only per-object metadata (`MaskTrackerResult.masks` is empty).
   case none = 0
 
-  /// One binary RGBA8 mask per tracked object (`255` = object, R channel). `masks[i]` corresponds
-  /// to `trackedObjects[i]`.
+  /// One opaque binary mask per tracked object (`255` = object, `0` = background in R/G/B,
+  /// `255` in A). `masks[i]` corresponds to `trackedObjects[i]`. On GPU-accelerated Apple builds,
+  /// masks may be backed by a `32BGRA` `CVPixelBuffer` (`mask.pixelBuffer != nil`,
+  /// `mask.rgbaData == nil`) rather than CPU `rgbaData`.
   case objectMasks = 1
 
-  /// A single color-coded RGBA8 mask for all tracked objects in `masks[0]` (empty when no objects
-  /// are tracked). Background pixels are opaque black; object colors come from
-  /// `MaskTrackerOptions.maskColors` or a default palette.
+  /// A single color-coded mask for all tracked objects in `masks[0]` (empty when no objects are
+  /// tracked). Background pixels are opaque black; object colors come from
+  /// `MaskTrackerOptions.maskColors` or an opaque default palette. On GPU-accelerated Apple builds
+  /// with all-opaque colors (`a >= 1.0`), the mask may be backed by a `32BGRA` `CVPixelBuffer`
+  /// (`mask.pixelBuffer != nil`, `mask.rgbaData == nil`); translucent colors always use straight-
+  /// alpha CPU `rgbaData`.
   case categoryMask = 2
 
-  /// Packs up to 4 binary masks into the R, G, B, A channels of each RGBA8 image, outputting
-  /// `(N + 3) / 4` images in `masks`.
+  /// Packs up to 4 binary masks into the R, G, B, A channels of each straight-alpha RGBA8 CPU
+  /// image (`mask.rgbaData != nil`), outputting `(N + 3) / 4` images in `masks`.
   case packedBinaryMasks = 3
 
   /// Advanced: raw low-res mask logits from the mask decoder as one single-channel float32
