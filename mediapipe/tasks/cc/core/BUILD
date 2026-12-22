@@ -510,6 +510,28 @@ cc_library(
     ],
 )
 
+# Provides InferenceCalculatorLiteRt (on non-Web platforms) plus (in
+# default/static builds) the legacy InferenceCalculator implementations for
+# 1P/Web callers that do not pass LiteRT acceleration. Under
+# `--define=litert_runtime_link_mode=dynamic` (decoupled Android Maven builds),
+# omits legacy TFLite Gl/Cpu/Xnnpack calculators to avoid linking duplicate
+# runtimes. On Emscripten/Web, omits InferenceCalculatorLiteRt (b/555336074) so
+# WASM bundles do not pull in alwayslink LiteRT code.
+cc_library(
+    name = "tasks_inference_calculator",
+    deps = select({
+        "@platforms//os:emscripten": [],
+        "//conditions:default": [
+            "//mediapipe/calculators/tensor:inference_calculator_litert",
+        ],
+    }) + select({
+        "//conditions:default": [
+            "//mediapipe/calculators/tensor:inference_calculator",
+        ],
+    }),
+    alwayslink = 1,
+)
+
 cc_test(
     name = "embedding_provider_test",
     srcs = ["embedding_provider_test.cc"],
