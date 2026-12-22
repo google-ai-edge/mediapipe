@@ -153,6 +153,7 @@ JNIEXPORT jlong JNICALL SQLITE_METHOD(nativeCreateSqliteVectorStore)(
   if (!statusVectorInit.ok()) {
     ThrowException("java/lang/RuntimeException", statusVectorInit.ToString(),
                    &jni_helper);
+    return 0;
   }
 
   // Initialize the memory store with the vector store and the given config.
@@ -166,6 +167,7 @@ JNIEXPORT jlong JNICALL SQLITE_METHOD(nativeCreateSqliteVectorStore)(
   if (!statusMemoryInit.ok()) {
     ThrowException("java/lang/RuntimeException", statusMemoryInit.ToString(),
                    &jni_helper);
+    return 0;
   }
 
   return reinterpret_cast<jlong>(sqlite_memory_store.release());
@@ -180,6 +182,9 @@ SQLITE_METHOD(nativeInsert)(JNIEnv* env, jobject thiz, jlong jni_handle,
           jni_handle);
   mediapipe::tasks::retrieval::MemoryRecord memory_record =
       ParseMemoryRecord(env, memory_record_bytes);
+  if (env->ExceptionCheck()) {
+    return;
+  }
   auto status = sqlite_memory_store->Insert(memory_record);
   if (!status.ok()) {
     ThrowException("java/lang/RuntimeException", status.ToString(),
