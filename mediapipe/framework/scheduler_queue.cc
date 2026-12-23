@@ -26,9 +26,7 @@
 #include "mediapipe/framework/port/logging.h"
 
 #ifdef __APPLE__
-#define AUTORELEASEPOOL @autoreleasepool
-#else
-#define AUTORELEASEPOOL
+#include "mediapipe/framework/scheduler_queue_apple.h"
 #endif  // __APPLE__
 
 namespace mediapipe {
@@ -211,14 +209,19 @@ void SchedulerQueue::RunNextTask() {
   // want to rely on executors setting up an autorelease pool for us (e.g.
   // an executor creating standard pthread will not, by default), so we
   // do it here to ensure all executors are covered.
-  AUTORELEASEPOOL {
+  auto run_node = [&] {
     if (is_open_node) {
       ABSL_DCHECK(!calculator_context);
       OpenCalculatorNode(node);
     } else {
       RunCalculatorNode(node, calculator_context);
     }
-  }
+  };
+#ifdef __APPLE__
+  RunInAutoreleasePool(run_node);
+#else
+  run_node();
+#endif  // __APPLE__
 
   bool is_idle;
   {

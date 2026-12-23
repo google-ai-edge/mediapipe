@@ -15,6 +15,7 @@
 load("@bazel_skylib//:bzl_library.bzl", "bzl_library")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("//mediapipe/framework/port:build_config.bzl", "mediapipe_proto_library")
 # Placeholder: load proto_library
 
@@ -1197,6 +1198,20 @@ cc_library(
     ],
 )
 
+objc_library(
+    name = "scheduler_queue_apple",
+    srcs = ["scheduler_queue_apple.mm"],
+    hdrs = ["scheduler_queue_apple.h"],
+    target_compatible_with = select({
+        "//mediapipe:apple": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    visibility = ["//visibility:private"],
+    deps = [
+        "@com_google_absl//absl/functional:function_ref",
+    ],
+)
+
 cc_library(
     name = "scheduler_queue",
     srcs = ["scheduler_queue.cc"],
@@ -1204,12 +1219,6 @@ cc_library(
         "scheduler_queue.h",
         "scheduler_shared.h",
     ],
-    copts = select({
-        "//conditions:default": [],
-        "//mediapipe:apple": [
-            "-ObjC++",
-        ],
-    }),
     visibility = [":mediapipe_internal"],
     deps = [
         ":calculator_context",
@@ -1223,7 +1232,10 @@ cc_library(
         "@com_google_absl//absl/status",
         "@com_google_absl//absl/strings:string_view",
         "@com_google_absl//absl/synchronization",
-    ],
+    ] + select({
+        "//mediapipe:apple": [":scheduler_queue_apple"],
+        "//conditions:default": [],
+    }),
 )
 
 cc_library(

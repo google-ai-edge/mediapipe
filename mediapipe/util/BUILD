@@ -14,6 +14,7 @@
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
+load("@rules_cc//cc:objc_library.bzl", "objc_library")
 load("//mediapipe/framework:mediapipe_cc_test.bzl", "mediapipe_cc_test")
 load("//mediapipe/framework/port:build_config.bzl", "mediapipe_proto_library")
 # Placeholder: load py_library
@@ -280,6 +281,29 @@ cc_library(
     ],
 )
 
+objc_library(
+    name = "resource_util_apple",
+    srcs = [
+        "resource_util.h",
+        "resource_util_apple.mm",
+    ],
+    target_compatible_with = select({
+        "//mediapipe:apple": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+    deps = [
+        "//mediapipe/framework/port:file_helpers",
+        "//mediapipe/framework/port:ret_check",
+        "//third_party/apple_frameworks:Foundation",
+        "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/log:absl_log",
+        "@com_google_absl//absl/status",
+        "@com_google_absl//absl/status:status_macros",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
 cc_library(
     name = "resource_util",
     srcs = [
@@ -289,7 +313,7 @@ cc_library(
         "//conditions:default": ["resource_util_default.cc"],
         "//mediapipe:android": ["resource_util_android.cc"],
         "//mediapipe/framework:android_no_jni": ["resource_util_loonix.cc"],
-        "//mediapipe:ios": ["resource_util_apple.cc"],
+        "//mediapipe:ios": [],
         "//mediapipe:macos": ["resource_util_default.cc"],
         "//mediapipe:emscripten": ["resource_util_emscripten.cc"],
         "//mediapipe:windows": ["resource_util_windows.cc"],
@@ -297,15 +321,6 @@ cc_library(
     hdrs = [
         "resource_util.h",
     ],
-
-    # We use Objective-C++ on iOS.
-    copts = select({
-        "//conditions:default": [],
-        "//mediapipe:ios": [
-            "-ObjC++",
-        ],
-        "//mediapipe:macos": [],
-    }),
     visibility = ["//visibility:public"],
     deps = [
         ":resource_util_custom",
@@ -330,7 +345,7 @@ cc_library(
             "//mediapipe/util/android/file/base",
         ],
         "//mediapipe/framework:android_no_jni": [],
-        "//mediapipe:ios": [],
+        "//mediapipe:ios": [":resource_util_apple"],
         "//mediapipe:emscripten": [],
         "//mediapipe:macos": [
             "@com_google_absl//absl/flags:flag",
