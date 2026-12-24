@@ -290,11 +290,12 @@ InferenceCalculatorLiteRtImpl::CreateInferenceRunner(CalculatorContext* cc) {
       // (e.g., BuiltinOpResolverWithoutDefaultDelegates or a custom
       // MutableOpResolver) and does not explicitly request XNNPACK, run
       // builtin CPU kernels to match legacy TFLite's behavior and avoid
-      // XNNPACK weight-packing memory/init overhead. Also default to 1 thread
-      // when `num_threads` is unset (matching legacy InferenceCalculatorCpu's
-      // `cpu_num_thread = -1` -> 1 thread) instead of GetCpuDefaultNumThreads()
-      // (up to 4 on mobile), which causes multi-threaded builtin kernel power
-      // and latency regressions.
+      // XNNPACK weight-packing memory/init overhead. Also default
+      // `num_threads` to -1 when unset on native builds (or 1 on Emscripten),
+      // matching legacy CreateInferenceInterpreterDelegateRunner instead of
+      // GetCpuDefaultNumThreads() (up to 4 on mobile). On ARM64 builds with
+      // TFLITE_WITH_RUY, -1 maps to 1 thread in CpuBackendContext; on non-ruy
+      // and Flex builds it preserves TFLite's runtime defaults.
       if (litert.has_cpu() && !litert.cpu().has_xnnpack() &&
           op_resolver->GetDelegateCreators().empty()) {
         LITERT_ASSIGN_OR_RETURN(auto& cpu_options,
@@ -302,7 +303,11 @@ InferenceCalculatorLiteRtImpl::CreateInferenceRunner(CalculatorContext* cc) {
         LITERT_RETURN_IF_ERROR(
             cpu_options.SetKernelMode(kLiteRtCpuKernelModeBuiltin));
         if (!litert.cpu().has_num_threads()) {
+#if defined(__EMSCRIPTEN__)
           litert.mutable_cpu()->set_num_threads(1);
+#else
+          litert.mutable_cpu()->set_num_threads(-1);
+#endif  // defined(__EMSCRIPTEN__)
         }
       }
     }

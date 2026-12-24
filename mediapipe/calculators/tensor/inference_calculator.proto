@@ -227,8 +227,9 @@ message InferenceCalculatorOptions {
       // without default delegates (e.g.,
       // BuiltinOpResolverWithoutDefaultDelegates or a custom MutableOpResolver)
       // is supplied and `xnnpack` is not explicitly set, LiteRT runs builtin
-      // CPU kernels without XNNPACK (and defaults to 1 thread when
-      // `num_threads` is unset) to match legacy TFLite behavior.
+      // CPU kernels without XNNPACK (and defaults `num_threads` to -1 on native
+      // builds or 1 on Emscripten when unset, letting TFLite pick its
+      // per-backend defaults) to match legacy TFLite behavior.
       message Cpu {
         optional int32 num_threads = 1;
 
