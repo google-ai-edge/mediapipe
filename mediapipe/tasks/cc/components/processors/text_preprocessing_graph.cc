@@ -77,6 +77,7 @@ absl::StatusOr<std::string> GetCalculatorNameFromModelType(
     case TextModelType::USE_MODEL:
       return "UniversalSentenceEncoderPreprocessorCalculator";
   }
+  return absl::InvalidArgumentError("Unsupported model type");
 }
 
 // Returns the maximum input sequence length accepted by the TFLite
