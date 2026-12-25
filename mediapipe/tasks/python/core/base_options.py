@@ -74,8 +74,12 @@ class BaseOptions:
   Attributes:
     model_asset_path: Path to the model asset file.
     model_asset_buffer: The model asset file contents as bytes.
-    delegate: Acceleration to use. Supported values are GPU, CPU, and NPU. GPU
-      support is currently limited to Ubuntu platforms.
+    delegate: Acceleration to use. Supported values are GPU, CPU, and NPU.
+      Availability depends on the platform. GPU is supported on Ubuntu and,
+      through Metal, on macOS. NPU requires a LiteRT vendor dispatch library
+      for the device's NPU (see `npu_dispatch_library_dir`). None exists for
+      Apple hardware, so NPU is not available on macOS: creating a task with
+      the NPU delegate fails with an error instead of falling back to the CPU.
     npu_dispatch_library_dir: Optional directory containing the LiteRT NPU
       dispatch shared libraries.
     cpu_num_threads: Number of CPU threads to run the model on. If unset or 0,
