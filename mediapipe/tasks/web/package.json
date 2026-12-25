@@ -24,5 +24,10 @@
   "type": "module",
   "types": "__TYPES__",
   "homepage": "http://mediapipe.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/google-ai-edge/mediapipe.git",
+    "directory": "mediapipe/tasks/web/__NAME__"
+  },
   "keywords": [ "AR", "ML", "Augmented", "MediaPipe", "MediaPipe Tasks" ]
 }
