@@ -45,5 +45,8 @@ REGISTER_CALCULATOR(GetNormalizedRectVectorItemCalculator);
 using GetRectVectorItemCalculator = GetVectorItemCalculator<Rect>;
 REGISTER_CALCULATOR(GetRectVectorItemCalculator);
 
+using GetFloatVectorItemCalculator = GetVectorItemCalculator<float>;
+REGISTER_CALCULATOR(GetFloatVectorItemCalculator);
+
 }  // namespace api2
 }  // namespace mediapipe
