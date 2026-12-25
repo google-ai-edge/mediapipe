@@ -30,18 +30,18 @@ export function computeCosineSimilarity(u: Embedding, v: Embedding): number {
   }
   if (u.quantizedEmbedding && v.quantizedEmbedding) {
     return compute(
-        convertToBytes(u.quantizedEmbedding),
-        convertToBytes(v.quantizedEmbedding));
+        asInt8Array(u.quantizedEmbedding),
+        asInt8Array(v.quantizedEmbedding));
   }
   throw new Error(
       'Cannot compute cosine similarity between quantized and float embeddings.');
 }
 
-function convertToBytes(data: Uint8Array): number[] {
-  return Array.from(data, v => v > 127 ? v - 256 : v);
+function asInt8Array(data: Uint8Array): Int8Array {
+  return new Int8Array(data.buffer, data.byteOffset, data.length);
 }
 
-function compute(u: readonly number[], v: readonly number[]) {
+function compute(u: ArrayLike<number>, v: ArrayLike<number>) {
   if (u.length !== v.length) {
     throw new Error(
         `Cannot compute cosine similarity between embeddings of different sizes (${

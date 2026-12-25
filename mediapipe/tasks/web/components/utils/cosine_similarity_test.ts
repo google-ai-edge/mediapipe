@@ -82,4 +82,20 @@ describe('computeCosineSimilarity', () => {
 
     expect(computeCosineSimilarity(u, v)).toEqual(-1.0);
   });
+
+  it('respects subarray bounds for quantized embeddings', () => {
+    const data = new Uint8Array([42, 1, 2, 255, 254, 42]);
+    const u: Embedding = {
+      quantizedEmbedding: data.subarray(1, 3),
+      headIndex: 0,
+      headName: ''
+    };
+    const v: Embedding = {
+      quantizedEmbedding: data.subarray(3, 5),
+      headIndex: 0,
+      headName: ''
+    };
+
+    expect(computeCosineSimilarity(u, v)).toEqual(-1.0);
+  });
 });
