@@ -268,7 +268,7 @@ void BoxDetectorInterface::DetectAndAddBox(
 
   cv::Mat grayscale;
   if (image.channels() == 3) {
-    cv::cvtColor(image, grayscale, cv::COLOR_BGR2GRAY);
+    cv::cvtColor(image, grayscale, cv::COLOR_RGB2GRAY);
   } else if (image.channels() == 4) {
     cv::cvtColor(image, grayscale, cv::COLOR_RGBA2GRAY);
   } else {

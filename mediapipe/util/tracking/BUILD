@@ -635,6 +635,20 @@ cc_test(
 )
 
 cc_test(
+    name = "box_detector_test",
+    timeout = "short",
+    srcs = ["box_detector_test.cc"],
+    deps = [
+        ":box_detector",
+        ":box_detector_cc_proto",
+        ":box_tracker_cc_proto",
+        "//mediapipe/framework/port:gtest_main",
+        "//mediapipe/framework/port:opencv_core",
+        "//mediapipe/framework/port:opencv_imgproc",
+    ],
+)
+
+cc_test(
     name = "box_tracker_test",
     timeout = "short",
     srcs = ["box_tracker_test.cc"],

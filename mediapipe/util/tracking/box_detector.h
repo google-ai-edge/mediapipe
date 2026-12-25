@@ -73,7 +73,8 @@ class BoxDetectorInterface {
 
   // Detects pre-set boxes from input frame and adds features from new boxes
   // into detector's index structure. Features and descriptors are extracted
-  // from `image` in real time.
+  // from `image` in real time. Expects 1-channel grayscale, 3-channel RGB, or
+  // 4-channel RGBA images.
   // Other parameters work the same way as the previous function.
   // `timestamp_msec` should correspond to `image`.
   void DetectAndAddBox(const cv::Mat& image,
