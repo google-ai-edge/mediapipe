@@ -69,7 +69,7 @@ def jasmine_node_test(name, srcs, **kwargs):
         data = srcs,
         args = ["$(rootpaths %s)" % target for target in srcs],
         node_modules = "//:node_modules",
-        **kwargs
+        **kwargs,
     )
 
 def mediapipe_oss_js(name, deps, js_flags = [], visibility = []):
@@ -126,7 +126,7 @@ def rollup_bundle(name, entry_point, config_file, format, deps = [], **kwargs):
         entry_point = entry_point.replace(".ts", ".js"),
         format = format,
         deps = deps,
-        **kwargs
+        **kwargs,
     )
 
 def pkg_npm(name, package_json = None, srcs = [], substitutions = {}, deps = [], **kwargs):
@@ -157,7 +157,7 @@ def pkg_npm(name, package_json = None, srcs = [], substitutions = {}, deps = [],
     npm_package(
         name = name,
         srcs = srcs + deps,
-        **kwargs
+        **kwargs,
     )
 
 def mediapipe_ts_template(name, src, out, visibility = None):

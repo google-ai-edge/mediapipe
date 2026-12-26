@@ -252,7 +252,7 @@ def encode_binary_proto(name, input, message_type, deps, **kwargs):
         input = input_label,
         message_type = message_type,
         deps = deps,
-        **kwargs
+        **kwargs,
     )
 
 def _generate_proto_descriptor_set_impl(ctx):

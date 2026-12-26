@@ -210,7 +210,7 @@ def mediapipe_static_xcframework(
     if not symbol_rename_map:
         apple_static_xcframework(
             name = target_name,
-            **kwargs
+            **kwargs,
         )
         if strip_rust_metadata:
             _strip_rust_metadata(name, ":" + target_name, final_visibility)
@@ -222,7 +222,7 @@ def mediapipe_static_xcframework(
     raw_name = name + "_raw"
     apple_static_xcframework(
         name = raw_name,
-        **kwargs
+        **kwargs,
     )
     rename_cmd = """
     WORK_DIR=$$(mktemp -d)
@@ -382,5 +382,5 @@ def mediapipe_dynamic_xcframework(name, **kwargs):
 
     apple_xcframework(
         name = name,
-        **kwargs
+        **kwargs,
     )

@@ -235,7 +235,7 @@ def rewrite_mediapipe_proto(name, rewrite_proto, source_proto, **kwargs):
               "  | " + rewrite_objc +
               "  > $$OUT \n" +
               "done",
-        **kwargs
+        **kwargs,
     )
 
 # Returns the path to a rewritten protobuf file or label.

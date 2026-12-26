@@ -252,7 +252,7 @@ def mediapipe_tasks_c_shared_library(
             "@platforms//os:linux": ["-thin_lto"],
             "//conditions:default": [],
         }),
-        **kwargs
+        **kwargs,
     )
 
     # Conventionally named copies of the library (see module docstring).

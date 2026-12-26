@@ -100,7 +100,7 @@ def mediapipe_binary_graph(name, graph = None, output_name = None, deps = [], te
         output = output_name,
         testonly = testonly,
         compatible_with = compatible_with,
-        **kwargs
+        **kwargs,
     )
 
 def data_as_c_string(
@@ -198,7 +198,7 @@ def mediapipe_simple_subgraph(
             alwayslink = 1,
             visibility = visibility,
             testonly = testonly,
-            **kwargs
+            **kwargs,
         )
     else:
         cc_library_with_tflite(
@@ -215,7 +215,7 @@ def mediapipe_simple_subgraph(
             alwayslink = 1,
             visibility = visibility,
             testonly = testonly,
-            **kwargs
+            **kwargs,
         )
 
 def mediapipe_reexport_library(
@@ -242,7 +242,7 @@ def mediapipe_reexport_library(
         name = name,
         textual_hdrs = actual,
         deps = actual,
-        **kwargs
+        **kwargs,
     )
 
 def mediapipe_options_library(
@@ -325,7 +325,7 @@ def mediapipe_options_library(
         testonly = testonly,
         features = ["-no_undefined"],
         compatible_with = compatible_with,
-        **kwargs
+        **kwargs,
     )
     mediapipe_reexport_library(
         name = name,
@@ -335,5 +335,5 @@ def mediapipe_options_library(
         ],
         visibility = visibility,
         testonly = testonly,
-        **kwargs
+        **kwargs,
     )
