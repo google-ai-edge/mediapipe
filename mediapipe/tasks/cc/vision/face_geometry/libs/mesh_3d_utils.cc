@@ -43,6 +43,7 @@ uint32_t GetVertexComponentSizeVertexPT(VertexComponent vertex_component) {
     case VertexComponent::TEX_COORD:
       return 2;
   }
+  return 0;
 }
 
 uint32_t GetVertexComponentOffsetVertexPT(VertexComponent vertex_component) {
@@ -52,6 +53,7 @@ uint32_t GetVertexComponentOffsetVertexPT(VertexComponent vertex_component) {
     case VertexComponent::TEX_COORD:
       return GetVertexComponentSizeVertexPT(VertexComponent::POSITION);
   }
+  return 0;
 }
 
 }  // namespace
@@ -62,6 +64,7 @@ std::size_t GetVertexSize(proto::Mesh3d::VertexType vertex_type) {
       return GetVertexComponentSizeVertexPT(VertexComponent::POSITION) +
              GetVertexComponentSizeVertexPT(VertexComponent::TEX_COORD);
   }
+  return 0;
 }
 
 std::size_t GetPrimitiveSize(proto::Mesh3d::PrimitiveType primitive_type) {
@@ -69,6 +72,7 @@ std::size_t GetPrimitiveSize(proto::Mesh3d::PrimitiveType primitive_type) {
     case proto::Mesh3d::TRIANGLE:
       return 3;
   }
+  return 0;
 }
 
 bool HasVertexComponent(proto::Mesh3d::VertexType vertex_type,
@@ -77,6 +81,7 @@ bool HasVertexComponent(proto::Mesh3d::VertexType vertex_type,
     case proto::Mesh3d::VERTEX_PT:
       return HasVertexComponentVertexPT(vertex_component);
   }
+  return false;
 }
 
 absl::StatusOr<uint32_t> GetVertexComponentOffset(
@@ -88,6 +93,7 @@ absl::StatusOr<uint32_t> GetVertexComponentOffset(
     case proto::Mesh3d::VERTEX_PT:
       return GetVertexComponentOffsetVertexPT(vertex_component);
   }
+  return absl::InvalidArgumentError("Unsupported vertex type");
 }
 
 absl::StatusOr<uint32_t> GetVertexComponentSize(
@@ -99,6 +105,7 @@ absl::StatusOr<uint32_t> GetVertexComponentSize(
     case proto::Mesh3d::VERTEX_PT:
       return GetVertexComponentSizeVertexPT(vertex_component);
   }
+  return absl::InvalidArgumentError("Unsupported vertex type");
 }
 
 }  // namespace mediapipe::tasks::vision::face_geometry

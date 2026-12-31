@@ -80,6 +80,7 @@ int RotationModeToDegrees(mediapipe::RotationMode_Mode rotation) {
     case mediapipe::RotationMode::ROTATION_270:
       return 270;
   }
+  return 0;
 }
 mediapipe::RotationMode_Mode DegreesToRotationMode(int degrees) {
   switch (degrees) {

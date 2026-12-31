@@ -47,6 +47,7 @@ float GetAttributeScale(
     case LandmarksToTensorCalculatorOptions::PRESENCE:
       return 1.0f;
   }
+  return 1.0f;
 }
 
 template <typename LandmarkType>
@@ -65,6 +66,7 @@ float GetAttribute(
     case LandmarksToTensorCalculatorOptions::PRESENCE:
       return landmark.presence();
   }
+  return 0.0f;
 }
 
 template <typename LandmarksT>

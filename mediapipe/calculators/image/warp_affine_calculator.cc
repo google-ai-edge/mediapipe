@@ -56,6 +56,7 @@ AffineTransformation::BorderMode GetBorderMode(
     case mediapipe::WarpAffineCalculatorOptions::BORDER_REPLICATE:
       return AffineTransformation::BorderMode::kReplicate;
   }
+  return AffineTransformation::BorderMode::kReplicate;
 }
 
 AffineTransformation::Interpolation GetInterpolation(
@@ -69,6 +70,7 @@ AffineTransformation::Interpolation GetInterpolation(
     case mediapipe::WarpAffineCalculatorOptions::INTER_NEAREST:
       return AffineTransformation::Interpolation::kNearest;
   }
+  return AffineTransformation::Interpolation::kLinear;
 }
 
 template <typename ImageT>

@@ -308,6 +308,7 @@ ImageFormat::Format ImageFormatForGpuBufferFormat(GpuBufferFormat format) {
     case GpuBufferFormat::kUnknown:
       return ImageFormat::UNKNOWN;
   }
+  return ImageFormat::UNKNOWN;
 }
 
 GpuBufferFormat GpuBufferFormatForImageFormat(ImageFormat::Format format) {

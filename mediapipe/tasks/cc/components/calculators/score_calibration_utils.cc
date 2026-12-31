@@ -41,6 +41,7 @@ ConvertScoreTransformationType(tflite::ScoreTransformationType type) {
     case tflite::ScoreTransformationType_INVERSE_LOGISTIC:
       return ScoreCalibrationCalculatorOptions::INVERSE_LOGISTIC;
   }
+  return ScoreCalibrationCalculatorOptions::IDENTITY;
 }
 
 // Parses a single line of the score calibration file into the provided sigmoid.
