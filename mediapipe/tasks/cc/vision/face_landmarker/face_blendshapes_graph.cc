@@ -13,11 +13,15 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ==============================================================================*/
 
+#include <array>
+#include <optional>
 #include <utility>
 #include <vector>
 
 #include "absl/status/status.h"         // from @com_google_absl
 #include "absl/status/status_macros.h"  // from @com_google_absl
+#include "absl/strings/string_view.h"   // from @com_google_absl
+#include "absl/types/span.h"            // from @com_google_absl
 #include "mediapipe/calculators/core/split_vector_calculator.pb.h"
 #include "mediapipe/calculators/tensor/landmarks_to_tensor_calculator.h"
 #include "mediapipe/calculators/tensor/landmarks_to_tensor_calculator.pb.h"
@@ -29,6 +33,7 @@ limitations under the License.
 #include "mediapipe/framework/formats/tensor.h"
 #include "mediapipe/tasks/cc/core/model_task_graph.h"
 #include "mediapipe/tasks/cc/vision/face_landmarker/proto/face_blendshapes_graph_options.pb.h"
+#include "mediapipe/util/graph_builder_utils.h"
 
 namespace mediapipe {
 namespace tasks {
@@ -48,6 +53,7 @@ using ::mediapipe::tasks::vision::face_landmarker::proto::
 constexpr char kLandmarksTag[] = "LANDMARKS";
 constexpr char kImageSizeTag[] = "IMAGE_SIZE";
 constexpr char kBlendshapesTag[] = "BLENDSHAPES";
+constexpr char kExtraBlendshapesTag[] = "EXTRA_FACE_BLENDSHAPES";
 
 // Subset of 478 landmarks required for the HUND model.
 static constexpr std::array<int, 146> kLandmarksSubsetIdxs = {
@@ -61,7 +67,10 @@ static constexpr std::array<int, 146> kLandmarksSubsetIdxs = {
     336, 338, 356, 361, 362, 365, 373, 374, 375, 377, 378, 379, 380, 381, 382,
     384, 385, 386, 387, 388, 389, 390, 397, 398, 400, 402, 405, 409, 415, 454,
     466, 468, 469, 470, 471, 472, 473, 474, 475, 476, 477};
-static constexpr std::array<absl::string_view, 52> kBlendshapeNames = {
+// The face blendshapes model predicts the first 52 coefficients. tongueOut
+// comes from the face landmarks model through EXTRA_FACE_BLENDSHAPES.
+static constexpr int kNumModelBlendshapes = 52;
+static constexpr std::array<absl::string_view, 53> kBlendshapeNames = {
     "_neutral",
     "browDownLeft",
     "browDownRight",
@@ -113,7 +122,9 @@ static constexpr std::array<absl::string_view, 52> kBlendshapeNames = {
     "mouthUpperUpLeft",
     "mouthUpperUpRight",
     "noseSneerLeft",
-    "noseSneerRight"};
+    "noseSneerRight",
+    "tongueOut"};
+static_assert(kBlendshapeNames.size() == kNumModelBlendshapes + 1);
 
 struct FaceBlendshapesOuts {
   Stream<ClassificationList> blendshapes;
@@ -159,9 +170,32 @@ Stream<std::vector<Tensor>> GetTensorWithBlendshapes(
   return node.Out(0).Cast<std::vector<Tensor>>();
 }
 
+// Appends `score` to the blendshapes model's output tensor, so that
+// TensorsToClassificationCalculator labels and indexes it after the model's own
+// coefficients.
+Stream<std::vector<Tensor>> AppendScoreToTensor(
+    Stream<std::vector<Tensor>> tensors, Stream<float> score, Graph& graph) {
+  auto& tensors_to_floats = graph.AddNode("TensorsToFloatsCalculator");
+  tensors >> tensors_to_floats.In("TENSORS");
+  auto floats = tensors_to_floats.Out("FLOATS").Cast<std::vector<float>>();
+
+  auto& concatenate_floats = graph.AddNode("ConcatenateFloatVectorCalculator");
+  floats >> concatenate_floats.In("")[0];
+  score >> concatenate_floats.In("")[1];
+  auto all_floats = concatenate_floats.Out("").Cast<std::vector<float>>();
+
+  auto& vector_to_tensor = graph.AddNode("VectorToTensorCalculator");
+  all_floats >> vector_to_tensor.In("VECTOR");
+  auto tensor = vector_to_tensor.Out("TENSOR").Cast<Tensor>();
+
+  auto& wrap_tensor = graph.AddNode("ConcatenateTensorVectorCalculator");
+  tensor >> wrap_tensor.In("")[0];
+  return wrap_tensor.Out("").Cast<std::vector<Tensor>>();
+}
+
 Stream<ClassificationList> ConvertTensorToBlendshapes(
     Stream<std::vector<Tensor>> tensors,
-    const std::array<absl::string_view, 52>& labels, Graph& graph) {
+    absl::Span<const absl::string_view> labels, Graph& graph) {
   auto& node = graph.AddNode("TensorsToClassificationCalculator");
   auto& opts = node.GetOptions<TensorsToClassificationCalculatorOptions>();
   // Disable top_k and min_score_threshold logic to return coefficients as is.
@@ -186,12 +220,15 @@ Stream<ClassificationList> ConvertTensorToBlendshapes(
 //     478 2.5D face landmarks predicted by an Attention Mesh model.
 //   IMAGE_SIZE - std::pair<int, int>
 //     Input frame size.
+//   EXTRA_FACE_BLENDSHAPES - float @Optional
+//     The tongueOut coefficient, which the face landmarks model predicts
+//     itself (its "tongue_out" output) instead of the face blendshapes model.
 //
 // Outputs:
-//   FACE_BLENDSHAPES - ClassificationList
+//   BLENDSHAPES - ClassificationList
 //     if EXTRA_FACE_BLENDSHAPES is provided, we have 53 blendshape coeffs
 //     output; if not, 52 coeffs output.
-//     All 52 blendshape coefficients:
+//     All 53 blendshape coefficients:
 //       0  - _neutral  (ignore it)
 //       1  - browDownLeft
 //       2  - browDownRight
@@ -244,12 +281,14 @@ Stream<ClassificationList> ConvertTensorToBlendshapes(
 //       49 - mouthUpperUpRight
 //       50 - noseSneerLeft
 //       51 - noseSneerRight
+//       52 - tongueOut  (only with EXTRA_FACE_BLENDSHAPES)
 //
 // Example:
 // node {
 //   calculator: "mediapipe.tasks.vision.face_landmarker.FaceBlendshapesGraph"
 //   input_stream: "LANDMARKS:face_landmarks"
 //   input_stream: "IMAGE_SIZE:image_size"
+//   input_stream: "EXTRA_FACE_BLENDSHAPES:tongue_out_score"
 //   output_stream: "BLENDSHAPES:face_blendshapes"
 //   options {
 //     [mediapipe.tasks.vision.face_landmarker.proto.FaceBlendshapesGraphOptions.ext]
@@ -270,12 +309,17 @@ class FaceBlendshapesGraph : public core::ModelTaskGraph {
         const auto* model_resources,
         CreateModelResources<FaceBlendshapesGraphOptions>(sc));
     Graph graph;
+    std::optional<Stream<float>> extra_blendshapes;
+    if (HasInput(sc->OriginalNode(), kExtraBlendshapesTag)) {
+      extra_blendshapes = graph[Input<float>(kExtraBlendshapesTag)];
+    }
     ABSL_ASSIGN_OR_RETURN(
         auto face_blendshapes_outs,
         BuildFaceBlendshapesSubgraph(
             sc->Options<FaceBlendshapesGraphOptions>(), *model_resources,
             graph[Input<NormalizedLandmarkList>(kLandmarksTag)],
-            graph[Input<std::pair<int, int>>(kImageSizeTag)], graph));
+            graph[Input<std::pair<int, int>>(kImageSizeTag)], extra_blendshapes,
+            graph));
     face_blendshapes_outs.blendshapes >>
         graph[Output<ClassificationList>(kBlendshapesTag)];
 
@@ -291,12 +335,14 @@ class FaceBlendshapesGraph : public core::ModelTaskGraph {
   // blendshapes model file with model metadata.
   // landmarks: 478 normalized face landmarks
   // img_size: Image size to denormalize landmarks.
+  // extra_blendshapes: tongueOut coefficient to append, if any.
   // graph: the mediapipe builder::Graph instance to be updated.
   absl::StatusOr<FaceBlendshapesOuts> BuildFaceBlendshapesSubgraph(
       const FaceBlendshapesGraphOptions& subgraph_options,
       const core::ModelResources& model_resources,
       Stream<NormalizedLandmarkList> landmarks,
-      Stream<std::pair<int, int>> img_size, Graph& graph) {
+      Stream<std::pair<int, int>> img_size,
+      std::optional<Stream<float>> extra_blendshapes, Graph& graph) {
     // Take required subset of landmarks.
     landmarks = GetLandmarksSubset(landmarks, kLandmarksSubsetIdxs, graph);
 
@@ -311,10 +357,17 @@ class FaceBlendshapesGraph : public core::ModelTaskGraph {
 
     // Take output tensor with blendshapes and wrap it in vector.
     auto blendshapes_tensor = GetTensorWithBlendshapes(tensors_out, graph);
+    absl::Span<const absl::string_view> labels =
+        absl::MakeConstSpan(kBlendshapeNames).first(kNumModelBlendshapes);
+    if (extra_blendshapes.has_value()) {
+      blendshapes_tensor =
+          AppendScoreToTensor(blendshapes_tensor, *extra_blendshapes, graph);
+      labels = kBlendshapeNames;
+    }
 
     // Convert tensor to ClassificationList.
     auto face_blendshapes =
-        ConvertTensorToBlendshapes(blendshapes_tensor, kBlendshapeNames, graph);
+        ConvertTensorToBlendshapes(blendshapes_tensor, labels, graph);
 
     return FaceBlendshapesOuts{face_blendshapes};
   }

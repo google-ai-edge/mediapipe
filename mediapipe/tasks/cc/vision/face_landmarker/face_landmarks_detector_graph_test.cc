@@ -69,6 +69,9 @@ using ::testing::proto::Partially;
 constexpr char kTestDataDirectory[] = "/mediapipe/tasks/testdata/vision/";
 constexpr char kFaceLandmarksV2Model[] =
     "facemesh2_lite_iris_faceflag_2023_02_14.tflite";
+// The face landmarks model of face_landmarker.task, which, unlike
+// kFaceLandmarksV2Model, has a "tongue_out" output.
+constexpr char kFaceLandmarksV2WithTongueOutModel[] = "fm2_landmarks.tflite";
 constexpr char kPortraitImageName[] = "portrait.jpg";
 constexpr char kCatImageName[] = "cat.jpg";
 constexpr char kPortraitExpectedFaceLandmarksName[] =
@@ -92,6 +95,8 @@ constexpr char kPresenceTag[] = "PRESENCE";
 constexpr char kPresenceName[] = "presence";
 constexpr char kPresenceScoreTag[] = "PRESENCE_SCORE";
 constexpr char kPresenceScoreName[] = "presence_score";
+constexpr char kTongueOutScoreTag[] = "TONGUE_OUT_SCORE";
+constexpr char kTongueOutScoreName[] = "tongue_out_score";
 constexpr char kBlendshapesTag[] = "BLENDSHAPES";
 constexpr char kBlendshapesName[] = "blendshapes";
 
@@ -101,7 +106,8 @@ constexpr float kBlendshapesDiffMargin = 0.1;
 
 // Helper function to create a Single Face Landmark TaskRunner.
 absl::StatusOr<std::unique_ptr<TaskRunner>> CreateSingleFaceLandmarksTaskRunner(
-    absl::string_view landmarks_model_name) {
+    absl::string_view landmarks_model_name,
+    bool output_tongue_out_score = false) {
   Graph graph;
 
   auto& face_landmark_detection = graph.AddNode(
@@ -130,6 +136,11 @@ absl::StatusOr<std::unique_ptr<TaskRunner>> CreateSingleFaceLandmarksTaskRunner(
   face_landmark_detection.Out(kFaceRectNextFrameTag)
           .SetName(kFaceRectNextFrameName) >>
       graph[Output<NormalizedRect>(kFaceRectNextFrameTag)];
+  if (output_tongue_out_score) {
+    face_landmark_detection.Out(kTongueOutScoreTag)
+            .SetName(kTongueOutScoreName) >>
+        graph[Output<float>(kTongueOutScoreTag)];
+  }
   return TaskRunner::Create(
       {.config = graph.GetConfig(),
        .task_name = "face_landmarks_detector_test",
@@ -260,6 +271,53 @@ struct MultiFaceTestParams {
 class SingleFaceLandmarksDetectionTest
     : public testing::TestWithParam<SingeFaceTestParams> {};
 
+TEST(SingleFaceLandmarksDetectorGraphTest,
+     FailsToOutputTongueOutScoreWithoutTongueOutModel) {
+  Graph graph;
+  auto& face_landmark_detection = graph.AddNode(
+      "mediapipe.tasks.vision.face_landmarker."
+      "SingleFaceLandmarksDetectorGraph");
+  face_landmark_detection.GetOptions<proto::FaceLandmarksDetectorGraphOptions>()
+      .mutable_base_options()
+      ->mutable_model_asset()
+      ->set_file_name(
+          JoinPath("./", kTestDataDirectory, kFaceLandmarksV2Model));
+  graph[Input<Image>(kImageTag)].SetName(kImageName) >>
+      face_landmark_detection.In(kImageTag);
+  face_landmark_detection.Out(kTongueOutScoreTag) >>
+      graph[Output<float>(kTongueOutScoreTag)];
+
+  auto task_runner = TaskRunner::Create(
+      {.config = graph.GetConfig(),
+       .task_name = "face_landmarks_detector_test",
+       .task_running_mode = core::RunningMode::kImage,
+       .op_resolver = std::make_unique<core::MediaPipeBuiltinOpResolver>()});
+  EXPECT_EQ(task_runner.status().code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_THAT(task_runner.status().message(),
+              testing::HasSubstr("no single-value \"tongue_out\" output"));
+}
+
+TEST(SingleFaceLandmarksDetectorGraphTest, OutputsTongueOutScore) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      Image image, DecodeImageFromFile(
+                       JoinPath("./", kTestDataDirectory, kPortraitImageName)));
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto task_runner,
+      CreateSingleFaceLandmarksTaskRunner(kFaceLandmarksV2WithTongueOutModel,
+                                          /*output_tongue_out_score=*/true));
+
+  auto output_packets = task_runner->Process(
+      {{kImageName, MakePacket<Image>(std::move(image))},
+       {kNormRectName, MakePacket<NormalizedRect>(
+                           MakeNormRect(0.4987, 0.2211, 0.2877, 0.2303, 0))}});
+  MP_ASSERT_OK(output_packets);
+
+  ASSERT_TRUE((*output_packets)[kPresenceName].Get<bool>());
+  // The mouth in the portrait is closed.
+  EXPECT_THAT((*output_packets)[kTongueOutScoreName].Get<float>(),
+              testing::AllOf(testing::Ge(0.f), testing::Lt(0.5f)));
+}
+
 TEST_P(SingleFaceLandmarksDetectionTest, Succeeds) {
   MP_ASSERT_OK_AND_ASSIGN(
       Image image, DecodeImageFromFile(JoinPath("./", kTestDataDirectory,
@@ -332,6 +390,71 @@ TEST_P(MultiFaceLandmarksDetectionTest, Succeeds) {
                                         GetParam().blendshapes_diff_threshold),
                           expected_blendshapes));
   }
+}
+
+// Returns the blendshapes of the faces in `norm_rects` on the portrait image.
+absl::StatusOr<std::vector<ClassificationList>> GetPortraitBlendshapes(
+    absl::string_view landmarks_model_name,
+    std::vector<NormalizedRect> norm_rects) {
+  ABSL_ASSIGN_OR_RETURN(
+      Image image, DecodeImageFromFile(
+                       JoinPath("./", kTestDataDirectory, kPortraitImageName)));
+  ABSL_ASSIGN_OR_RETURN(auto task_runner,
+                        CreateMultiFaceLandmarksTaskRunner(
+                            landmarks_model_name, kFaceBlendshapesModel));
+  ABSL_ASSIGN_OR_RETURN(
+      auto output_packets,
+      task_runner->Process(
+          {{kImageName, MakePacket<Image>(std::move(image))},
+           {kNormRectName,
+            MakePacket<std::vector<NormalizedRect>>(std::move(norm_rects))}}));
+  return output_packets[kBlendshapesName]
+      .Get<std::vector<ClassificationList>>();
+}
+
+NormalizedRect PortraitFaceRect() {
+  return MakeNormRect(0.48906386, 0.22731927, 0.42905223, 0.34357703,
+                      0.008304443);
+}
+
+TEST(MultiFaceLandmarksDetectorGraphTest, AppendsTongueOutToBlendshapes) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto blendshapes,
+      GetPortraitBlendshapes(kFaceLandmarksV2WithTongueOutModel,
+                             {PortraitFaceRect()}));
+  ASSERT_EQ(blendshapes.size(), 1);
+  ASSERT_EQ(blendshapes[0].classification_size(), 53);
+  const Classification& tongue_out = blendshapes[0].classification(52);
+  EXPECT_EQ(tongue_out.index(), 52);
+  EXPECT_EQ(tongue_out.label(), "tongueOut");
+  // The mouth in the portrait is closed.
+  EXPECT_THAT(tongue_out.score(),
+              testing::AllOf(testing::Ge(0.f), testing::Lt(0.5f)));
+}
+
+TEST(MultiFaceLandmarksDetectorGraphTest, OmitsTongueOutWithoutTongueOutModel) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto blendshapes,
+      GetPortraitBlendshapes(kFaceLandmarksV2Model, {PortraitFaceRect()}));
+  ASSERT_EQ(blendshapes.size(), 1);
+  EXPECT_EQ(blendshapes[0].classification_size(), 52);
+}
+
+TEST(MultiFaceLandmarksDetectorGraphTest, PairsTongueOutWithItsFace) {
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto expected_blendshapes,
+      GetPortraitBlendshapes(kFaceLandmarksV2WithTongueOutModel,
+                             {PortraitFaceRect()}));
+  // A RoI without a face comes first. Its face is absent, so its tongue out
+  // score must not be paired with the face after it.
+  MP_ASSERT_OK_AND_ASSIGN(
+      auto blendshapes,
+      GetPortraitBlendshapes(
+          kFaceLandmarksV2WithTongueOutModel,
+          {MakeNormRect(0.1, 0.9, 0.2, 0.2, 0), PortraitFaceRect()}));
+  ASSERT_EQ(expected_blendshapes.size(), 1);
+  ASSERT_EQ(blendshapes.size(), 1);
+  EXPECT_THAT(blendshapes[0], EqualsProto(expected_blendshapes[0]));
 }
 
 INSTANTIATE_TEST_SUITE_P(

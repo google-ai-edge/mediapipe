@@ -229,8 +229,9 @@ absl::Status SetSubTaskBaseOptions(const ModelAssetBundleResources& resources,
 //     Vector of detected face landmarks.
 //   BLENDSHAPES: - std::vector<ClassificationList> @optional
 //     Blendshape classification, available when the given model asset contains
-//     blendshapes model.
-//     All 52 blendshape coefficients:
+//     blendshapes model. tongueOut is appended when the face landmarks model
+//     predicts it, as the one in face_landmarker.task does.
+//     All 53 blendshape coefficients:
 //       0  - _neutral  (ignore it)
 //       1  - browDownLeft
 //       2  - browDownRight
@@ -283,6 +284,7 @@ absl::Status SetSubTaskBaseOptions(const ModelAssetBundleResources& resources,
 //       49 - mouthUpperUpRight
 //       50 - noseSneerLeft
 //       51 - noseSneerRight
+//       52 - tongueOut  (only if the face landmarks model predicts it)
 //   FACE_GEOMETRY - std::vector<FaceGeometry> @optional
 //     A vector of 3D transform data for each detected face.
 //   FACE_RECTS_NEXT_FRAME - std::vector<NormalizedRect>

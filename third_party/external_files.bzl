@@ -856,6 +856,12 @@ def external_files():
     )
 
     http_file(
+        name = "com_google_mediapipe_tasks_testdata_vision_fm2_landmarks_tflite",
+        sha256 = "c7d54204ce0448474c7f3fa9af494787c0965cbdd6f20fc72867e43046bd43d5",
+        urls = ["https://storage.googleapis.com/mediapipe-assets/fm2_landmarks.tflite?generation=1692651581856565"],
+    )
+
+    http_file(
         name = "com_google_mediapipe_tasks_testdata_vision_gesture_recognizer_task",
         sha256 = "d48562f535fd4ecd3cfea739d9663dd818eeaf6a8afb1b5e6f8f4747661f73d9",
         urls = ["https://storage.googleapis.com/mediapipe-assets/tasks/testdata/vision/gesture_recognizer.task?generation=1782184732258353"],
