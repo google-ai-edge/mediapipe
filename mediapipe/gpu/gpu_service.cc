@@ -18,6 +18,7 @@
 
 namespace mediapipe {
 
+constinit const GraphService<GpuResources> kGpuService(
 ABSL_CONST_INIT const GraphService<GpuResources> kGpuService(
     "kGpuService", GraphServiceBase::kAllowDefaultInitialization);
 
